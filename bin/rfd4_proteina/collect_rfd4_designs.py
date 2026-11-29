@@ -78,8 +78,10 @@ def load_metrics(
 ) -> Tuple[Dict[str, Dict[str, str]], List[str]]:
     """Inline metrics keyed by example id, with the column order they should be written in.
 
-    Every row in a batch gets the same columns, because the per-batch tables are concatenated
-    downstream with `collectFile(keepHeader: true)`, which assumes one shared header.
+    Every row in a batch gets the same columns. Columns still vary *between* batches, because
+    rfproteina's per_example_metrics.csv gains columns such as designed_chain_path when a
+    design is dropped, so downstream the per-batch tables are stacked on the union of their
+    columns (bin/concat_tables.py), not under one assumed shared header.
     """
     with open(path, newline="") as handle:
         reader = csv.DictReader(handle)

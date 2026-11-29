@@ -384,8 +384,14 @@ workflow RFD4_PROTEINA {
         FOLDSEEK_SEARCH(FOLDSEEK_PREPARE_QUERIES.out.design_chains, Channel.of([id: 'rfd4_foldseek']))
     }
 
-    def ch_design_table = RFD4_GENERATE.out.design_table
-        .collectFile(name: 'rfd4_designs.tsv', keepHeader: true, skip: 1, sort: false)
+    // Not collectFile(keepHeader: true): rfd4-generate's per-batch metrics do not always carry
+    // the same columns (a batch with a dropped design gains designed_chain_path), and blindly
+    // stripping each header concatenates wider rows under a narrower one. COMBINE_RFD4_SCORES
+    // stacks them on the union of their columns instead. Wrapped as [list] for the same reason
+    // as ch_design_cifs below.
+    def ch_design_tables = RFD4_GENERATE.out.design_table
+        .collect()
+        .map { tables -> [tables as List] }
 
     // collect() yields a List; combine() flattens Lists into the parent tuple. Wrap as [list]
     // so one combine element stays a List for path(design_cifs, stageAs: 'cifs/*').
@@ -397,11 +403,14 @@ workflow RFD4_PROTEINA {
         .collect()
         .map { cifs -> [cifs as List] }
 
-    ch_combine_input = ch_design_table
+    ch_combine_input = ch_design_tables
         .combine(ch_refold_scores.ifEmpty(file("${projectDir}/assets/dummy_files/combine_placeholder_refold")))
         .combine(Channel.value(rfd4BinderChain))
         .combine(ch_design_cifs)
-        .map { designs, refold_scores, binder_chain, cifs_wrapped ->
+        .map { designs_wrapped, refold_scores, binder_chain, cifs_wrapped ->
+            def designs = (designs_wrapped instanceof List && designs_wrapped.size() == 1 && designs_wrapped[0] instanceof List)
+                ? designs_wrapped[0]
+                : designs_wrapped
             def cifs = (cifs_wrapped instanceof List && cifs_wrapped.size() == 1 && cifs_wrapped[0] instanceof List)
                 ? cifs_wrapped[0]
                 : cifs_wrapped
@@ -412,7 +421,7 @@ workflow RFD4_PROTEINA {
 
     emit:
     rfd4_cifs = RFD4_GENERATE.out.cifs
-    design_table = ch_design_table
+    design_table = ch_design_tables
     combined_scores = COMBINE_RFD4_SCORES.out.combined_scores
     binders_fasta = COMBINE_RFD4_SCORES.out.binders_fasta
     foldseek_tsv = params.do_foldseek ? FOLDSEEK_SEARCH.out.tsv : Channel.empty()

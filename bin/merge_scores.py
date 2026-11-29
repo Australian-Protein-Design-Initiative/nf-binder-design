@@ -206,14 +206,15 @@ def merge_scores(
     else:
         logger.info(f"Reading {len(valid_files)} TSV files.")
 
-    # Read dataframes, skipping any that fail to parse
+    # A malformed input used to be skipped with a warning, which silently dropped every
+    # column it carried while still exiting 0. Fail instead.
     dataframes = []
     for f in valid_files:
         try:
             df = pd.read_csv(f, sep="\t")
             dataframes.append(df)
         except Exception as e:
-            logger.warning(f"Error reading file '{f}': {e}. Skipping.")
+            raise ValueError(f"Error reading file '{f}': {e}") from e
 
     if not dataframes:
         logger.warning("No valid dataframes to merge after reading files.")

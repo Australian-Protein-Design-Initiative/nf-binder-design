@@ -5,7 +5,7 @@ process COMBINE_RFD4_SCORES {
     publishDir path: "${params.outdir}/rfd4_proteina", pattern: 'binders.fasta', mode: 'copy'
 
     input:
-    tuple path(design_table, stageAs: 'rfd4_designs.tsv'),
+    tuple path(design_tables, stageAs: 'design_tables/*'),
           path(refold_scores, stageAs: 'refold_scores.tsv'),
           val(binder_chain),
           path(design_cifs, stageAs: 'cifs/*')
@@ -18,7 +18,9 @@ process COMBINE_RFD4_SCORES {
     """
     set -euo pipefail
 
-    cp ${design_table} combined_scores.tsv
+    # Per-batch design tables do not always share a column set, so stack them on the union
+    # of their columns rather than assuming one header.
+    python ${projectDir}/bin/concat_tables.py design_tables/* -o combined_scores.tsv
 
     # RFD4-Proteina co-designs the sequence, so it is read straight off the generated complex.
     python ${projectDir}/bin/pdb_to_fasta.py cifs/ --tsv --chains "${binder_chain}" -o sequences.tsv
