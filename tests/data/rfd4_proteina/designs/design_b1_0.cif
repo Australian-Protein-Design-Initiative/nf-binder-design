@@ -1,0 +1,39 @@
+data_model
+loop_
+_atom_site.group_PDB
+_atom_site.type_symbol
+_atom_site.label_atom_id
+_atom_site.label_alt_id
+_atom_site.label_comp_id
+_atom_site.label_asym_id
+_atom_site.label_seq_id
+_atom_site.pdbx_PDB_ins_code
+_atom_site.auth_seq_id
+_atom_site.auth_comp_id
+_atom_site.auth_asym_id
+_atom_site.auth_atom_id
+_atom_site.B_iso_or_equiv
+_atom_site.label_entity_id
+_atom_site.Cartn_x
+_atom_site.Cartn_y
+_atom_site.Cartn_z
+_atom_site.pdbx_PDB_model_num
+_atom_site.id
+_atom_site.occupancy
+#
+ATOM C CA  . ALA A 1   . 18  ALA A CA  80.152145 1 31.84375    -39.625   -22.84375   1 2 1.00
+ATOM C CA  . PHE A 2   . 19  PHE A CA  91.469376 1 31.40625    -42.78125 -24.90625   1 7 1.00
+ATOM C CA  . THR A 3   . 20  THR A CA  94.88139  1 29.9375     -41.53125 -28.21875   1 18 1.00
+ATOM C CA  . VAL A 4   . 21  VAL A CA  97.08303  1 28.6875     -43.375   -31.21875   1 25 1.00
+ATOM C CA  . THR A 5   . 22  THR A CA  97.72771  1 29.1875     -41.65625 -34.625     1 32 1.00
+ATOM C CA  . VAL A 6   . 23  VAL A CA  97.911125 1 27.875      -42.28125 -38.09375   1 39 1.00
+ATOM C CA  . PRO A 7   . 24  PRO A CA  97.04603  1 29.84375    -41.625   -41.28125   1 46 1.00
+ATOM C CA  . LYS A 8   . 25  LYS A CA  96.7054   1 26.46875    -41.125   -43.09375   1 53 1.00
+ATOM C CA  . MET B 1   . 0   MET B CA  76.71303  2 2.9492188   -69.375   -5.2070312  1 923 1.00
+ATOM C CA  . LEU B 2   . 1   LEU B CA  80.330185 2 2.7304688   -65.5625  -6.1054688  1 931 1.00
+ATOM C CA  . SER B 3   . 2   SER B CA  91.54091  2 -0.81396484 -64.1875  -6.9375     1 939 1.00
+ATOM C CA  . PRO B 4   . 3   PRO B CA  88.536385 2 -1.2939453  -62.90625 -10.53125   1 945 1.00
+ATOM C CA  . GLU B 5   . 4   GLU B CA  91.714066 2 -1.3144531  -59.375   -9.0078125  1 952 1.00
+ATOM C CA  . GLU B 6   . 5   GLU B CA  91.146675 2 1.9951172   -59.9375  -7.2070312  1 961 1.00
+ATOM C CA  . VAL B 7   . 6   VAL B CA  87.50157  2 3.5234375   -61.1875  -10.40625   1 970 1.00
+ATOM C CA  . ARG B 8   . 7   ARG B CA  88.85211  2 2.2363281   -58.125   -12.296875  1 977 1.00
