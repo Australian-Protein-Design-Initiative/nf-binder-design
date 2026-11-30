@@ -118,8 +118,8 @@ Each contig must include at least one preserved segment.
 | `--hotspot_res` | | Hotspot residues (e.g. `A56,A115,A123`) for parameter mode |
 | `--design_name` | `rfd4` | Prefix for generated output files |
 | `--rfd4_n_designs` | `1` | Total designs to generate |
-| `--rfd4_designs_per_task` | `1` | Designs generated per Nextflow task; increasing amortises model loading time |
-| `--rfd4_batch_size` | `1` | Designs processed concurrently on the GPU within a single task |
+| `--rfd4_designs_per_task` | `100` | Designs generated per Nextflow task; increasing amortises model loading and compilation. Keep it an exact multiple of `--rfd4_batch_size` (see [Task sizing](#task-sizing)) |
+| `--rfd4_batch_size` | `10` | Designs processed concurrently on the GPU within a single task |
 | `--rfd4_num_workers` | `0` | Dataloader worker processes (keep at 0 to avoid dataloader deadlocks) |
 | `--rfd4_seed` | `0` | Base seed; task seeds derive from base seed plus task index |
 | `--rfd4_nsteps` | model default (60) | Number of integration steps in sampling schedule |
@@ -127,6 +127,7 @@ Each contig must include at least one preserved segment.
 | `--rfd4_metrics_tags` | `ppi_refolding,hotspot_conditioning` | Inline RFD4-Proteina metrics (comma-separated); `false` disables them. Ignored with `quickstart` |
 | `--rfd4_inference_experiment` | `inference_on_user_inputs` | Experiment configuration preset (`quickstart` for fast test runs) |
 | `--rfd4_compile_lengths` | `true` | Set to `false` to execute trunk eagerly without `torch.compile` warm-up |
+| `--rfd4_compile_cache_dir` | `<workDir>/rfd4_compile_cache` | Persistent `torch.compile` and JAX compilation caches, reused across tasks and runs; `false` disables them (see [Compilation caches](#compilation-caches)) |
 | `--rfd4_partial_trajectory_fraction` | | Partial diffusion: executes only the specified final fraction of `nsteps` |
 | `--rfd4_inverse_folding` | `false` | Keeps input backbone fixed and resamples sequence only |
 | `--rfd4_refold_oracle` | `openfold3` | Names the `refolded/<oracle>/` subdirectory the inline refolds are published to; set `alphafold3` when AlphaFold 3 weights are mounted |
@@ -139,6 +140,49 @@ Each contig must include at least one preserved segment.
 
 `rfd4-generate` uses [Hydra](https://hydra.cc), so `--rfd4_extra_args` accepts `key=value` pairs
 (for example, `--rfd4_extra_args "generation.args.guidance_w=1.2 precision=bf16-mixed"`).
+
+### Task sizing
+
+Each `RFD4_GENERATE` task pays roughly 3.5-4 minutes of fixed overhead before it generates
+anything: container start and weight load, the `torch.compile` warm-up of the trunk, and the
+OpenFold3 weight load plus JAX bucket compilation for the inline refolding metrics. Large tasks
+amortise that. On an A100-80GB with a ~450-token complex, the default 100 designs per task takes
+roughly 40-45 minutes and gives around 25% more throughput than 25 designs per task.
+
+`--rfd4_designs_per_task` should be an exact multiple of `--rfd4_batch_size`. The compiled trunk
+is specialised to the batch shape, so a trailing remainder batch - 25 designs at batch size 10
+leaves a batch of 5 - triggers a second full `torch.compile` in every task, costing another
+45-60 seconds each. The workflow warns at startup when the two do not divide evenly.
+
+`--rfd4_batch_size` is an upper bound, not a fixed shape: `rfd4-generate` builds an ordinary
+dataloader over the task's designs, so a task with fewer designs than the batch size runs one
+short batch rather than a padded full one. Small test runs need no batch size of their own.
+
+On preemptible, spot or interruptible queues (Monash M3's `--qos=irq`, for example), use
+`--rfd4_designs_per_task 50`. That is around 20-22 minutes per task on an A100, halving how much
+work a preemption discards, and it is still a multiple of 10 so no remainder recompile appears.
+
+### Compilation caches
+
+`--rfd4_compile_cache_dir` holds two caches that persist across tasks and, if you point it
+somewhere outside `work/`, across runs:
+
+- `TORCH_COMPILE_CACHE_BLOB`, PyTorch's single-file Mega-Cache of the compiled trunk.
+- `AF3_JAX_CACHE_DIR`, the JAX compilation cache and the tokamax autotuning results used by the
+  inline refolding oracle.
+
+Neither is scoped by GPU architecture, so the process scopes both by the card's compute
+capability (`torch_compile_sm80.blob`, `jax_sm80/`, ...). A heterogeneous cluster is therefore
+safe to share one cache directory across.
+
+The default, `<workDir>/rfd4_compile_cache`, is on shared cluster storage rather than `$HOME`
+(no quota surprises), survives `-resume`, and is removed when you clean up `work/`. Nextflow
+mounts the work directory into the container automatically; a directory you set elsewhere may
+need a bind mount (`apptainer.runOptions`/`docker.runOptions`) to be visible inside the
+container. Set `--rfd4_compile_cache_dir false` to disable the persistent caches entirely.
+
+`TORCHINDUCTOR_CACHE_DIR` deliberately stays node-local in the task directory. It is many small
+files and performs badly on NFS or Lustre.
 
 ### Hydra config overrides
 
@@ -386,6 +430,9 @@ On amd64 clusters, all pipeline steps execute using default configurations witho
 - Slow initial task execution: `torch.compile` warms up the model trunk during the first run.
   This compilation occurs once per execution; for rapid testing, specify `--rfd4_compile_lengths false`
   and `--rfd4_inference_experiment quickstart`.
+- Every task spends a minute or two compiling: check that `--rfd4_designs_per_task` divides
+  evenly by `--rfd4_batch_size`, and that `--rfd4_compile_cache_dir` is writable from the compute
+  nodes. See [Task sizing](#task-sizing) and [Compilation caches](#compilation-caches).
 - `rfd4_ppi_pass` is `0` for every design and target-aligned binder RMSDs are missing: the
   container's align masks do not match `C_CRDGRP`-conditioned targets. Verify that the default
   `--rfd4_metrics_config_dir` overlay is enabled (see [Hydra config overrides](#hydra-config-overrides)).

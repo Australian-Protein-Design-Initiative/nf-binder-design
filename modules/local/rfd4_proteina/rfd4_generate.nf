@@ -60,6 +60,11 @@ process RFD4_GENERATE {
     def gzip_batch = !rfd4IsFalse(params.rfd4_gzip_batch_cifs)
     def gzip_paths_arg = gzip_batch ? '--run-cifs-gzipped' : ''
     def gzip_cmd = gzip_batch ? "\n    find rundir -name '*.cif' -type f -print0 | xargs -0 -r gzip -f\n" : ''
+    // null means the default under workDir; false (or '') disables the persistent caches,
+    // so this cannot go through rfd4IsFalse, which treats null as false.
+    def compile_cache_dir = params.rfd4_compile_cache_dir == null
+        ? workDir.toString() + '/rfd4_compile_cache'
+        : (rfd4IsFalse(params.rfd4_compile_cache_dir) ? '' : params.rfd4_compile_cache_dir.toString())
 
     """
     set -euo pipefail
@@ -98,6 +103,19 @@ process RFD4_GENERATE {
     export CUEQ_TRITON_CACHE_DIR="\$(pwd)/.cuequivariance_triton_cache"
     export XDG_CONFIG_HOME="\$(pwd)/.config"
     mkdir -p "\$TORCHINDUCTOR_CACHE_DIR" "\$TRITON_CACHE_DIR" "\$CUEQ_TRITON_CACHE_DIR" "\$XDG_CONFIG_HOME"
+
+    # Persistent compile caches, shared across tasks and runs (--rfd4_compile_cache_dir).
+    # Neither the torch Mega-Cache blob nor the tokamax autotune results JAX writes are scoped
+    # by GPU architecture, so scope both by compute capability here. TORCHINDUCTOR_CACHE_DIR
+    # stays node-local above: it is many small files and does not belong on NFS/Lustre.
+    COMPILE_CACHE_DIR="${compile_cache_dir}"
+    if [[ -n "\${COMPILE_CACHE_DIR}" ]]; then
+        GPU_ARCH=\$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -n1 | tr -d ' .' || true)
+        GPU_ARCH=\${GPU_ARCH:-unknown}
+        mkdir -p "\${COMPILE_CACHE_DIR}/jax_sm\${GPU_ARCH}"
+        export TORCH_COMPILE_CACHE_BLOB="\${COMPILE_CACHE_DIR}/torch_compile_sm\${GPU_ARCH}.blob"
+        export AF3_JAX_CACHE_DIR="\${COMPILE_CACHE_DIR}/jax_sm\${GPU_ARCH}"
+    fi
 
     # Weights and Biases is a hard dependency of rfproteina but has nothing to log to here
     export WANDB_MODE=disabled

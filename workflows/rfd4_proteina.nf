@@ -25,8 +25,12 @@ params.hotspot_res = false
 // RFD4-Proteina params
 params.rfd4_config = false
 params.rfd4_n_designs = 1
-params.rfd4_batch_size = 1
-params.rfd4_designs_per_task = 1
+params.rfd4_batch_size = 10
+// Each task pays ~3.5-4 min of fixed overhead (container and weight load, torch.compile,
+// OpenFold3/JAX bucket compilation), so a large task amortises it. Keep this an exact multiple
+// of --rfd4_batch_size: a trailing remainder batch triggers a second full torch.compile.
+// On preemptible/spot queues 50 halves the exposure per task and is still a multiple of 10.
+params.rfd4_designs_per_task = 100
 // 0 (no separate dataloader processes) is the default on purpose: with workers, rfd4-generate
 // has been seen to hang before the first sampling step, with the GPU idle and the main thread
 // blocked on the dataloader. Input featurisation is cheap relative to sampling, so there is
@@ -137,7 +141,10 @@ workflow RFD4_PROTEINA {
             --outdir              Output directory [default: ${params.outdir}]
             --design_name         Name of the design [default: ${params.design_name}]
             --rfd4_n_designs      Total number of designs [default: ${params.rfd4_n_designs}]
-            --rfd4_designs_per_task  Designs generated per Nextflow task (num_replicates) [default: ${params.rfd4_designs_per_task}]
+            --rfd4_designs_per_task  Designs generated per Nextflow task (num_replicates). Keep it
+                                  an exact multiple of --rfd4_batch_size; a remainder batch costs
+                                  a second torch.compile per task. Use 50 on preemptible queues.
+                                  [default: ${params.rfd4_designs_per_task}]
             --rfd4_batch_size     Designs processed in parallel on the GPU within a task [default: ${params.rfd4_batch_size}]
             --rfd4_num_workers    Dataloader worker processes. Leave at 0; rfd4-generate can hang
                                   before the first sampling step when workers are used. [default: ${params.rfd4_num_workers}]
@@ -152,6 +159,11 @@ workflow RFD4_PROTEINA {
                                   Ignored with the quickstart preset. [default: ${params.rfd4_metrics_tags}]
             --rfd4_compile_lengths  Set false to run the trunk eagerly, skipping the torch.compile
                                   warm-up. Worth it for a smoke test, not for a real run. [default: ${params.rfd4_compile_lengths}]
+            --rfd4_compile_cache_dir  Directory holding the persistent torch.compile and JAX
+                                  compilation caches, reused across tasks and runs. Scoped
+                                  internally by GPU compute capability. Point it at a scratch
+                                  path to keep the caches between runs; false disables them.
+                                  [default: <workDir>/rfd4_compile_cache]
             --rfd4_partial_trajectory_fraction  Partial diffusion: run only this final fraction of
                                   nsteps, refining the input rather than building from noise [default: disabled]
             --rfd4_inverse_folding  Hold the input backbone fixed and resample sequence only [default: ${params.rfd4_inverse_folding}]
@@ -223,6 +235,19 @@ workflow RFD4_PROTEINA {
     }
     if ((params.rfd4_n_designs as int) < 1) {
         throw new Exception('--rfd4_n_designs must be >= 1')
+    }
+
+    // A remainder batch is a different shape, so the compiled trunk is rebuilt for it.
+    def batch_size = (params.rfd4_batch_size as int)
+    if (!rfd4IsFalse(params.rfd4_compile_lengths) && designs_per_task > batch_size && designs_per_task % batch_size != 0) {
+        def rem = designs_per_task % batch_size
+        log.warn(
+            "rfd4_proteina: --rfd4_designs_per_task (${designs_per_task}) is not a multiple of " +
+            "--rfd4_batch_size (${batch_size}). The trailing remainder batch (${rem}) triggers a " +
+            'second full torch.compile in every RFD4_GENERATE task (~45-60 s overhead per task). ' +
+            'Consider setting --rfd4_designs_per_task to a multiple of --rfd4_batch_size ' +
+            '(e.g. 50 for preemptible/IRQ queues, or 100 for dedicated GPUs).'
+        )
     }
 
     chain_pair = resolveRfd4Chains(params)

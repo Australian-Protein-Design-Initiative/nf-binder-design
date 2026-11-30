@@ -69,8 +69,8 @@ The pipeline derives the pair the same way in both modes: from `--contigs`, or b
 | `--hotspot_res` | — | Hotspots for parameter mode, eg `A56,A115,A123` |
 | `--design_name` | `rfd4` | Prefix for generated output files |
 | `--rfd4_n_designs` | 1 | Total designs to generate |
-| `--rfd4_designs_per_task` | 1 | Designs per Nextflow task; raising it amortises model loading |
-| `--rfd4_batch_size` | 1 | Designs concurrent on the GPU within a task |
+| `--rfd4_designs_per_task` | 100 | Designs per Nextflow task; amortises model loading and compilation. Keep an exact multiple of `--rfd4_batch_size`, else a remainder batch costs a second `torch.compile` per task. Use 50 on preemptible/IRQ queues |
+| `--rfd4_batch_size` | 10 | Designs concurrent on the GPU within a task |
 | `--rfd4_num_workers` | 0 | Dataloader workers. **Keep at 0** - see Troubleshooting |
 | `--rfd4_seed` | 0 | Base seed; task seeds are base + task index |
 | `--rfd4_nsteps` | 60 (model default) | Integration steps in the sampling schedule |
@@ -78,6 +78,7 @@ The pipeline derives the pair the same way in both modes: from `--contigs`, or b
 | `--rfd4_metrics_tags` | `ppi_refolding,apo_refolding,hotspot_conditioning` | Inline metrics, comma-separated; `false` disables; ignored with `quickstart` |
 | `--rfd4_inference_experiment` | `inference_on_user_inputs` | Preset; `quickstart` for fast test runs |
 | `--rfd4_compile_lengths` | `true` | `false` runs the trunk eagerly, skipping `torch.compile` warm-up |
+| `--rfd4_compile_cache_dir` | `<workDir>/rfd4_compile_cache` | Persistent `TORCH_COMPILE_CACHE_BLOB` and `AF3_JAX_CACHE_DIR`, scoped per GPU compute capability; `false` disables |
 | `--rfd4_partial_trajectory_fraction` | — | Partial diffusion: run only this final fraction of `nsteps` |
 | `--rfd4_inverse_folding` | `false` | Hold the input backbone fixed, resample sequence only |
 | `--rfd4_filters` | — | Semicolon-separated filters on generated designs, eg `rg<25` |
