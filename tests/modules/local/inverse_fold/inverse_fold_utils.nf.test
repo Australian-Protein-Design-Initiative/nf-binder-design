@@ -1,0 +1,222 @@
+nextflow_function {
+
+    name "Test inverse_fold_utils functions"
+    script "modules/local/inverse_fold/inverse_fold_utils.nf"
+
+    tag "inverse_fold"
+    tag "inverse_fold_utils"
+
+    test("inverseFoldEngines accepts proteinmpnn and deduplicates") {
+        function "inverseFoldEngines"
+        when {
+            function {
+                """
+                input[0] = [inverse_fold_with: 'proteinmpnn, ProteinMPNN']
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == ['proteinmpnn']
+        }
+    }
+
+    test("inverseFoldEngines rejects unknown engine") {
+        function "inverseFoldEngines"
+        when {
+            function {
+                """
+                input[0] = [inverse_fold_with: 'not_an_engine']
+                """
+            }
+        }
+        then {
+            assert function.failed
+        }
+    }
+
+    test("inverseFoldEngines rejects reserved unimplemented engines") {
+        function "inverseFoldEngines"
+        when {
+            function {
+                """
+                input[0] = [inverse_fold_with: 'proteinmpnn,ligandmpnn']
+                """
+            }
+        }
+        then {
+            assert function.failed
+        }
+    }
+
+    test("inverseFoldVariants builds soluble,hyper x 010,020 cartesian product") {
+        function "inverseFoldVariants"
+        when {
+            function {
+                """
+                input[0] = [
+                    pmpnn_preset: 'soluble,hyper',
+                    pmpnn_weights_noise: '010,020',
+                    pmpnn_model_name: false,
+                    pmpnn_weights: false,
+                ]
+                input[1] = ['proteinmpnn']
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.size() == 4
+            assert function.result.collect { it.variant } == ['soluble-48-010', 'soluble-48-020', 'hyper-010', 'hyper-020']
+            assert function.result[0].shadow_install == false
+            assert function.result[2].shadow_install == true
+        }
+    }
+
+    test("inverseFoldDesignId formats cleanly and rejects _and_") {
+        function "inverseFoldDesignId"
+        when {
+            function {
+                """
+                input[0] = 'cxcr2_bb3'
+                input[1] = 'pmpnn'
+                input[2] = 'soluble-48-020'
+                input[3] = 7
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'cxcr2_bb3__pmpnn-soluble-48-020__7'
+        }
+    }
+
+    test("inverseFoldDesignId rejects _and_ in structure basename") {
+        function "inverseFoldDesignId"
+        when {
+            function {
+                """
+                input[0] = 'target_and_binder'
+                input[1] = 'pmpnn'
+                input[2] = 'vanilla-48-020'
+                input[3] = 1
+                """
+            }
+        }
+        then {
+            assert function.failed
+        }
+    }
+
+    test("inverseFoldPublishSubdir collapses single variant and honours publishBase") {
+        function "inverseFoldPublishSubdir"
+        when {
+            function {
+                """
+                input[0] = 'custom-ns'
+                input[1] = 'proteinmpnn'
+                input[2] = 'vanilla-48-020'
+                input[3] = 1
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'custom-ns/proteinmpnn'
+        }
+    }
+
+    test("inverseFoldPublishSubdir keeps variant directory for multi-variant runs") {
+        function "inverseFoldPublishSubdir"
+        when {
+            function {
+                """
+                input[0] = ''
+                input[1] = 'proteinmpnn'
+                input[2] = 'hyper-020'
+                input[3] = 2
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'inverse-fold/proteinmpnn/hyper-020'
+        }
+    }
+
+    test("inverseFoldStripStructureExt strips .pdb.gz and .pdb") {
+        function "inverseFoldStripStructureExt"
+        when {
+            function {
+                """
+                input[0] = '/tmp/dir/my_design.pdb.gz'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'my_design'
+        }
+    }
+
+    test("inverseFoldValidate rejects --methods and warns on unselected engine params") {
+        function "inverseFoldValidate"
+        when {
+            function {
+                """
+                input[0] = [
+                    inverse_fold_with: 'proteinmpnn',
+                    methods: 'boltz',
+                    lmpnn_temperature: 0.2,
+                    pmpnn_preset: false,
+                    pmpnn_weights_noise: false,
+                    pmpnn_model_name: false,
+                    pmpnn_weights: false,
+                    pmpnn_design_chains: 'B',
+                    pmpnn_designable_res: '',
+                    pmpnn_json_flags: false,
+                    pmpnn_res_specs_json: false,
+                    refold_binder_chain: false,
+                    refold_target_chain: false,
+                    pmpnn_num_seq_per_target: 4,
+                    pmpnn_batch_size: 2,
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result[0].any { it.contains('--refold_with') }
+            assert function.result[1].any { it.contains('--lmpnn_temperature') }
+        }
+    }
+
+    test("inverseFoldValidate rejects invalid cartesian pair and conflicting selectors") {
+        function "inverseFoldValidate"
+        when {
+            function {
+                """
+                input[0] = [
+                    inverse_fold_with: 'proteinmpnn',
+                    pmpnn_preset: 'vanilla,ca',
+                    pmpnn_weights_noise: '020,030',
+                    pmpnn_model_name: false,
+                    pmpnn_weights: false,
+                    pmpnn_design_chains: 'B',
+                    pmpnn_designable_res: '',
+                    pmpnn_json_flags: false,
+                    pmpnn_res_specs_json: false,
+                    refold_binder_chain: false,
+                    refold_target_chain: false,
+                    pmpnn_num_seq_per_target: 2,
+                    pmpnn_batch_size: 1,
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result[0].any { it.contains('ca only supports') }
+        }
+    }
+}

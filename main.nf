@@ -31,6 +31,7 @@ include { FOLD_PULLDOWN } from './workflows/fold_pulldown'
 include { RFD3 } from './workflows/rfd3'
 include { RFD4_PROTEINA } from './workflows/rfd4_proteina'
 include { FOLDSEEK } from './workflows/foldseek'
+include { INVERSE_FOLD } from './workflows/inverse_fold'
 
 def paramsToMap(params) {
     def map = [:]
@@ -76,6 +77,7 @@ workflow {
             fold            Multi-method structure folding (AF2/Boltz/RF3/Protenix/AF3/OpenFold3/ESMFold2)
             fold_pulldown   Multi-method target x binder pulldown
             foldseek        FoldSeek structural similarity search
+            inverse_fold    Inverse folding (ProteinMPNN) with optional refolding and RMSD/DockQ
 
         Example:
             nextflow run main.nf --method rfd --input_pdb target.pdb --rfd_n_designs 10
@@ -120,9 +122,11 @@ workflow {
         RFD4_PROTEINA()
     } else if (params.method == "foldseek") {
         FOLDSEEK()
+    } else if (params.method == "inverse_fold") {
+        INVERSE_FOLD()
     } else {
         log.error("Unknown method: ${params.method}")
-        log.info("Available methods: rfd, rfd_partial, rfd3, rfd4_proteina, bindcraft, bc2, germinal, boltzgen, fold, fold_pulldown, foldseek")
+        log.info("Available methods: rfd, rfd_partial, rfd3, rfd4_proteina, bindcraft, bc2, germinal, boltzgen, fold, fold_pulldown, foldseek, inverse_fold")
         exit(1)
     }
 

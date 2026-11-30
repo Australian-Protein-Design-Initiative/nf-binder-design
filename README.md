@@ -118,7 +118,7 @@ nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
   --method rfd --help
 ```
 
-Available methods: `rfd`, `rfd3`, `rfd4_proteina`, `rfd_partial`, `bindcraft`, `bc2`, `germinal`, `boltzgen`, `fold`, `fold_pulldown`, `foldseek`
+Available methods: `rfd`, `rfd3`, `rfd4_proteina`, `rfd_partial`, `bindcraft`, `bc2`, `germinal`, `boltzgen`, `fold`, `fold_pulldown`, `foldseek`, `inverse_fold`
 
 Any `--params` option can alternatively be defined in a `params.json` file and passed with `-params-file params.json`.
 

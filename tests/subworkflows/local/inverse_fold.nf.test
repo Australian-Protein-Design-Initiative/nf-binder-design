@@ -1,0 +1,121 @@
+nextflow_workflow {
+
+    name "Test reusable INVERSE_FOLD subworkflow directly (composability check)"
+    script "subworkflows/local/inverse_fold.nf"
+    workflow "INVERSE_FOLD"
+
+    tag "inverse_fold"
+    tag "subworkflow"
+
+    // Drives INVERSE_FOLD from a literal structure channel and literal variant
+    // list, with no --input_pdbs and no --method inverse_fold entrypoint.
+    // Verifies both binder mode (1 target + 1 binder) and whole-structure mode
+    // (both chains designable).
+
+    test("binder mode emits binders and target with meta.seq and respects publish_label") {
+        options "-profile local"
+        when {
+            params {
+                outdir = "${outputDir}"
+            }
+            workflow {
+                """
+                input[0] = Channel.of(
+                    tuple([id: 'design'], file("${projectDir}/tests/data/refold/design.pdb"))
+                )
+                input[1] = [
+                    [
+                        engine        : 'proteinmpnn',
+                        code          : 'pmpnn',
+                        variant       : 'vanilla-48-020',
+                        model_name    : 'v_48_020',
+                        checkpoint    : '/weights/ProteinMPNN/v_48_020.pt',
+                        shadow_install: false,
+                        design_chains : 'B',
+                        json_args     : '',
+                        mpnn_args     : "--num_seq_per_target '2' --batch_size '1' --sampling_temp '0.1'",
+                        include_native: true,
+                    ],
+                ]
+                input[2] = false
+                input[3] = false
+                input[4] = 'targetA'
+                input[5] = 'custom-if'
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            assert workflow.out.sequences.size() == 3
+            assert workflow.out.binders.size() == 3
+            assert workflow.out.target.size() == 1
+            assert workflow.out.target[0][0].id == 'targetA'
+            assert workflow.out.target[0][0].seq.length() == 24
+            assert workflow.out.binders[0][0].seq.length() == 24
+            assert workflow.out.binders[0][0].binder_chain == 'B'
+            assert workflow.out.binders[0][0].target_chain == 'A'
+
+            def nativeSeqMeta = workflow.out.sequences.find { it[0].id == 'design__native' }[0]
+            assert nativeSeqMeta.engine == ''
+            assert nativeSeqMeta.variant == 'native'
+            assert nativeSeqMeta.checkpoint == ''
+
+            def nativeBinderMeta = workflow.out.binders.find { it[0].id == 'design__native' }[0]
+            assert nativeBinderMeta.engine == ''
+            assert nativeBinderMeta.variant == 'native'
+            assert nativeBinderMeta.checkpoint == ''
+
+            def designBinderMeta = workflow.out.binders.find { it[0].id == 'design__pmpnn-vanilla-48-020__1' }[0]
+            assert designBinderMeta.engine == 'proteinmpnn'
+            assert designBinderMeta.variant == 'vanilla-48-020'
+            assert designBinderMeta.checkpoint == '/weights/ProteinMPNN/v_48_020.pt'
+
+            assert path("${outputDir}/custom-if/inverse_fold_scores.tsv").exists()
+            assert path("${outputDir}/custom-if/proteinmpnn/design.fasta").exists()
+            assert path("${outputDir}/custom-if/proteinmpnn/config/design_res_specs.json").exists()
+        }
+    }
+
+    test("whole-structure mode emits sequences with empty binders and target") {
+        options "-profile local"
+        when {
+            params {
+                outdir = "${outputDir}"
+            }
+            workflow {
+                """
+                input[0] = Channel.of(
+                    tuple([id: 'design'], file("${projectDir}/tests/data/refold/design.pdb"))
+                )
+                input[1] = [
+                    [
+                        engine        : 'proteinmpnn',
+                        code          : 'pmpnn',
+                        variant       : 'hyper-020',
+                        model_name    : 'v_48_020',
+                        checkpoint    : '/weights/HyperMPNN/v48_020_epoch300_hyper.pt',
+                        shadow_install: true,
+                        design_chains : 'A,B',
+                        json_args     : '',
+                        mpnn_args     : "--num_seq_per_target '1' --batch_size '1' --sampling_temp '0.1'",
+                        include_native: false,
+                    ],
+                ]
+                input[2] = false
+                input[3] = false
+                input[4] = 'target'
+                input[5] = ''
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            assert workflow.out.sequences.size() == 1
+            assert workflow.out.sequences[0][0].refold_mode == 'whole'
+            assert workflow.out.sequences[0][0].n_chains == 2
+            assert workflow.out.binders.size() == 0
+            assert workflow.out.target.size() == 0
+            assert path("${outputDir}/inverse-fold/inverse_fold_scores.tsv").exists()
+        }
+    }
+}

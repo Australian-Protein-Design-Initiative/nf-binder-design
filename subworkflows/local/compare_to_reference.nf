@@ -18,7 +18,7 @@ Two things make one join serve both:
 */
 
 include { REFOLD_COMPARE_COMPLEX } from '../../modules/local/refold/refold_compare_complex'
-include { foldNamingModelStructures; foldNamingSampleLabel } from '../../modules/local/fold/common/fold_naming'
+include { foldNamingTaskSamples } from '../../modules/local/fold/common/fold_naming'
 
 workflow COMPARE_TO_REFERENCE {
 
@@ -34,15 +34,6 @@ workflow COMPARE_TO_REFERENCE {
 
     main:
 
-    // The predicted model structures, out of each engine's own output layout. AF2 is
-    // the one engine whose choice of structure depends on run options, so they come
-    // along (see foldNamingIsModelStructure).
-    def af2_opts = [
-        no_relax: params.af2_no_relax instanceof Boolean
-            ? params.af2_no_relax
-            : params.af2_no_relax.toString().toBoolean(),
-    ]
-
     // One entry per predicted sample, not per fold job. A job may hold several samples
     // - --n_predictions > 1 with a larger batch size, or an engine handed the whole
     // seed list at once - and each has to be compared and interface-scored on its own.
@@ -50,8 +41,7 @@ workflow COMPARE_TO_REFERENCE {
     // the engine's own sample label separates samples within one.
     ch_complex_models = ch_predictions
         .flatMap { meta, files ->
-            def opts = af2_opts + [keep_best: meta.af2_keep_models == 'best']
-            foldNamingModelStructures(meta.fold_tool, files, opts).collect { model ->
+            foldNamingTaskSamples(meta, files, params.af2_no_relax).collect { s ->
                 tuple(
                     [
                         id: meta.binder,
@@ -59,9 +49,9 @@ workflow COMPARE_TO_REFERENCE {
                         pair_id: meta.id,
                         target_id: label_target ? meta.target : null,
                         fold_batch: meta.fold_batch ?: 1,
-                        fold_sample: foldNamingSampleLabel(meta.fold_tool, model),
+                        fold_sample: s.sample,
                     ],
-                    [model],
+                    [s.model],
                 )
             }
         }

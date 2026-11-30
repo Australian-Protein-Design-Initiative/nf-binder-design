@@ -51,12 +51,23 @@ def main() -> int:
     parser.add_argument("tables", nargs="+", help="Tables to stack, in order.")
     parser.add_argument("-o", "--output", default="-", help='Output file ("-" for stdout).')
     parser.add_argument("--sep", default="\t", help="Field delimiter (default: tab).")
+    parser.add_argument(
+        "--sort-by",
+        default=None,
+        help="Optional column name to sort stacked rows by (lexicographic, stable).",
+    )
     args = parser.parse_args()
 
     columns, rows = concat(args.tables, args.sep)
     if not columns:
         log.warning("No input table had a header; writing nothing.")
         return 0
+
+    if args.sort_by:
+        if args.sort_by in columns:
+            rows.sort(key=lambda r: r.get(args.sort_by, ""))
+        else:
+            log.warning("--sort-by column '%s' not found; keeping input order.", args.sort_by)
 
     out = sys.stdout if args.output == "-" else open(args.output, "w", newline="", encoding="utf-8")
     try:

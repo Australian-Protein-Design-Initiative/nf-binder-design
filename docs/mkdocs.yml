@@ -17,6 +17,7 @@ nav:
       - BoltzGen: workflows/boltzgen.md
       - Fold: workflows/fold.md
       - Fold Pulldown: workflows/fold-pulldown.md
+      - Inverse Fold: workflows/inverse-fold.md
   - Subworkflows:
       - Refold Scoring: subworkflows/refold.md
       - FoldSeek: subworkflows/foldseek.md

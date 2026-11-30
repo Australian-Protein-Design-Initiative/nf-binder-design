@@ -51,7 +51,7 @@ include { REFOLD_STRUCTURE_TO_PDB } from '../../modules/local/refold/refold_stru
 include { BINDCRAFT_SCORING as BINDCRAFT_SCORING_REFOLD } from '../../modules/local/rfd/bindcraft_scoring'
 include { REFOLD_SCORES_WIDE } from '../../modules/local/refold/refold_scores_wide'
 include { REFOLD_SAMPLE_SCORES } from '../../modules/local/refold/refold_sample_scores'
-include { foldNamingIsModelStructure; foldNamingModelStructures; foldNamingSampleLabel } from '../../modules/local/fold/common/fold_naming'
+include { foldNamingTaskSamples } from '../../modules/local/fold/common/fold_naming'
 
 workflow REFOLD {
 
@@ -187,26 +187,17 @@ workflow REFOLD {
             params.refold_monomer_single_sequence,
         )
 
-        // Same AF2 structure-selection options COMPARE_TO_REFERENCE applies to the
-        // complex models; AF2 is the one engine whose choice depends on run options.
-        def af2_opts = [
-            no_relax: params.af2_no_relax instanceof Boolean
-                ? params.af2_no_relax
-                : params.af2_no_relax.toString().toBoolean(),
-        ]
-
         ch_monomer_models = FOLD_BINDER_MONOMER.out.predictions
             .flatMap { meta, files ->
-                def opts = af2_opts + [keep_best: meta.af2_keep_models == 'best']
-                foldNamingModelStructures(meta.fold_tool, files, opts).collect { model ->
+                foldNamingTaskSamples(meta, files, params.af2_no_relax).collect { s ->
                     tuple(
                         [
                             id: meta.id,
                             fold_tool: meta.fold_tool,
                             fold_batch: meta.fold_batch ?: 1,
-                            fold_sample: foldNamingSampleLabel(meta.fold_tool, model),
+                            fold_sample: s.sample,
                         ],
-                        [model],
+                        [s.model],
                     )
                 }
             }

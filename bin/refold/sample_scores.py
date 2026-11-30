@@ -179,7 +179,7 @@ def main() -> int:
     clashes: set = set()
 
     for row in score_rows:
-        design = row.get("binder", "")
+        design = row.get("binder") or row.get("id", "")
         tool = row.get("tool", "")
         batch = row.get("batch", "1") or "1"
         model = row.get("model", "")

@@ -130,3 +130,20 @@ List foldNamingModelStructures(String tool, files, Map opts = [:]) {
     def list = (files instanceof List) ? files : [files]
     return list.findAll { f -> foldNamingIsModelStructure(tool, f.name, opts) }.sort { f -> f.name }
 }
+
+// One (model, sample label) pair per predicted sample in a fold task's output.
+//
+// A task may hold several samples (--n_predictions > 1 with a larger batch size, or
+// an engine handed the whole seed list at once), and each has to be compared and
+// scored on its own. AF2 is the one engine whose choice of structure depends on run
+// options, so --af2_no_relax and the meta's af2_keep_models are folded in here rather
+// than at each call site.
+List foldNamingTaskSamples(Map meta, files, def af2NoRelax) {
+    def opts = [
+        no_relax : af2NoRelax instanceof Boolean ? af2NoRelax : af2NoRelax.toString().toBoolean(),
+        keep_best: meta.af2_keep_models == 'best',
+    ]
+    return foldNamingModelStructures(meta.fold_tool as String, files, opts).collect { model ->
+        [model: model, sample: foldNamingSampleLabel(meta.fold_tool as String, model)]
+    }
+}

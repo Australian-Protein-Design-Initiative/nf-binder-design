@@ -1,0 +1,69 @@
+nextflow_process {
+
+    name "Test INVERSE_FOLD_FOLD_SCORES"
+    script "modules/local/inverse_fold/inverse_fold_fold_scores.nf"
+    process "INVERSE_FOLD_FOLD_SCORES"
+
+    tag "inverse_fold"
+    tag "module"
+
+    // A mixed run hands this both fold score tables, which do not share a header.
+    // One task has to come out, not one per table: REFOLD_SAMPLE_SCORES downstream
+    // takes a single table, so two emissions would run it (and the combine after it)
+    // twice over half the designs each, publishing both to the same filename.
+    test("stacks the pulldown and whole-structure tables into one") {
+        when {
+            process {
+                """
+                input[0] = Channel.of([
+                    file("\${projectDir}/tests/data/inverse_fold/fold_pulldown_scores.tsv"),
+                    file("\${projectDir}/tests/data/inverse_fold/fold_scores.tsv"),
+                ])
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert process.out.scores.size() == 1
+
+            def lines = path(process.out.scores[0]).readLines()
+            def header = lines[0].split('\t') as List
+            assert 'binder' in header
+            assert !header.contains('pair_id')
+            assert lines.size() == 5
+
+            // Union of columns: the whole-structure rows get an empty `binder` cell,
+            // which is what lets bin/refold/sample_scores.py fall back to their own id.
+            def rows = lines[1..-1].collect { line ->
+                [header, line.split('\t', -1) as List].transpose().collectEntries()
+            }
+            def whole = rows.find { it.id == 'mono__pmpnn-soluble-48-020__1' }
+            assert whole.binder == ''
+            assert whole.plddt == '0.77'
+            def pair = rows.find { it.id == 'target_and_cplx__pmpnn-soluble-48-020__1' }
+            assert pair.binder == 'cplx__pmpnn-soluble-48-020__1'
+
+            // --sort-by id, so the stacked order does not depend on which fold
+            // subworkflow finished first.
+            assert rows.collect { it.id } == rows.collect { it.id }.sort()
+        }
+    }
+
+    test("a single table passes straight through") {
+        when {
+            process {
+                """
+                input[0] = Channel.of([
+                    file("\${projectDir}/tests/data/inverse_fold/fold_scores.tsv"),
+                ])
+                """
+            }
+        }
+        then {
+            assert process.success
+            def lines = path(process.out.scores[0]).readLines()
+            assert lines.size() == 3
+            assert !(lines[0].contains('binder'))
+        }
+    }
+}

@@ -204,3 +204,15 @@ Mosaic Multispecifics binders × PD-L1 + IL-7Ra; ColabFold remote MSA; all fold 
 
 Multi-method structure prediction (AF2 / Boltz / RF3 / Protenix). See each example's README.
 
+## Inverse Fold (`--method inverse_fold`)
+
+### `inverse-fold`
+
+Redesign a de novo PD-L1 binder complex (`pdl1_binder.pdb`: chain A binder, chain B PD-L1) with ProteinMPNN variants (SolubleMPNN, HyperMPNN) and optional refolding + RMSD/DockQ.
+
+| Script | Description |
+|--------|-------------|
+| `run-local.sh` | Local CPU multi-variant sequence design with probability heatmaps |
+| `run-local-refold.sh` | Local multi-variant sequence design + Boltz-2 refold and RMSD/DockQ |
+| `run-m3.sh` | SLURM/M3 run with Boltz-2 refold |
+

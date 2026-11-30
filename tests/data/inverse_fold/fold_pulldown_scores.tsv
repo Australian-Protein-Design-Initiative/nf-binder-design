@@ -1,0 +1,3 @@
+id	target	binder	tool	batch	model	iptm	plddt
+target_and_cplx__pmpnn-soluble-48-020__1	target	cplx__pmpnn-soluble-48-020__1	boltz	1	0	0.81	0.90
+target_and_cplx__pmpnn-soluble-48-020__2	target	cplx__pmpnn-soluble-48-020__2	boltz	1	0	0.74	0.88

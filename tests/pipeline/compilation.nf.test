@@ -610,4 +610,122 @@ nextflow_pipeline {
             assert workflow.success
         }
     }
+
+    test("inverse_fold method compiles") {
+        tag "inverse_fold"
+        options "-preview"
+        when {
+            params {
+                method = "inverse_fold"
+                input_pdbs = "${projectDir}/tests/data/refold/design.pdb"
+                pmpnn_design_chains = "B"
+                pmpnn_num_seq_per_target = 2
+                outdir = "${outputDir}"
+            }
+        }
+        then {
+            assert workflow.success
+        }
+    }
+
+    test("inverse_fold method compiles with refold_with boltz") {
+        tag "inverse_fold"
+        options "-preview"
+        when {
+            params {
+                method = "inverse_fold"
+                input_pdbs = "${projectDir}/tests/data/refold/design.pdb"
+                pmpnn_design_chains = "B"
+                pmpnn_num_seq_per_target = 2
+                refold_with = "boltz"
+                outdir = "${outputDir}"
+            }
+        }
+        then {
+            assert workflow.success
+        }
+    }
+
+    // Whole-structure mode: both chains designable leaves no fixed target, so the
+    // refold goes through FOLD + COMPARE_WHOLE_STRUCTURE rather than the pulldown.
+    test("inverse_fold method compiles in whole-structure refold mode") {
+        tag "inverse_fold"
+        options "-preview"
+        when {
+            params {
+                method = "inverse_fold"
+                input_pdbs = "${projectDir}/tests/data/refold/design.pdb"
+                pmpnn_design_chains = "A,B"
+                pmpnn_num_seq_per_target = 2
+                refold_with = "boltz"
+                outdir = "${outputDir}"
+            }
+        }
+        then {
+            assert workflow.success
+        }
+    }
+
+    // A run holding both modes at once. Both fold paths publish into the same refold
+    // directory and feed one REFOLD_SAMPLE_SCORES, so this is the wiring that used to
+    // run the sample and combined tables twice over half the designs each.
+    test("inverse_fold method compiles with mixed binder and whole-structure inputs") {
+        tag "inverse_fold"
+        options "-preview"
+        when {
+            params {
+                method = "inverse_fold"
+                input_pdbs = "${projectDir}/tests/data/inverse_fold/mixed"
+                pmpnn_design_chains = "A"
+                pmpnn_num_seq_per_target = 2
+                refold_with = "boltz"
+                outdir = "${outputDir}"
+            }
+        }
+        then {
+            assert workflow.success
+        }
+    }
+
+    // Mixed 2-chain binder complex + 1-chain monomer: the only multimer goes through
+    // FOLD_PULLDOWN_CORE, so --refold_with af2 with --msa_method mmseqs2_colabfold is valid.
+    test("inverse_fold mixed binder+monomer allows af2 with mmseqs2_colabfold") {
+        tag "inverse_fold"
+        options "-preview"
+        when {
+            params {
+                method = "inverse_fold"
+                input_pdbs = "${projectDir}/tests/data/inverse_fold/mixed"
+                pmpnn_design_chains = "A"
+                pmpnn_num_seq_per_target = 2
+                refold_with = "af2"
+                msa_method = "mmseqs2_colabfold"
+                use_remote_server = true
+                af2_db_path = false
+                outdir = "${outputDir}"
+            }
+        }
+        then {
+            assert workflow.success
+        }
+    }
+
+    test("inverse_fold method compiles with multi-variant soluble,hyper fan-out") {
+        tag "inverse_fold"
+        options "-preview"
+        when {
+            params {
+                method = "inverse_fold"
+                input_pdbs = "${projectDir}/tests/data/refold/design.pdb"
+                pmpnn_design_chains = "B"
+                pmpnn_preset = "soluble,hyper"
+                pmpnn_weights_noise = "020"
+                pmpnn_num_seq_per_target = 2
+                outdir = "${outputDir}"
+            }
+        }
+        then {
+            assert workflow.success
+        }
+    }
 }

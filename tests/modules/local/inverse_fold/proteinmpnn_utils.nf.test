@@ -1,0 +1,365 @@
+nextflow_function {
+
+    name "Test proteinmpnn_utils functions"
+    script "modules/local/inverse_fold/proteinmpnn_utils.nf"
+
+    tag "inverse_fold"
+    tag "proteinmpnn_utils"
+
+    test("pmpnnNormalizeNoiseToken handles CLI integer coercion") {
+        function "pmpnnNormalizeNoiseToken"
+        when {
+            function {
+                """
+                input[0] = 2
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == '002'
+        }
+    }
+
+    test("pmpnnNormalizeNoiseToken handles integer 20") {
+        function "pmpnnNormalizeNoiseToken"
+        when {
+            function {
+                """
+                input[0] = 20
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == '020'
+        }
+    }
+
+    test("pmpnnResolveModel maps hyper 002 to epoch240 and shadow_install") {
+        function "pmpnnResolveModel"
+        when {
+            function {
+                """
+                input[0] = 'hyper'
+                input[1] = 2
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.variant == 'hyper-002'
+            assert function.result.model_name == 'v_48_020'
+            assert function.result.checkpoint == '/weights/HyperMPNN/v48_002_epoch240_hyper.pt'
+            assert function.result.shadow_install == true
+        }
+    }
+
+    test("pmpnnResolveModel maps hyper 020 to epoch300") {
+        function "pmpnnResolveModel"
+        when {
+            function {
+                """
+                input[0] = 'hyper'
+                input[1] = '020'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.variant == 'hyper-020'
+            assert function.result.checkpoint == '/weights/HyperMPNN/v48_020_epoch300_hyper.pt'
+            assert function.result.shadow_install == true
+        }
+    }
+
+    test("pmpnnResolveModel rejects ca with 030") {
+        function "pmpnnResolveModel"
+        when {
+            function {
+                """
+                input[0] = 'ca'
+                input[1] = '030'
+                """
+            }
+        }
+        then {
+            assert function.failed
+        }
+    }
+
+    test("pmpnnVariants defaults to vanilla 020 when no selector is set") {
+        function "pmpnnVariants"
+        when {
+            function {
+                """
+                input[0] = [
+                    pmpnn_preset: false,
+                    pmpnn_weights_noise: false,
+                    pmpnn_model_name: false,
+                    pmpnn_weights: false,
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.size() == 1
+            assert function.result[0].variant == 'vanilla-48-020'
+            assert function.result[0].model_name == 'v_48_020'
+            assert function.result[0].shadow_install == false
+        }
+    }
+
+    test("pmpnnVariants rejects conflicting preset and model_name") {
+        function "pmpnnVariants"
+        when {
+            function {
+                """
+                input[0] = [
+                    pmpnn_preset: 'soluble',
+                    pmpnn_weights_noise: false,
+                    pmpnn_model_name: 'v_48_020',
+                    pmpnn_weights: false,
+                ]
+                """
+            }
+        }
+        then {
+            assert function.failed
+        }
+    }
+
+    test("pmpnnVariants parses labelled external weights") {
+        function "pmpnnVariants"
+        when {
+            function {
+                """
+                input[0] = [
+                    pmpnn_preset: false,
+                    pmpnn_weights_noise: false,
+                    pmpnn_model_name: false,
+                    pmpnn_weights: 'customA=/tmp/a.pt,/tmp/my_model_v2.pt',
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.collect { it.variant } == ['customa', 'my-model-v2']
+            assert function.result.every { it.shadow_install == true }
+            assert function.result[0].external_weights == '/tmp/a.pt'
+        }
+    }
+
+    test("pmpnnValidate catches floor-division zero-sequence trap and remainder warning") {
+        function "pmpnnValidate"
+        when {
+            function {
+                """
+                input[0] = [
+                    pmpnn_preset: false,
+                    pmpnn_weights_noise: false,
+                    pmpnn_model_name: false,
+                    pmpnn_weights: false,
+                    pmpnn_design_chains: 'B',
+                    pmpnn_designable_res: '',
+                    pmpnn_json_flags: false,
+                    pmpnn_res_specs_json: false,
+                    refold_binder_chain: false,
+                    refold_target_chain: false,
+                    pmpnn_num_seq_per_target: 2,
+                    pmpnn_batch_size: 4,
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result[0].any { it.contains('exceeds --pmpnn_num_seq_per_target') }
+        }
+    }
+
+    test("pmpnnValidate accepts refold_binder_chain as sole design spec") {
+        function "pmpnnValidate"
+        when {
+            function {
+                """
+                input[0] = [
+                    pmpnn_preset: false,
+                    pmpnn_weights_noise: false,
+                    pmpnn_model_name: false,
+                    pmpnn_weights: false,
+                    pmpnn_design_chains: '',
+                    pmpnn_designable_res: '',
+                    pmpnn_json_flags: false,
+                    pmpnn_res_specs_json: false,
+                    refold_binder_chain: 'B',
+                    refold_target_chain: 'A',
+                    pmpnn_num_seq_per_target: 5,
+                    pmpnn_batch_size: 2,
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result[0].isEmpty()
+            assert function.result[1].any { it.contains('not divisible') }
+        }
+    }
+
+    test("pmpnnBuildArgs separates generate_json and run_protein_mpnn flags") {
+        function "pmpnnBuildArgs"
+        when {
+            function {
+                """
+                input[0] = [
+                    pmpnn_design_chains: '',
+                    pmpnn_designable_res: 'B1-B50',
+                    pmpnn_default_design_setting: 'all-hydphil',
+                    pmpnn_symmetric_res: '',
+                    pmpnn_cluster_center: '',
+                    pmpnn_cluster_radius: 10.0,
+                    pmpnn_json_flags: false,
+                    pmpnn_res_specs_json: false,
+                    refold_binder_chain: false,
+                    pmpnn_backbone_noise: 0.1,
+                    pmpnn_num_seq_per_target: 8,
+                    pmpnn_batch_size: 4,
+                    pmpnn_sampling_temp: '0.1 0.2',
+                    pmpnn_global_omit_AAs: 'CX',
+                    pmpnn_destabilize: false,
+                    pmpnn_dump_probs: true,
+                    pmpnn_af2_formatted_output: true,
+                    pmpnn_experimental: false,
+                    pmpnn_pairwise: false,
+                    pmpnn_extra_args: '',
+                ]
+                input[1] = [model_name: 'v_48_020']
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.json_args.contains("--designable_res 'B1-B50'")
+            assert function.result.json_args.contains("--default_design_setting 'all-hydphil'")
+            assert !function.result.json_args.contains('--sampling_temp')
+            assert function.result.mpnn_args.contains("--sampling_temp '0.1 0.2'")
+            assert function.result.mpnn_args.contains('--dump_probs')
+            assert function.result.mpnn_args.contains('--af2_formatted_output')
+            assert !function.result.mpnn_args.contains('--designable_res')
+        }
+    }
+
+    test("pmpnnVariantLabelForModel spells the weight family out in full") {
+        function "pmpnnVariantLabelForModel"
+        when {
+            function {
+                """
+                input[0] = 's_48_020'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'soluble-48-020'
+        }
+    }
+
+    test("pmpnnVariantLabelForModel agrees with the preset selector for vanilla") {
+        function "pmpnnVariantLabelForModel"
+        when {
+            function {
+                """
+                input[0] = 'v_48_030'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'vanilla-48-030'
+        }
+    }
+
+    // --pmpnn_model_name and --pmpnn_preset/--pmpnn_weights_noise must mint the same
+    // label for the same weights, or the same checkpoint would publish to two
+    // different directories depending on how it was selected.
+    test("pmpnnResolveModelName and pmpnnResolveModel agree on the label") {
+        function "pmpnnResolveModelName"
+        when {
+            function {
+                """
+                input[0] = 'ca_48_010'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.variant == 'ca-48-010'
+            assert function.result.model_name == 'ca_48_010'
+        }
+    }
+
+    // run_protein_mpnn.py is argparse last-flag-wins and --pmpnn_extra_args is appended
+    // after the managed flags, so an override here would load weights that do not match
+    // the variant's publish directory and design IDs - and under a shadow install would
+    // name a checkpoint that was never symlinked.
+    test("pmpnnValidate rejects managed flags in --pmpnn_extra_args") {
+        function "pmpnnValidate"
+        when {
+            function {
+                """
+                input[0] = [
+                    pmpnn_preset: false,
+                    pmpnn_weights_noise: false,
+                    pmpnn_model_name: false,
+                    pmpnn_weights: false,
+                    pmpnn_design_chains: 'B',
+                    pmpnn_designable_res: '',
+                    pmpnn_json_flags: false,
+                    pmpnn_res_specs_json: false,
+                    refold_binder_chain: false,
+                    refold_target_chain: false,
+                    pmpnn_num_seq_per_target: 2,
+                    pmpnn_batch_size: 1,
+                    pmpnn_extra_args: '--model_name v_48_030 --omit_AAs C',
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result[0].any { it.contains('--model_name') && it.contains('managed') }
+        }
+    }
+
+    test("pmpnnValidate allows unmanaged flags in --pmpnn_extra_args") {
+        function "pmpnnValidate"
+        when {
+            function {
+                """
+                input[0] = [
+                    pmpnn_preset: false,
+                    pmpnn_weights_noise: false,
+                    pmpnn_model_name: false,
+                    pmpnn_weights: false,
+                    pmpnn_design_chains: 'B',
+                    pmpnn_designable_res: '',
+                    pmpnn_json_flags: false,
+                    pmpnn_res_specs_json: false,
+                    refold_binder_chain: false,
+                    refold_target_chain: false,
+                    pmpnn_num_seq_per_target: 2,
+                    pmpnn_batch_size: 1,
+                    pmpnn_extra_args: '--omit_AAs C --model_names_are_not_a_flag',
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result[0].isEmpty()
+        }
+    }
+}
