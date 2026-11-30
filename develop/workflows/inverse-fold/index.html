@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="author" content="pansapiens" /><link rel="canonical" href="https://australian-protein-design-initiative.github.io/nf-binder-design/develop/workflows/inverse-fold/" />
+      <link rel="shortcut icon" href="../../img/favicon.ico" />
+    <title>Inverse Fold - nf-binder-design</title>
+    <link rel="stylesheet" href="../../css/theme.css" />
+    <link rel="stylesheet" href="../../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+        <link href="../../styles.green.css" rel="stylesheet" />
+        <link href="../../css/version-select.css" rel="stylesheet" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "Inverse Fold";
+        var mkdocs_page_input_path = "workflows/inverse-fold.md";
+        var mkdocs_page_url = "/nf-binder-design/develop/workflows/inverse-fold/";
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/languages/yaml.min.js"></script>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/languages/json.min.js"></script>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/languages/python.min.js"></script>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/languages/bash.min.js"></script>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/languages/groovy.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href="../.." class="icon icon-home"> nf-binder-design
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../..">Home</a>
+                </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../setup/">Setup</a>
+                </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Workflows</span></p>
+              <ul class="current">
+                  <li class="toctree-l1"><a class="reference internal" href="../rfdiffusion/">RFdiffusion</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../rfd3/">RFdiffusion3</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../rfd4-proteina/">RFD4-Proteina (in development)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../bindcraft/">BindCraft</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../bc2/">BindCraft2 (in development)</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../germinal/">Germinal</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../boltzgen/">BoltzGen</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../fold/">Fold</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../fold-pulldown/">Fold Pulldown</a>
+                  </li>
+                  <li class="toctree-l1 current"><a class="reference internal current" href="#">Inverse Fold</a>
+    <ul class="current">
+    <li class="toctree-l2"><a class="reference internal" href="#engine-registry">Engine registry</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#quick-start">Quick start</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#weight-presets-and-variant-fan-out">Weight presets and variant fan-out</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#output-layout-and-design-ids">Output layout and design IDs</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#sequence-count-rule">Sequence count rule</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#optional-refolding-refold_with-and-two-modes">Optional refolding (--refold_with) and two modes</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#subworkflow-interface-subworkflowslocalinverse_foldnf">Subworkflow interface (subworkflows/local/inverse_fold.nf)</a>
+    </li>
+    </ul>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Subworkflows</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../../subworkflows/refold/">Refold Scoring</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../subworkflows/foldseek/">FoldSeek</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Extra</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="" href="https://github.com/Australian-Protein-Design-Initiative/nf-binder-design/blob/main/examples/README.md">Examples</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../extra/development/">Development</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../extra/multi-gpu/">Multiple GPU Workstations</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../extra/fold-databases/">Fold Databases</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../extra/utility-scripts/">Utility Scripts</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../extra/m3-hpc-examples/">M3 HPC Examples</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../extra/pawsey-setonix/">Pawsey Setonix Examples</a>
+                  </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../testing/">Testing</a>
+                </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../../changelog/">Release history</a>
+                </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../..">nf-binder-design</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href="../.." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Workflows</li>
+      <li class="breadcrumb-item active">Inverse Fold</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/Australian-Protein-Design-Initiative/nf-binder-design/edit/master/docs/workflows/inverse-fold.md" class="icon icon-github"> Edit on GitHub</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="inverse-fold-workflow">Inverse Fold Workflow</h1>
+<p>Inverse folding (<code>--method inverse_fold</code>) designs new amino acid sequences for one or more
+input PDB backbones across one or more engines and weight variants, and optionally refolds
+every designed sequence to measure RMSD (and measured DockQ in binder mode) back to the
+input structure.</p>
+<p>The reusable engine dispatch and adapter layer lives in
+<code>subworkflows/local/inverse_fold.nf</code> (<code>INVERSE_FOLD</code>), so backbone-generation workflows
+can compose against it directly without invoking <code>--method inverse_fold</code>.</p>
+<h2 id="engine-registry">Engine registry</h2>
+<p>Select engines with <code>--inverse_fold_with</code> (comma-separated, default <code>proteinmpnn</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Engine</th>
+<th>Short code</th>
+<th>Parameter prefix</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>proteinmpnn</code></td>
+<td><code>pmpnn</code></td>
+<td><code>--pmpnn_*</code></td>
+<td>Implemented (<code>Kuhlman-Lab/proteinmpnn @ f24cc02</code>)</td>
+</tr>
+<tr>
+<td><code>ligandmpnn</code></td>
+<td><code>lmpnn</code></td>
+<td><code>--lmpnn_*</code></td>
+<td>Reserved (not yet implemented)</td>
+</tr>
+<tr>
+<td><code>boltzgen_if</code></td>
+<td><code>bzgnif</code></td>
+<td><code>--bzgnif_*</code></td>
+<td>Reserved (not yet implemented)</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>Note on <code>--pmpnn_*</code> parameters:</strong> <code>--method rfd</code> (dl_binder_design ProteinMPNN) and
+<code>--method rfd3</code> (rc-foundry MPNN) also use <code>--pmpnn_*</code> flags with slightly different
+meanings. Under <code>--method inverse_fold</code>, flags map 1:1 onto <code>Kuhlman-Lab/proteinmpnn</code>'s
+own <code>generate_json.py</code> and <code>run_protein_mpnn.py</code> flags (for example <code>--pmpnn_sampling_temp</code>
+rather than <code>--pmpnn_temperature</code>).</p>
+<p><strong>Side-chain packing:</strong> <code>Kuhlman-Lab/proteinmpnn</code> writes designed sequences (<code>.fasta</code>),
+averaged probability tables (<code>.npz</code> / <code>.png</code>), and optional AF2 <code>.csv</code> files only. It
+has no side-chain packer; packed structures would come from a future <code>ligandmpnn</code> engine.</p>
+</blockquote>
+<h2 id="quick-start">Quick start</h2>
+<p>Redesign chain <code>B</code> of a two-chain binder-target PDB using the default ProteinMPNN
+(<code>v_48_020</code>) checkpoint:</p>
+<pre><code class="language-bash">nextflow run main.nf \
+  --method inverse_fold \
+  --input_pdbs 'input/*.pdb' \
+  --pmpnn_design_chains B \
+  --pmpnn_num_seq_per_target 8 \
+  --outdir results \
+  -profile local
+</code></pre>
+<p>Fan out across multiple weight variants (<code>soluble</code> and <code>hyper</code> at 0.20 A noise) and refold
+every design with Boltz-2, computing RMSD and measured DockQ against the input complex:</p>
+<pre><code class="language-bash">nextflow run main.nf \
+  --method inverse_fold \
+  --input_pdbs input/complex.pdb \
+  --pmpnn_design_chains B \
+  --pmpnn_preset soluble,hyper \
+  --pmpnn_weights_noise 020 \
+  --pmpnn_num_seq_per_target 8 \
+  --refold_with boltz \
+  --outdir results \
+  -profile local
+</code></pre>
+<h2 id="weight-presets-and-variant-fan-out">Weight presets and variant fan-out</h2>
+<p>All four weight selectors (<code>--pmpnn_preset</code>, <code>--pmpnn_weights_noise</code>,
+<code>--pmpnn_model_name</code>, <code>--pmpnn_weights</code>) are unset by default; when none are set, the
+workflow falls back to <code>vanilla</code> + <code>020</code> (<code>v_48_020.pt</code>). Pass only one selector group per
+run. The variant label names the weight family in full and is what the per-variant publish
+directory and the design IDs are built from; <code>--pmpnn_model_name s_48_020</code> and
+<code>--pmpnn_preset soluble --pmpnn_weights_noise 020</code> both resolve to <code>soluble-48-020</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Preset (<code>--pmpnn_preset</code>)</th>
+<th>Checkpoint</th>
+<th>Valid <code>--pmpnn_weights_noise</code></th>
+<th>Variant label</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>vanilla</code> (default)</td>
+<td><code>/weights/ProteinMPNN/v_48_&lt;n&gt;.pt</code></td>
+<td><code>002</code>, <code>010</code>, <code>020</code>, <code>030</code></td>
+<td><code>vanilla-48-&lt;n&gt;</code></td>
+</tr>
+<tr>
+<td><code>soluble</code></td>
+<td><code>/weights/ProteinMPNN/s_48_&lt;n&gt;.pt</code></td>
+<td><code>002</code>, <code>010</code>, <code>020</code>, <code>030</code></td>
+<td><code>soluble-48-&lt;n&gt;</code></td>
+</tr>
+<tr>
+<td><code>ca</code></td>
+<td><code>/weights/ProteinMPNN/ca_48_&lt;n&gt;.pt</code></td>
+<td><code>002</code>, <code>010</code>, <code>020</code></td>
+<td><code>ca-48-&lt;n&gt;</code></td>
+</tr>
+<tr>
+<td><code>hyper</code></td>
+<td><code>/weights/HyperMPNN/v48_&lt;n&gt;_epoch&lt;e&gt;_hyper.pt</code> (<code>002</code>: <code>epoch240</code>, others: <code>epoch300</code>)</td>
+<td><code>002</code>, <code>010</code>, <code>020</code>, <code>030</code></td>
+<td><code>hyper-&lt;n&gt;</code></td>
+</tr>
+<tr>
+<td><code>--pmpnn_weights [label=]&lt;path&gt;</code></td>
+<td>Arbitrary external all-atom <code>.pt</code> checkpoint</td>
+<td>n/a</td>
+<td><code>label</code> or sanitised stem</td>
+</tr>
+</tbody>
+</table>
+<p>Passing comma lists to <code>--pmpnn_preset</code> and <code>--pmpnn_weights_noise</code> runs their cartesian
+product (for example <code>--pmpnn_preset soluble,hyper --pmpnn_weights_noise 010,020</code> runs 4
+variants). <code>hyper</code> and <code>--pmpnn_weights</code> use an automatic per-task shadow copy of
+<code>run/</code> so they load cleanly past upstream's hardcoded <code>MODEL_NAMES</code> allowlist; the true
+checkpoint path is recorded in the <code>checkpoint</code> column of <code>inverse_fold_scores.tsv</code>
+(the raw FASTA header still prints <code>model_name=v_48_020</code> for shadowed runs).</p>
+<p><code>--pmpnn_extra_args</code> is appended after the flags the process manages, and
+<code>run_protein_mpnn.py</code> is argparse last-flag-wins, so setting <code>--model_name</code>, <code>--pdb_dir</code>,
+<code>--out_folder</code> or <code>--design_specs_json</code> there would quietly load weights that do not match
+the variant's publish directory. The workflow rejects those four at launch; use
+<code>--pmpnn_model_name</code> or <code>--pmpnn_weights</code> to choose weights.</p>
+<h2 id="output-layout-and-design-ids">Output layout and design IDs</h2>
+<pre><code class="language-text">results/inverse-fold/
+├── proteinmpnn/                   # single variant
+│   └── &lt;variant&gt;/                 # when 2+ variants are selected
+│       ├── &lt;name&gt;.fasta
+│       ├── &lt;name&gt;.npz             # with --pmpnn_dump_probs true
+│       ├── &lt;name&gt;.png             # with --pmpnn_dump_probs true
+│       ├── &lt;name&gt;.csv             # with --pmpnn_af2_formatted_output true
+│       └── config/&lt;name&gt;_res_specs.json
+├── inverse_fold_scores.tsv        # all engines and variants, sorted by design_id
+├── refold/                        # when --refold_with is set
+│   ├── rmsd.tsv                   # binder-mode RMSD and DockQ vs input PDB
+│   ├── rmsd_whole.tsv             # whole-structure-mode RMSD and TM-score vs input PDB
+│   ├── rmsd/aligned/              # with --output_rmsd_aligned true
+│   ├── fold_pulldown_scores.tsv   # binder-mode fold scores
+│   ├── whole_fold_scores.tsv      # whole-structure-mode fold scores
+│   ├── refold_sample_scores.tsv   # one row per sample, both modes
+│   └── ...                        # standard refold stack outputs
+└── combined_scores.tsv            # sample-level join of inverse_fold_scores + refold_sample_scores
+</code></pre>
+<p>Design IDs follow <code>&lt;structure&gt;__&lt;code&gt;-&lt;variant&gt;__&lt;ix&gt;</code> (for example
+<code>complex__pmpnn-hyper-020__3</code>), where <code>&lt;ix&gt;</code> is the 1-based design index. With
+<code>--fold_include_native true</code>, the native sequence is emitted once per input structure as
+<code>&lt;structure&gt;__native</code> regardless of how many variants are run. That row is the input
+structure's own sequence rather than a design, so its <code>engine</code>, <code>variant</code>, <code>checkpoint</code>
+and <code>pmpnn_*</code> columns are left blank (<code>variant</code> reads <code>native</code>) instead of being filed
+under whichever variant happened to emit it.</p>
+<h2 id="sequence-count-rule">Sequence count rule</h2>
+<p>Upstream computes <code>NUM_BATCHES = num_seq_per_target // batch_size</code> and emits
+<code>len(sampling_temp) * NUM_BATCHES * batch_size</code> sequences per job. The pipeline errors at
+launch if <code>--pmpnn_batch_size &gt; --pmpnn_num_seq_per_target</code> and warns if
+<code>--pmpnn_num_seq_per_target</code> is not evenly divisible by <code>--pmpnn_batch_size</code>.
+<code>--pmpnn_sampling_temp</code> accepts a space-separated string (e.g. <code>'0.1 0.2'</code>) and loops
+inside one task.</p>
+<p><code>--pmpnn_global_omit_AAs</code> defaults to <code>CX</code>, so designed positions get no cysteines, as in
+the ProteinMPNN step of <code>--method rfd</code>. Pass <code>--pmpnn_global_omit_AAs X</code> to allow them
+(keep <code>X</code> in the list whatever else is omitted).</p>
+<h2 id="optional-refolding-refold_with-and-two-modes">Optional refolding (<code>--refold_with</code>) and two modes</h2>
+<p>Refolding is controlled by <code>--refold_with</code> (off by default) and uses the shared
+design-workflow refold stack (<code>conf/refold.config</code> and <code>conf/refold_fold_stack.config</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Trigger</th>
+<th>Folding path</th>
+<th>Comparisons vs input PDB</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Binder mode</strong></td>
+<td>Exactly <strong>1 fixed target chain + 1 designed binder chain</strong> (2 chains total)</td>
+<td><code>FOLD_PULLDOWN_CORE</code> (target MSA built once; <code>--target_msa</code> / <code>--create_target_msa</code> / <code>--create_binder_msa</code> supported)</td>
+<td>Target-aligned binder RMSD, whole-complex RMSD, measured DockQ (<code>dockq</code>, <code>dockq_fnat</code>, <code>dockq_irmsd</code>, <code>dockq_lrmsd</code>, <code>interface_lddt</code>, <code>clash_count</code>), plus predicted interface confidence (<code>ipTM</code>, <code>ipSAE</code>, <code>pDockQ</code>)</td>
+</tr>
+<tr>
+<td><strong>Whole-structure mode</strong></td>
+<td>Monomers, all chains designable, or complexes with 3+ chains (multi-chain target or multi-chain binder)</td>
+<td><code>FOLD</code> subworkflow (<code>FOLD_COMPLEX</code>)</td>
+<td>Whole-structure RMSD and TM-score (<code>COMPARE_WHOLE_STRUCTURE</code>); no DockQ</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Single shared target in binder mode:</strong> <code>FOLD_PULLDOWN_CORE</code> forms <code>target x binder</code>, so
+  all binder-mode input PDBs in one run must share the same fixed target sequence (verified
+  automatically; differing targets fail with a clear message).</li>
+<li><strong>Measured DockQ vs predicted <code>pDockQ</code>:</strong> <code>dockq</code> (from <code>bin/rmsd4all.py --dockq</code> via
+  <code>peppr</code>, on by default via <code>--refold_dockq true</code>) is measured against the input PDB.
+  <code>pdockq</code> / <code>pdockq2</code> (from <code>bin/ipsae.py</code>) are reference-free predictions derived from
+  PAE and pLDDT. Both appear in <code>combined_scores.tsv</code>.</li>
+<li><strong>Refold engine parameters:</strong> Because <code>--method inverse_fold</code> inherits
+  <code>conf/refold_fold_stack.config</code>, engine batch-size and seed knobs use the <code>refold_</code>
+  prefix (<code>--refold_boltz_batch_size</code>, <code>--refold_boltz_seed</code>, <code>--refold_rf3_*</code>,
+  <code>--refold_esmfold2_*</code>, <code>--refold_chai1_*</code>, <code>--refold_openfold3_*</code>,
+  <code>--refold_af3_batch_size</code>), with <code>--n_predictions 5</code> (1 sample per job) by default.</li>
+<li><strong>Mixing the two modes in one run is supported.</strong> Mode is decided per input structure,
+  so a run can hold both (a 2-chain complex with one designed chain alongside a monomer,
+  say). The two fold paths publish side by side (<code>fold_pulldown_scores.tsv</code> and
+  <code>whole_fold_scores.tsv</code>, <code>rmsd.tsv</code> and <code>rmsd_whole.tsv</code>) and are stacked on the union
+  of their columns into one <code>refold_sample_scores.tsv</code> and one <code>combined_scores.tsv</code>.</li>
+<li><strong>Not wired in v1:</strong> BindCraft PyRosetta interface scoring (<code>--refold_interface_scoring</code>)
+  and separate binder-monomer refolding (<code>--refold_binder_monomer</code>) are not run by
+  <code>--method inverse_fold</code>.</li>
+</ul>
+<h2 id="subworkflow-interface-subworkflowslocalinverse_foldnf">Subworkflow interface (<code>subworkflows/local/inverse_fold.nf</code>)</h2>
+<p>Backbone-generation workflows can call <code>INVERSE_FOLD</code> directly:</p>
+<pre><code class="language-groovy">include { INVERSE_FOLD } from '../subworkflows/local/inverse_fold'
+
+INVERSE_FOLD(
+    ch_structures,   // tuple(meta, pdb) where meta.id is the structure id
+    variants,        // List&lt;Map&gt; from inverseFoldVariants() or constructed directly
+    binder_chain,    // String or false (false = infer from design spec)
+    target_chain,    // String or false (false = remaining fixed chain)
+    target_id,       // String FASTA header id for the target in binder mode
+    publish_label,   // String output namespace ('' -&gt; 'inverse-fold')
+)
+</code></pre>
+<p>Emits:</p>
+<ul>
+<li><code>sequences</code>: <code>tuple(meta, complex_fasta)</code> with <code>meta</code> carrying <code>id</code>, <code>source_structure</code>,
+  <code>source_pdb</code>, <code>engine</code>, <code>variant</code>, <code>checkpoint</code>, <code>n_chains</code>, <code>seq</code>, <code>binder_chain</code>,
+  <code>target_chain</code>, and <code>refold_mode</code> (<code>'binder'</code> or <code>'whole'</code>).</li>
+<li><code>binders</code>: <code>tuple(meta, binder_fasta)</code> single-chain binder FASTAs with <code>meta.seq</code> in
+  binder mode (empty in whole-structure mode).</li>
+<li><code>target</code>: single <code>tuple([id, seq], target_fasta)</code> in binder mode (empty in
+  whole-structure mode).</li>
+<li><code>scores</code>: path to merged <code>inverse_fold_scores.tsv</code>.</li>
+<li><code>raw</code>: <code>tuple(meta, files)</code> engine native outputs.</li>
+</ul>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../fold-pulldown/" class="btn btn-neutral float-left" title="Fold Pulldown"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../../subworkflows/refold/" class="btn btn-neutral float-right" title="Refold Scoring">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/Australian-Protein-Design-Initiative/nf-binder-design" class="fa fa-github" style="color: #fcfcfc"> GitHub</a>
+        </span>
+    
+    
+      <span><a href="../fold-pulldown/" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../../subworkflows/refold/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "../..";</script>
+    <script src="../../js/theme_extra.js"></script>
+    <script src="../../js/theme.js"></script>
+      <script src="../../search/main.js"></script>
+      <script src="../../js/version-select.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>

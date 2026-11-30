@@ -76,6 +76,10 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#parameters">Parameters</a>
         <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#task-sizing">Task sizing</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#compilation-caches">Compilation caches</a>
+    </li>
     <li class="toctree-l3"><a class="reference internal" href="#hydra-config-overrides">Hydra config overrides</a>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#refold-validation">Refold validation</a>
@@ -107,6 +111,8 @@
                   <li class="toctree-l1"><a class="reference internal" href="../fold/">Fold</a>
                   </li>
                   <li class="toctree-l1"><a class="reference internal" href="../fold-pulldown/">Fold Pulldown</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../inverse-fold/">Inverse Fold</a>
                   </li>
               </ul>
               <p class="caption"><span class="caption-text">Subworkflows</span></p>
@@ -317,12 +323,12 @@ falls back to <code>A</code> and <code>B</code> with a warning. Override either 
 </tr>
 <tr>
 <td><code>--rfd4_designs_per_task</code></td>
-<td><code>1</code></td>
-<td>Designs generated per Nextflow task; increasing amortises model loading time</td>
+<td><code>100</code></td>
+<td>Designs generated per Nextflow task; increasing amortises model loading and compilation. Keep it an exact multiple of <code>--rfd4_batch_size</code> (see <a href="#task-sizing">Task sizing</a>)</td>
 </tr>
 <tr>
 <td><code>--rfd4_batch_size</code></td>
-<td><code>1</code></td>
+<td><code>10</code></td>
 <td>Designs processed concurrently on the GPU within a single task</td>
 </tr>
 <tr>
@@ -359,6 +365,11 @@ falls back to <code>A</code> and <code>B</code> with a warning. Override either 
 <td><code>--rfd4_compile_lengths</code></td>
 <td><code>true</code></td>
 <td>Set to <code>false</code> to execute trunk eagerly without <code>torch.compile</code> warm-up</td>
+</tr>
+<tr>
+<td><code>--rfd4_compile_cache_dir</code></td>
+<td><code>&lt;workDir&gt;/rfd4_compile_cache</code></td>
+<td>Persistent <code>torch.compile</code> and JAX compilation caches, reused across tasks and runs; <code>false</code> disables them (see <a href="#compilation-caches">Compilation caches</a>)</td>
 </tr>
 <tr>
 <td><code>--rfd4_partial_trajectory_fraction</code></td>
@@ -409,6 +420,40 @@ falls back to <code>A</code> and <code>B</code> with a warning. Override either 
 </table>
 <p><code>rfd4-generate</code> uses <a href="https://hydra.cc">Hydra</a>, so <code>--rfd4_extra_args</code> accepts <code>key=value</code> pairs
 (for example, <code>--rfd4_extra_args "generation.args.guidance_w=1.2 precision=bf16-mixed"</code>).</p>
+<h3 id="task-sizing">Task sizing</h3>
+<p>Each <code>RFD4_GENERATE</code> task pays roughly 3.5-4 minutes of fixed overhead before it generates
+anything: container start and weight load, the <code>torch.compile</code> warm-up of the trunk, and the
+OpenFold3 weight load plus JAX bucket compilation for the inline refolding metrics. Large tasks
+amortise that. On an A100-80GB with a ~450-token complex, the default 100 designs per task takes
+roughly 40-45 minutes and gives around 25% more throughput than 25 designs per task.</p>
+<p><code>--rfd4_designs_per_task</code> should be an exact multiple of <code>--rfd4_batch_size</code>. The compiled trunk
+is specialised to the batch shape, so a trailing remainder batch - 25 designs at batch size 10
+leaves a batch of 5 - triggers a second full <code>torch.compile</code> in every task, costing another
+45-60 seconds each. The workflow warns at startup when the two do not divide evenly.</p>
+<p><code>--rfd4_batch_size</code> is an upper bound, not a fixed shape: <code>rfd4-generate</code> builds an ordinary
+dataloader over the task's designs, so a task with fewer designs than the batch size runs one
+short batch rather than a padded full one. Small test runs need no batch size of their own.</p>
+<p>On preemptible, spot or interruptible queues (Monash M3's <code>--qos=irq</code>, for example), use
+<code>--rfd4_designs_per_task 50</code>. That is around 20-22 minutes per task on an A100, halving how much
+work a preemption discards, and it is still a multiple of 10 so no remainder recompile appears.</p>
+<h3 id="compilation-caches">Compilation caches</h3>
+<p><code>--rfd4_compile_cache_dir</code> holds two caches that persist across tasks and, if you point it
+somewhere outside <code>work/</code>, across runs:</p>
+<ul>
+<li><code>TORCH_COMPILE_CACHE_BLOB</code>, PyTorch's single-file Mega-Cache of the compiled trunk.</li>
+<li><code>AF3_JAX_CACHE_DIR</code>, the JAX compilation cache and the tokamax autotuning results used by the
+  inline refolding oracle.</li>
+</ul>
+<p>Neither is scoped by GPU architecture, so the process scopes both by the card's compute
+capability (<code>torch_compile_sm80.blob</code>, <code>jax_sm80/</code>, ...). A heterogeneous cluster is therefore
+safe to share one cache directory across.</p>
+<p>The default, <code>&lt;workDir&gt;/rfd4_compile_cache</code>, is on shared cluster storage rather than <code>$HOME</code>
+(no quota surprises), survives <code>-resume</code>, and is removed when you clean up <code>work/</code>. Nextflow
+mounts the work directory into the container automatically; a directory you set elsewhere may
+need a bind mount (<code>apptainer.runOptions</code>/<code>docker.runOptions</code>) to be visible inside the
+container. Set <code>--rfd4_compile_cache_dir false</code> to disable the persistent caches entirely.</p>
+<p><code>TORCHINDUCTOR_CACHE_DIR</code> deliberately stays node-local in the task directory. It is many small
+files and performs badly on NFS or Lustre.</p>
 <h3 id="hydra-config-overrides">Hydra config overrides</h3>
 <p>Use <code>--rfd4_extra_args</code> to override individual parameters, and <code>--rfd4_metrics_config_dir</code> to supply
 whole Hydra config files without shell quoting. <code>--rfd4_metrics_config_dir</code> prepends your directory
@@ -754,6 +799,9 @@ The arm64 container image compiles support for <code>sm_120</code> and <code>sm_
 <li>Slow initial task execution: <code>torch.compile</code> warms up the model trunk during the first run.
   This compilation occurs once per execution; for rapid testing, specify <code>--rfd4_compile_lengths false</code>
   and <code>--rfd4_inference_experiment quickstart</code>.</li>
+<li>Every task spends a minute or two compiling: check that <code>--rfd4_designs_per_task</code> divides
+  evenly by <code>--rfd4_batch_size</code>, and that <code>--rfd4_compile_cache_dir</code> is writable from the compute
+  nodes. See <a href="#task-sizing">Task sizing</a> and <a href="#compilation-caches">Compilation caches</a>.</li>
 <li><code>rfd4_ppi_pass</code> is <code>0</code> for every design and target-aligned binder RMSDs are missing: the
   container's align masks do not match <code>C_CRDGRP</code>-conditioned targets. Verify that the default
   <code>--rfd4_metrics_config_dir</code> overlay is enabled (see <a href="#hydra-config-overrides">Hydra config overrides</a>).</li>

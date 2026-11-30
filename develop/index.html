@@ -86,6 +86,8 @@
                   </li>
                   <li class="toctree-l1"><a class="reference internal" href="workflows/fold-pulldown/">Fold Pulldown</a>
                   </li>
+                  <li class="toctree-l1"><a class="reference internal" href="workflows/inverse-fold/">Inverse Fold</a>
+                  </li>
               </ul>
               <p class="caption"><span class="caption-text">Subworkflows</span></p>
               <ul>
@@ -159,6 +161,7 @@
 <li><strong>BoltzGen</strong> - design proteins and complexes using BoltzGen</li>
 <li><strong>Fold Pulldown</strong> - an AlphaPulldown-like target × binder pulldown across multiple folding engines (AF2, Boltz-2, RF3, Protenix, AlphaFold3, OpenFold3, Chai-1, ESMFold2)</li>
 <li><strong>Fold</strong> - multi-method structure prediction (AF2, Boltz-2, RF3, Protenix, AlphaFold3, OpenFold3, Chai-1, ESMFold2) with shared MSAs and EnGens clustering</li>
+<li><strong>Inverse Fold</strong> - ProteinMPNN sequence design with weight-variant fan-out and optional refolding + RMSD/DockQ against the input structure (<code>inverse_fold</code>)</li>
 </ul>
 <p>Every design workflow above can also run <a href="subworkflows/refold/">refold scoring</a> (<code>--refold_with</code>): an independent validation step that folds selected designs again with one or more external predictors in addition to the workflow's initial evaluation.</p>
 <p><img alt="RFdiffusion workflow" src="images/rfd-workflow.png" /></p>
@@ -183,6 +186,7 @@
 <li><a href="workflows/boltzgen/">BoltzGen Workflow</a></li>
 <li><a href="workflows/fold-pulldown/">Fold Pulldown</a></li>
 <li><a href="workflows/fold/">Fold</a></li>
+<li><a href="workflows/inverse-fold/">Inverse Fold</a></li>
 <li><a href="subworkflows/refold/">Refold Scoring</a></li>
 <li><a href="subworkflows/foldseek/">FoldSeek</a></li>
 <li><a href="testing/">Testing</a></li>
@@ -340,5 +344,5 @@
 
 <!--
 MkDocs version : 1.6.1
-Build Date UTC : 2026-11-29 10:38:37.281763+00:00
+Build Date UTC : 2026-11-30 23:05:22.663874+00:00
 -->
