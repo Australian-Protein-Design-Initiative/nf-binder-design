@@ -178,3 +178,49 @@ def test_stage_rewrites_every_input_to_a_basename(tmp_path: Path) -> None:
     assert staged["d1"]["input"] == ["a.cif", "b.cif"]
     # Everything else is carried through untouched
     assert staged["d1"]["contig"] == "50-60, /0, A1-10"
+
+
+def test_inverse_fold_spec_pins_the_chains_that_are_not_designed(tmp_path: Path) -> None:
+    out = tmp_path / "spec.json"
+    rfd4.inverse_fold_spec("design", "/abs/path/complex.cif", "B", True, str(out))
+    spec = json.loads(out.read_text())["design"]
+
+    assert spec["input"] == "complex.cif"
+    # No contig: the whole input is kept as it is, chain ids and numbering included.
+    assert "contig" not in spec
+    assert spec["conditions"]["C_SEQ"] == {"true": [{"select": "not sel('B')"}]}
+    assert spec["conditions"]["C_SEQ_PROB_CYS"] == {"0.0": [{"select": "sel('B')"}]}
+
+
+def test_inverse_fold_spec_with_every_chain_designed_has_no_c_seq(tmp_path: Path) -> None:
+    out = tmp_path / "spec.json"
+    rfd4.inverse_fold_spec("design", "complex.cif", "", True, str(out))
+    conditions = json.loads(out.read_text())["design"]["conditions"]
+
+    assert "C_SEQ" not in conditions
+    assert conditions["C_SEQ_PROB_CYS"] == {"0.0": [{"select": "sel('*')"}]}
+
+
+def test_inverse_fold_spec_without_conditions_is_just_the_input(tmp_path: Path) -> None:
+    out = tmp_path / "spec.json"
+    rfd4.inverse_fold_spec("design", "complex.cif", "", False, str(out))
+
+    assert json.loads(out.read_text()) == {"design": {"input": "complex.cif"}}
+
+
+def test_inverse_fold_spec_pins_several_chains(tmp_path: Path) -> None:
+    out = tmp_path / "spec.json"
+    rfd4.inverse_fold_spec("design", "complex.cif", "B, C", False, str(out))
+    conditions = json.loads(out.read_text())["design"]["conditions"]
+
+    assert conditions["C_SEQ"] == {"true": [{"select": "not sel('B') and not sel('C')"}]}
+
+
+def test_inverse_fold_spec_is_stageable(tmp_path: Path) -> None:
+    # RFD4_INVERSE_FOLD stages the spec next to the structure, so paths must survive it.
+    spec_path = tmp_path / "spec.json"
+    rfd4.inverse_fold_spec("design", "/abs/path/complex.cif", "B", True, str(spec_path))
+    staged = tmp_path / "staged.json"
+    rfd4.stage_spec(str(spec_path), str(staged))
+
+    assert json.loads(staged.read_text())["design"]["input"] == "complex.cif"

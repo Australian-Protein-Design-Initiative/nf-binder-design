@@ -9,13 +9,15 @@ from __future__ import annotations
 
 import argparse
 import ast
-import csv
 import json
 import logging
 import re
 import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fold_inputs import FoldInputs  # noqa: E402  (import follows the sys.path insert)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -24,32 +26,12 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-COMMON_COLUMNS = [
-    "design_id",
-    "source_structure",
-    "engine",
-    "variant",
-    "checkpoint",
-    "sample",
-    "n_chains",
-    "chains",
-    "chain_lengths",
-    "binder_chain",
-    "target_chain",
-    "sequence",
-]
-
 PMPNN_COLUMNS = [
     "pmpnn_score",
     "pmpnn_seq_recovery",
     "pmpnn_temperature",
     "pmpnn_model_name",
 ]
-
-
-def _sanitize_id(raw: str) -> str:
-    return re.sub(r"[^a-zA-Z0-9_.-]", "_", raw)
-
 
 def _read_fasta_records(path: Path) -> List[Tuple[str, str]]:
     records: List[Tuple[str, str]] = []
@@ -130,22 +112,6 @@ def _designable_chains_from_specs(res_specs_path: Path, chain_order: List[str]) 
     return ordered, len(designable)
 
 
-def _normalize_chain_override(raw: Optional[str]) -> List[str]:
-    if not raw:
-        return []
-    s = raw.strip()
-    if not s or s.lower() == "false":
-        return []
-    return [c.strip() for c in s.split(",") if c.strip()]
-
-
-def _write_fasta(path: Path, records: List[Tuple[str, str]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as handle:
-        for hdr, seq in records:
-            handle.write(f">{hdr}\n{seq}\n")
-
-
 def convert(
     fasta_path: Path,
     res_specs_path: Path,
@@ -164,13 +130,6 @@ def convert(
     target_id: str = "target",
     include_native: bool = False,
 ) -> Dict[str, object]:
-    if "_and_" in source_structure:
-        raise ValueError(
-            f"Structure name '{source_structure}' contains '_and_', which is reserved "
-            "as the pulldown pair separator."
-        )
-    san_struct = _sanitize_id(source_structure)
-
     records = _read_fasta_records(fasta_path)
     if not records:
         raise ValueError(f"FASTA '{fasta_path}' contains no records.")
@@ -196,175 +155,65 @@ def convert(
             "nothing was redesigned."
         )
 
-    binder_override = _normalize_chain_override(binder_chain_override)
-    target_override = _normalize_chain_override(target_chain_override)
-
-    if binder_override:
-        missing_b = [c for c in binder_override if c not in chain_ids]
-        if missing_b:
-            raise ValueError(
-                f"--refold_binder_chain '{','.join(missing_b)}' not present in FASTA chains "
-                f"({', '.join(chain_ids)})."
-            )
-        binder_chains = binder_override
-    else:
-        binder_chains = list(designable_chains)
-
-    if target_override:
-        missing_t = [c for c in target_override if c not in chain_ids]
-        if missing_t:
-            raise ValueError(
-                f"--refold_target_chain '{','.join(missing_t)}' not present in FASTA chains "
-                f"({', '.join(chain_ids)})."
-            )
-        overlap = set(binder_chains).intersection(target_override)
-        if overlap:
-            raise ValueError(
-                f"Binder and target chains overlap: {', '.join(sorted(overlap))}."
-            )
-        target_chains = target_override
-    else:
-        target_chains = [c for c in chain_ids if c not in binder_chains]
-
-    # Binder mode uses FOLD_PULLDOWN_CORE + COMPARE_TO_REFERENCE, which require
-    # exactly 1 fixed target chain and 1 designed binder chain.
-    is_binder_mode = len(binder_chains) == 1 and len(target_chains) == 1
-    refold_mode = "binder" if is_binder_mode else "whole"
-    binder_chain_str = ",".join(binder_chains)
-    target_chain_str = ",".join(target_chains)
-
-    chain_index = {c: idx for idx, c in enumerate(chain_ids)}
+    builder = FoldInputs(
+        source_structure=source_structure,
+        chain_ids=chain_ids,
+        designable_chains=designable_chains,
+        engine=engine,
+        variant=variant,
+        checkpoint=checkpoint,
+        complex_out_dir=complex_out_dir,
+        binder_out_dir=binder_out_dir,
+        binder_chain_override=binder_chain_override,
+        target_chain_override=target_chain_override,
+    )
     header_model_name = str(native_info.get("model_name", ""))
-
-    complex_out_dir.mkdir(parents=True, exist_ok=True)
-    if is_binder_mode:
-        binder_out_dir.mkdir(parents=True, exist_ok=True)
-
-    manifest_designs: Dict[str, Dict[str, object]] = {}
-    score_rows: List[Dict[str, str]] = []
-    identical_to_native = 0
-
-    def emit_entry(
-        design_id: str,
-        parts: List[str],
-        sample_label: str,
-        score_val: str,
-        seq_rec_val: str,
-        temp_val: str,
-        is_native: bool = False,
-    ) -> None:
-        if len(parts) != len(chain_ids):
-            raise ValueError(
-                f"Design '{design_id}' has {len(parts)} chain segment(s), expected {len(chain_ids)} "
-                f"({', '.join(chain_ids)})."
-            )
-        full_seq = "/".join(parts)
-        chain_lengths = ",".join(str(len(p)) for p in parts)
-
-        complex_records = [(f"{design_id}_{cid}", seq) for cid, seq in zip(chain_ids, parts)]
-        _write_fasta(complex_out_dir / f"{design_id}.fasta", complex_records)
-
-        binder_seq = ""
-        if is_binder_mode:
-            b_idx = chain_index[binder_chains[0]]
-            binder_seq = parts[b_idx]
-            _write_fasta(binder_out_dir / f"{design_id}.fasta", [(design_id, binder_seq)])
-
-        manifest_designs[design_id] = {
-            "n_chains": len(parts),
-            "seq": binder_seq if is_binder_mode else full_seq,
-            "binder_chain": binder_chain_str,
-            "target_chain": target_chain_str,
-            "refold_mode": refold_mode,
-            "is_native": is_native,
-        }
-
-        score_rows.append(
-            {
-                "design_id": design_id,
-                "source_structure": san_struct,
-                "engine": "" if is_native else engine,
-                "variant": "native" if is_native else variant,
-                "checkpoint": "" if is_native else checkpoint,
-                "sample": sample_label,
-                "n_chains": str(len(parts)),
-                "chains": ",".join(chain_ids),
-                "chain_lengths": chain_lengths,
-                "binder_chain": binder_chain_str,
-                "target_chain": target_chain_str,
-                "sequence": full_seq,
-                "pmpnn_score": "" if is_native else score_val,
-                "pmpnn_seq_recovery": "" if is_native else seq_rec_val,
-                "pmpnn_temperature": "" if is_native else temp_val,
-                "pmpnn_model_name": "" if is_native else header_model_name,
-            }
-        )
 
     if include_native:
         # The native record is the input structure's own sequence. It is emitted once
         # per structure, by whichever variant the workflow put first, so attributing it
         # to that variant (and reporting that model's score for a sequence it did not
         # design) would put the shared control in one arbitrary variant's group.
-        native_id = f"{san_struct}__native"
-        emit_entry(
-            design_id=native_id,
+        builder.add(
+            design_id=f"{builder.san_struct}__native",
             parts=native_parts,
-            sample_label="native",
-            score_val="",
-            seq_rec_val="",
-            temp_val="",
+            sample="native",
             is_native=True,
         )
 
+    identical_to_native = 0
     for ix, (hdr, seq_raw) in enumerate(design_records, start=1):
         if seq_raw == native_seq_raw:
             identical_to_native += 1
         fields = _parse_design_header(hdr)
-        design_id = f"{san_struct}__{code}-{variant}__{ix}"
-        emit_entry(
-            design_id=design_id,
+        builder.add(
+            design_id=f"{builder.san_struct}__{code}-{variant}__{ix}",
             parts=seq_raw.split("/"),
-            sample_label=str(ix),
-            score_val=fields.get("score", ""),
-            seq_rec_val=fields.get("seq_recovery", ""),
-            temp_val=fields.get("T", ""),
+            sample=str(ix),
+            extra={
+                "pmpnn_score": fields.get("score", ""),
+                "pmpnn_seq_recovery": fields.get("seq_recovery", ""),
+                "pmpnn_temperature": fields.get("T", ""),
+                "pmpnn_model_name": header_model_name,
+            },
         )
 
     if identical_to_native == len(design_records):
         logger.warning(
             "All %d designed sequence(s) for '%s' (%s) are byte-identical to native.",
             len(design_records),
-            san_struct,
+            builder.san_struct,
             variant,
         )
 
-    target_entry: Optional[Dict[str, str]] = None
-    if is_binder_mode:
-        t_idx = chain_index[target_chains[0]]
-        target_seq = native_parts[t_idx]
-        target_entry = {"id": target_id, "seq": target_seq}
-        if target_fasta_out is not None:
-            _write_fasta(target_fasta_out, [(target_id, target_seq)])
-
-    manifest: Dict[str, object] = {
-        "source_structure": san_struct,
-        "refold_mode": refold_mode,
-        "binder_chain": binder_chain_str,
-        "target_chain": target_chain_str,
-        "target": target_entry,
-        "designs": manifest_designs,
-    }
-    manifest_out.parent.mkdir(parents=True, exist_ok=True)
-    manifest_out.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-
-    scores_out.parent.mkdir(parents=True, exist_ok=True)
-    fieldnames = COMMON_COLUMNS + PMPNN_COLUMNS
-    with scores_out.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fieldnames, delimiter="\t", lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(score_rows)
-
-    return manifest
+    return builder.write(
+        manifest_out=manifest_out,
+        scores_out=scores_out,
+        extra_columns=PMPNN_COLUMNS,
+        native_parts=native_parts,
+        target_fasta_out=target_fasta_out,
+        target_id=target_id,
+    )
 
 
 def parse_args() -> argparse.Namespace:

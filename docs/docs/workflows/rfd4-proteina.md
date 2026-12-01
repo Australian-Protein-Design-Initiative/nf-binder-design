@@ -138,6 +138,8 @@ Each contig must include at least one preserved segment.
 | `--rfd4_target_chain` | derived from the contigs | Target chain ID in output complex |
 | `--rfd4_binder_chain` | derived | Binder chain ID in output complex |
 
+> `--rfd4_inverse_folding` resamples the sequence of whatever `--contigs` describes, as part of a backbone-generation run, and its output is CIFs. To use RFD4-Proteina purely as a sequence designer - FASTAs, a scores table and an optional refold with RMSD and DockQ against the input - use `--method inverse_fold --inverse_fold_with rfd4_proteina` instead, documented in [Inverse Fold Workflow](inverse-fold.md).
+
 `rfd4-generate` uses [Hydra](https://hydra.cc), so `--rfd4_extra_args` accepts `key=value` pairs
 (for example, `--rfd4_extra_args "generation.args.guidance_w=1.2 precision=bf16-mixed"`).
 

@@ -710,6 +710,68 @@ nextflow_pipeline {
         }
     }
 
+    test("inverse_fold method compiles with rfd4_proteina") {
+        tag "inverse_fold"
+        options "-preview"
+        when {
+            params {
+                method = "inverse_fold"
+                input_pdbs = "${projectDir}/tests/data/refold/design.pdb"
+                inverse_fold_with = "rfd4_proteina"
+                rfd4if_design_chains = "B"
+                rfd4if_n_designs = 2
+                rfd4if_batch_size = 2
+                refold_with = "boltz"
+                outdir = "${outputDir}"
+            }
+        }
+        then {
+            assert workflow.success
+        }
+    }
+
+    // Both engines at once: their fold-input bundles are mixed before the design meta
+    // is read off the manifests, so this is the wiring that fans out to two adapters.
+    test("inverse_fold method compiles with proteinmpnn and rfd4_proteina together") {
+        tag "inverse_fold"
+        options "-preview"
+        when {
+            params {
+                method = "inverse_fold"
+                input_pdbs = "${projectDir}/tests/data/refold/design.pdb"
+                inverse_fold_with = "proteinmpnn,rfd4_proteina"
+                pmpnn_design_chains = "B"
+                pmpnn_num_seq_per_target = 2
+                rfd4if_design_chains = "B"
+                rfd4if_n_designs = 2
+                outdir = "${outputDir}"
+            }
+        }
+        then {
+            assert workflow.success
+        }
+    }
+
+    // Every chain designable: no C_SEQ condition is written and the refold goes
+    // through FOLD + COMPARE_WHOLE_STRUCTURE rather than the pulldown.
+    test("inverse_fold method compiles with rfd4_proteina in whole-structure mode") {
+        tag "inverse_fold"
+        options "-preview"
+        when {
+            params {
+                method = "inverse_fold"
+                input_pdbs = "${projectDir}/tests/data/refold/design.pdb"
+                inverse_fold_with = "rfd4_proteina"
+                rfd4if_n_designs = 2
+                refold_with = "boltz"
+                outdir = "${outputDir}"
+            }
+        }
+        then {
+            assert workflow.success
+        }
+    }
+
     test("inverse_fold method compiles with multi-variant soluble,hyper fan-out") {
         tag "inverse_fold"
         options "-preview"

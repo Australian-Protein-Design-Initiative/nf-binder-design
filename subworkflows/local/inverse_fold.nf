@@ -13,6 +13,9 @@ can drive this subworkflow without --method inverse_fold.
 
 include { PROTEINMPNN } from '../../modules/local/inverse_fold/proteinmpnn'
 include { PROTEINMPNN_TO_FOLD_INPUTS } from '../../modules/local/inverse_fold/proteinmpnn_to_fold_inputs'
+include { RFD4_PREPARE_INVERSE_FOLD } from '../../modules/local/inverse_fold/rfd4_prepare_inverse_fold'
+include { RFD4_INVERSE_FOLD } from '../../modules/local/inverse_fold/rfd4_inverse_fold'
+include { RFD4_TO_FOLD_INPUTS } from '../../modules/local/inverse_fold/rfd4_to_fold_inputs'
 include { INVERSE_FOLD_SCORES } from '../../modules/local/inverse_fold/inverse_fold_scores'
 include { inverseFoldPrepareVariants } from '../../modules/local/inverse_fold/inverse_fold_utils'
 
@@ -57,6 +60,7 @@ workflow INVERSE_FOLD {
 
     ch_by_engine = ch_jobs.branch { _meta, _pdb, v ->
         proteinmpnn: v.engine == 'proteinmpnn'
+        rfd4_proteina: v.engine == 'rfd4_proteina'
     }
 
     // --- ProteinMPNN engine ---
@@ -102,9 +106,48 @@ workflow INVERSE_FOLD {
         resolved_target_id,
     )
 
+    // --- RFD4-Proteina engine ---
+    // generation=inverse_folding holds the backbone fixed and resamples sequence, so
+    // the designs come back as structures and the sequences are read out of them.
+    ch_rfd4_in = ch_by_engine.rfd4_proteina.map { meta, pdb, v ->
+        def job_meta = meta + [
+            engine        : v.engine,
+            code          : v.code,
+            variant       : v.variant,
+            checkpoint    : v.checkpoint ?: '',
+            publish_subdir: v.publish_subdir,
+            include_native: v.include_native == true,
+            design_chains : v.design_chains != null ? v.design_chains.toString() : '',
+            omit_cys      : v.omit_cys == true,
+            n_designs     : (v.n_designs ?: 1) as int,
+            batch_size    : (v.batch_size ?: 1) as int,
+            seed          : (v.seed ?: 0) as int,
+            hydra_args    : v.hydra_args != null ? v.hydra_args.toString() : '',
+        ]
+        tuple(job_meta, pdb)
+    }
+
+    RFD4_PREPARE_INVERSE_FOLD(ch_rfd4_in)
+    RFD4_INVERSE_FOLD(RFD4_PREPARE_INVERSE_FOLD.out.spec)
+
+    RFD4_TO_FOLD_INPUTS(
+        RFD4_INVERSE_FOLD.out.designs.map { meta, designs -> tuple(meta, designs, meta.source_pdb) },
+        binder_chain ?: false,
+        target_chain ?: false,
+        resolved_target_id,
+    )
+
+    // Both engines emit the same bundles, so everything below is engine-agnostic.
+    ch_complex_bundle = PROTEINMPNN_TO_FOLD_INPUTS.out.complex_bundle
+        .mix(RFD4_TO_FOLD_INPUTS.out.complex_bundle)
+    ch_binder_bundle = PROTEINMPNN_TO_FOLD_INPUTS.out.binder_bundle
+        .mix(RFD4_TO_FOLD_INPUTS.out.binder_bundle)
+    ch_target_bundle = PROTEINMPNN_TO_FOLD_INPUTS.out.target_bundle
+        .mix(RFD4_TO_FOLD_INPUTS.out.target_bundle)
+
     // Populate design-level meta from manifest.json emitted by the adapter
     // (a Nextflow process cannot mutate val(meta) in place).
-    ch_pmpnn_sequences = PROTEINMPNN_TO_FOLD_INPUTS.out.complex_bundle.flatMap { meta, fastas, manifest_file ->
+    ch_sequences = ch_complex_bundle.flatMap { meta, fastas, manifest_file ->
         def manifest = new groovy.json.JsonSlurper().parseText(manifest_file.text)
         def files = (fastas instanceof List) ? fastas : [fastas]
         files.sort { it.name }.collect { f ->
@@ -128,7 +171,7 @@ workflow INVERSE_FOLD {
         }
     }
 
-    ch_pmpnn_binders = PROTEINMPNN_TO_FOLD_INPUTS.out.binder_bundle.flatMap { meta, fastas, manifest_file ->
+    ch_binders = ch_binder_bundle.flatMap { meta, fastas, manifest_file ->
         def manifest = new groovy.json.JsonSlurper().parseText(manifest_file.text)
         def files = (fastas instanceof List) ? fastas : [fastas]
         files.sort { it.name }.collect { f ->
@@ -153,7 +196,7 @@ workflow INVERSE_FOLD {
 
     // Collapse per-task target FASTAs into one shared target for FOLD_PULLDOWN_CORE,
     // verifying that every binder-mode input structure agrees on the target sequence.
-    ch_target = PROTEINMPNN_TO_FOLD_INPUTS.out.target_bundle
+    ch_target = ch_target_bundle
         .map { meta, target_fasta, manifest_file ->
             def manifest = new groovy.json.JsonSlurper().parseText(manifest_file.text)
             tuple(meta.id.toString(), manifest.target?.id?.toString() ?: resolved_target_id, manifest.target?.seq?.toString() ?: '', target_fasta)
@@ -179,13 +222,13 @@ workflow INVERSE_FOLD {
             tuple([id: first[1], seq: first[2]], first[3])
         }
 
-    ch_score_tables = PROTEINMPNN_TO_FOLD_INPUTS.out.scores
+    ch_score_tables = PROTEINMPNN_TO_FOLD_INPUTS.out.scores.mix(RFD4_TO_FOLD_INPUTS.out.scores)
     INVERSE_FOLD_SCORES(ch_score_tables.collect(sort: true), publish_base)
 
     emit:
-    sequences = ch_pmpnn_sequences
-    binders   = ch_pmpnn_binders
+    sequences = ch_sequences
+    binders   = ch_binders
     target    = ch_target
     scores    = INVERSE_FOLD_SCORES.out.scores
-    raw       = PROTEINMPNN.out.raw
+    raw       = PROTEINMPNN.out.raw.mix(RFD4_INVERSE_FOLD.out.designs)
 }

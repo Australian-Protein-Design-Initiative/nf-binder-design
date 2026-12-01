@@ -1,0 +1,151 @@
+nextflow_function {
+
+    name "Test rfd4_if_utils functions"
+    script "modules/local/inverse_fold/rfd4_if_utils.nf"
+
+    tag "inverse_fold"
+    tag "rfd4_if_utils"
+
+    test("rfd4ifVariants contributes a single variant carrying the job knobs") {
+        function "rfd4ifVariants"
+        when {
+            function {
+                """
+                input[0] = [
+                    rfd4if_design_chains: 'B',
+                    rfd4if_n_designs: 8,
+                    rfd4if_batch_size: 4,
+                    rfd4if_seed: 7,
+                    rfd4if_omit_cys: true,
+                    rfd4if_recycle_strategy: 'medium/flat',
+                    rfd4if_nsteps: false,
+                    rfd4if_tsr_k: 2,
+                    rfd4if_tsr_sigma: false,
+                    rfd4if_compile_lengths: true,
+                    rfd4if_extra_args: '',
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.size() == 1
+            def v = function.result[0]
+            assert v.engine == 'rfd4_proteina'
+            assert v.code == 'rfd4'
+            assert v.variant == 'default'
+            assert v.design_chains == 'B'
+            assert v.n_designs == 8
+            assert v.batch_size == 4
+            assert v.seed == 7
+            assert v.omit_cys == true
+            assert v.hydra_args.contains('recycle_strategy=medium/flat')
+            assert v.hydra_args.contains('tsr_k=2')
+            // Unset knobs stay off the command line so the container default applies
+            assert !v.hydra_args.contains('nsteps')
+            assert !v.hydra_args.contains('tsr_sigma')
+            assert !v.hydra_args.contains('compile_lengths')
+        }
+    }
+
+    test("rfd4ifHydraArgs disables the compiled trunk when compile_lengths is false") {
+        function "rfd4ifHydraArgs"
+        when {
+            function {
+                """
+                input[0] = [
+                    rfd4if_recycle_strategy: false,
+                    rfd4if_nsteps: false,
+                    rfd4if_tsr_k: false,
+                    rfd4if_tsr_sigma: false,
+                    rfd4if_compile_lengths: false,
+                    rfd4if_extra_args: 'num_workers=2',
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'compile_lengths=null num_workers=2'
+        }
+    }
+
+    test("rfd4ifValidate rejects a batch size larger than the design count") {
+        function "rfd4ifValidate"
+        when {
+            function {
+                """
+                input[0] = [
+                    rfd4if_design_chains: '',
+                    rfd4if_n_designs: 2,
+                    rfd4if_batch_size: 4,
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result[0].any { it.contains('--rfd4if_batch_size') }
+        }
+    }
+
+    test("rfd4ifValidate rejects malformed and repeated chain ids") {
+        function "rfd4ifValidate"
+        when {
+            function {
+                """
+                input[0] = [
+                    rfd4if_design_chains: 'B,B,1x',
+                    rfd4if_n_designs: 1,
+                    rfd4if_batch_size: 1,
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result[0].any { it.contains('invalid chain id') }
+            assert function.result[0].any { it.contains('more than once') }
+        }
+    }
+
+    test("rfd4ifValidate warns that a partial redesign relies on a soft C_SEQ condition") {
+        function "rfd4ifValidate"
+        when {
+            function {
+                """
+                input[0] = [
+                    rfd4if_design_chains: 'B',
+                    rfd4if_n_designs: 4,
+                    rfd4if_batch_size: 1,
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result[0].isEmpty()
+            assert function.result[1].any { it.contains('C_SEQ') }
+        }
+    }
+
+    test("rfd4ifValidate is quiet when every chain is redesigned") {
+        function "rfd4ifValidate"
+        when {
+            function {
+                """
+                input[0] = [
+                    rfd4if_design_chains: '',
+                    rfd4if_n_designs: 4,
+                    rfd4if_batch_size: 2,
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result[0].isEmpty()
+            assert function.result[1].isEmpty()
+        }
+    }
+}

@@ -6,12 +6,14 @@ Strict-syntax safe: no classes, no @Field, no switch, no classic for/while.
 */
 
 include { pmpnnBuildArgs; pmpnnParamSet; pmpnnValidate; pmpnnVariants } from './proteinmpnn_utils'
+include { rfd4ifValidate; rfd4ifVariants } from './rfd4_if_utils'
 
 def inverseFoldEngineRegistry() {
     return [
-        proteinmpnn: [code: 'pmpnn', prefix: 'pmpnn_', implemented: true],
-        ligandmpnn : [code: 'lmpnn', prefix: 'lmpnn_', implemented: false],
-        boltzgen_if: [code: 'bzgnif', prefix: 'bzgnif_', implemented: false],
+        proteinmpnn  : [code: 'pmpnn', prefix: 'pmpnn_', implemented: true],
+        rfd4_proteina: [code: 'rfd4', prefix: 'rfd4if_', implemented: true],
+        ligandmpnn   : [code: 'lmpnn', prefix: 'lmpnn_', implemented: false],
+        boltzgen_if  : [code: 'bzgnif', prefix: 'bzgnif_', implemented: false],
     ]
 }
 
@@ -61,9 +63,11 @@ List<Map> inverseFoldVariants(Map params, List<String> engines) {
                     mpnn_flags     : pmpnnParamSet(params.pmpnn_flags) ? params.pmpnn_flags.toString() : null,
                     bias_aa_dict   : pmpnnParamSet(params.pmpnn_bias_AA_dict) ? params.pmpnn_bias_AA_dict.toString() : null,
                     bias_by_res_dict: pmpnnParamSet(params.pmpnn_bias_by_res_dict) ? params.pmpnn_bias_by_res_dict.toString() : null,
-                    include_native : (params.fold_include_native == true || params.fold_include_native?.toString()?.equalsIgnoreCase('true')),
                 ])
             }
+        }
+        else if (eng == 'rfd4_proteina') {
+            all.addAll(rfd4ifVariants(params))
         }
         else {
             throw new IllegalArgumentException("Engine '${eng}' has no variant resolver implemented")
@@ -79,7 +83,10 @@ List<Map> inverseFoldVariants(Map params, List<String> engines) {
         }
         seen << key
     }
-    return all
+    // --fold_include_native is a property of the run, not of an engine; the native row is
+    // then deduplicated down to one variant in inverseFoldPrepareVariants.
+    def includeNative = (params.fold_include_native == true || params.fold_include_native?.toString()?.equalsIgnoreCase('true'))
+    return all.collect { v -> v + [include_native: includeNative] }
 }
 
 String inverseFoldStripStructureExt(String filename) {
@@ -177,8 +184,12 @@ List inverseFoldValidate(Map params) {
     }
 
     // Warn when parameters belonging to an unselected engine are explicitly set.
+    // Only reserved engines are checked: they declare no defaults, so a value present in
+    // params can only have come from the command line. An implemented engine's parameters
+    // all carry a default from conf/inverse_fold.config, which is indistinguishable here
+    // from a value the user typed, so scanning those would warn on every run.
     registry.each { engName, info ->
-        if (!(engName in engines)) {
+        if (!(engName in engines) && !info.implemented) {
             def prefix = info.prefix as String
             def setKeys = params.keySet().findAll { k ->
                 k.toString().startsWith(prefix) && pmpnnParamSet(params[k])
@@ -197,6 +208,12 @@ List inverseFoldValidate(Map params) {
         def (pErrs, pWarns) = pmpnnValidate(params)
         errors.addAll(pErrs)
         warnings.addAll(pWarns)
+    }
+
+    if ('rfd4_proteina' in engines) {
+        def (rErrs, rWarns) = rfd4ifValidate(params)
+        errors.addAll(rErrs)
+        warnings.addAll(rWarns)
     }
 
     return [errors, warnings]

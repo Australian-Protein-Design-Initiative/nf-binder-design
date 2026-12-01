@@ -31,6 +31,7 @@ include {
     inverseFoldVariants
 } from '../modules/local/inverse_fold/inverse_fold_utils'
 include { pmpnnParamSet } from '../modules/local/inverse_fold/proteinmpnn_utils'
+include { rfd4ifDesignChains } from '../modules/local/inverse_fold/rfd4_if_utils'
 include { refoldEngines } from '../modules/local/common/refold_select_utils'
 include { foldIdsValidateFoldIds } from '../modules/local/fold/common/fold_ids'
 include { foldNamingTaskSamples } from '../modules/local/fold/common/fold_naming'
@@ -78,7 +79,7 @@ workflow INVERSE_FOLD {
         log.info(
             """
         ==================================================================
-        INVERSE FOLD WORKFLOW (ProteinMPNN + optional refold)
+        INVERSE FOLD WORKFLOW (ProteinMPNN / RFD4-Proteina + optional refold)
         ==================================================================
 
         Design sequences for one or more PDB backbones across one or more
@@ -88,16 +89,18 @@ workflow INVERSE_FOLD {
 
         Engine registry (--inverse_fold_with):
             proteinmpnn   [implemented] Kuhlman-Lab/proteinmpnn (vanilla, soluble, ca, hyper, custom)
+            rfd4_proteina [implemented] RFD4-Proteina, generation=inverse_folding (GPU)
             ligandmpnn    [reserved]    not yet implemented
             boltzgen_if   [reserved]    not yet implemented
 
         Required arguments:
             --input_pdbs                      Single .pdb/.pdb.gz file, glob, or directory
-            plus one design specification:
+            plus one design specification, for the engine(s) selected:
             --pmpnn_design_chains             Chain ID(s) to redesign, e.g. 'B' or 'A,B'
             --pmpnn_designable_res            Explicit residue ranges, e.g. 'B1-B60'
             --pmpnn_json_flags                Path to a generate_json.py @flags file
             --pmpnn_res_specs_json            Pre-built proteinmpnn_res_specs.json
+            --rfd4if_design_chains            Chain ID(s) to redesign [default: every chain]
             --refold_binder_chain             Binder chain ID (also supplies design spec when alone)
 
         Engine & variant fan-out:
@@ -126,6 +129,19 @@ workflow INVERSE_FOLD {
             --pmpnn_flags                     Path to a run_protein_mpnn.py @flags file
             --pmpnn_extra_args                Extra flags appended to run_protein_mpnn.py
 
+        RFD4-Proteina sampling (--inverse_fold_with rfd4_proteina):
+            --rfd4if_n_designs                Designs per input structure [default: ${params.rfd4if_n_designs}]
+            --rfd4if_batch_size               Designs sampled in parallel on the GPU [default: ${params.rfd4if_batch_size}]
+            --rfd4if_seed                     Random seed [default: ${params.rfd4if_seed}]
+            --rfd4if_omit_cys                 Forbid cysteine in designed chains [default: ${params.rfd4if_omit_cys}]
+            --rfd4if_tsr_k                    Sequence temperature; lower is hotter [container default: 4]
+            --rfd4if_tsr_sigma                Secondary temperature control [container default: 12]
+            --rfd4if_nsteps                   Integration steps [container default: 60]
+            --rfd4if_recycle_strategy         Trunk recycle schedule [default: ${params.rfd4if_recycle_strategy}]
+            --rfd4if_compile_lengths          torch.compile token buckets [default: ${params.rfd4if_compile_lengths}]
+            --rfd4if_num_workers              Dataloader workers [default: ${params.rfd4if_num_workers}]
+            --rfd4if_extra_args               Extra Hydra key=value overrides for rfd4-generate
+
         Optional refold (uses the shared design-workflow refold stack):
             --refold_with                     Comma list of refold engines (e.g. boltz,rf3,af2,esmfold2) [default: off]
             --refold_binder_chain             Override binder chain ID [default: from design spec]
@@ -150,6 +166,12 @@ workflow INVERSE_FOLD {
                 --pmpnn_design_chains B --pmpnn_preset soluble,hyper \\
                 --pmpnn_num_seq_per_target 8 --refold_with boltz -profile local
 
+            # RFD4-Proteina inverse folding of chain B, alongside ProteinMPNN
+            nextflow run main.nf --method inverse_fold --input_pdbs complex.pdb \\
+                --inverse_fold_with proteinmpnn,rfd4_proteina \\
+                --pmpnn_design_chains B --rfd4if_design_chains B \\
+                --pmpnn_num_seq_per_target 8 --rfd4if_n_designs 8 -profile local
+
         """.stripIndent()
         )
         exit(1)
@@ -166,7 +188,8 @@ workflow INVERSE_FOLD {
         if (real_cifs) {
             error(
                 "inverse_fold: directory '${raw_spec}' contains mmCIF file(s) " +
-                "(${real_cifs.collect { it.name }.join(', ')}). Kuhlman-Lab/proteinmpnn is PDB-only; " +
+                "(${real_cifs.collect { it.name }.join(', ')}). --input_pdbs is PDB-only, because " +
+                'the input doubles as the reference structure every refold is compared against; ' +
                 'convert to .pdb first (e.g. with bin/structure_to_pdb.py).'
             )
         }
@@ -189,7 +212,7 @@ workflow INVERSE_FOLD {
     if (bad_format) {
         error(
             "inverse_fold: unsupported structure format (${bad_format.collect { it.name }.join(', ')}). " +
-            'Kuhlman-Lab/proteinmpnn accepts .pdb and .pdb.gz only; convert .cif/.mmcif files ' +
+            '--input_pdbs accepts .pdb and .pdb.gz only; convert .cif/.mmcif files ' +
             'with bin/structure_to_pdb.py first.'
         )
     }
@@ -228,9 +251,11 @@ workflow INVERSE_FOLD {
         // across chains). A mixed run of 2-chain binder complexes + 1-chain monomers
         // still has no FOLD_COMPLEX multimer, whereas any 3+ chain input or 2-chain
         // all-designable input does.
-        design_chains_list = pmpnnParamSet(params.pmpnn_design_chains)
+        pmpnn_design_chains_list = (('proteinmpnn' in engines) && pmpnnParamSet(params.pmpnn_design_chains))
             ? params.pmpnn_design_chains.toString().split(',').collect { it.trim() }.findAll { it }
             : []
+        rfd4_design_chains_list = ('rfd4_proteina' in engines) ? rfd4ifDesignChains(params) : []
+        design_chains_list = (pmpnn_design_chains_list + rfd4_design_chains_list).unique()
         explicit_pair = pmpnnParamSet(params.refold_binder_chain) || pmpnnParamSet(params.refold_target_chain)
         is_binder_spec = explicit_pair || design_chains_list.size() == 1 || pmpnnParamSet(params.pmpnn_designable_res)
         has_binder_mode = chain_sets.any { cs -> cs.size() == 2 && is_binder_spec }

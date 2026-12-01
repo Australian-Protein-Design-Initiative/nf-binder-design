@@ -191,6 +191,47 @@ nextflow_function {
         }
     }
 
+    // An implemented engine's parameters all carry a default from conf/inverse_fold.config,
+    // so they look "set" whether or not the user typed them. Scanning them would put a
+    // warning about rfd4_proteina on every default ProteinMPNN run.
+    test("inverseFoldValidate stays quiet about an unselected engine that has defaults") {
+        function "inverseFoldValidate"
+        when {
+            function {
+                """
+                input[0] = [
+                    inverse_fold_with: 'proteinmpnn',
+                    rfd4if_design_chains: '',
+                    rfd4if_n_designs: 1,
+                    rfd4if_batch_size: 1,
+                    rfd4if_seed: 0,
+                    rfd4if_omit_cys: true,
+                    rfd4if_recycle_strategy: 'medium/flat',
+                    rfd4if_compile_lengths: true,
+                    rfd4if_num_workers: 0,
+                    pmpnn_preset: false,
+                    pmpnn_weights_noise: false,
+                    pmpnn_model_name: false,
+                    pmpnn_weights: false,
+                    pmpnn_design_chains: 'B',
+                    pmpnn_designable_res: '',
+                    pmpnn_json_flags: false,
+                    pmpnn_res_specs_json: false,
+                    refold_binder_chain: false,
+                    refold_target_chain: false,
+                    pmpnn_num_seq_per_target: 4,
+                    pmpnn_batch_size: 2,
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result[0].isEmpty()
+            assert !function.result[1].any { it.contains('rfd4if_') }
+        }
+    }
+
     test("inverseFoldValidate rejects invalid cartesian pair and conflicting selectors") {
         function "inverseFoldValidate"
         when {
@@ -217,6 +258,58 @@ nextflow_function {
         then {
             assert function.success
             assert function.result[0].any { it.contains('ca only supports') }
+        }
+    }
+
+    // --fold_include_native is a run-level flag, so it has to reach every engine's
+    // variants, not just ProteinMPNN's.
+    test("inverseFoldVariants carries fold_include_native onto every engine") {
+        function "inverseFoldVariants"
+        when {
+            function {
+                """
+                input[0] = [
+                    fold_include_native: true,
+                    pmpnn_preset: false,
+                    pmpnn_weights_noise: false,
+                    pmpnn_model_name: false,
+                    pmpnn_weights: false,
+                    pmpnn_design_chains: 'B',
+                    pmpnn_designable_res: '',
+                    pmpnn_num_seq_per_target: 2,
+                    pmpnn_batch_size: 1,
+                    pmpnn_sampling_temp: false,
+                    pmpnn_global_omit_AAs: 'CX',
+                    pmpnn_dump_probs: false,
+                    pmpnn_af2_formatted_output: false,
+                    pmpnn_probs_cmap: 'Reds',
+                    pmpnn_res_specs_json: false,
+                    pmpnn_json_flags: false,
+                    pmpnn_flags: false,
+                    pmpnn_bias_AA_dict: false,
+                    pmpnn_bias_by_res_dict: false,
+                    pmpnn_json_args: false,
+                    pmpnn_mpnn_args: false,
+                    rfd4if_design_chains: 'A',
+                    rfd4if_n_designs: 2,
+                    rfd4if_batch_size: 1,
+                    rfd4if_seed: 0,
+                    rfd4if_omit_cys: true,
+                    rfd4if_recycle_strategy: 'medium/flat',
+                    rfd4if_compile_lengths: true,
+                    rfd4if_nsteps: false,
+                    rfd4if_tsr_k: false,
+                    rfd4if_tsr_sigma: false,
+                    rfd4if_extra_args: '',
+                ]
+                input[1] = ['proteinmpnn', 'rfd4_proteina']
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.size() == 2
+            assert function.result.every { it.include_native == true }
         }
     }
 }

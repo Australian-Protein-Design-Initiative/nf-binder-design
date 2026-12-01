@@ -13,6 +13,7 @@ Modes:
   generate     - Build a condition spec from --contigs / --hotspot-res, using the
                  upstream default recipe for protein binders.
   infer-chains - Print "target_chain,binder_chain" derived from a contig string.
+  inverse-fold-spec - Build a condition spec for generation=inverse_folding.
 
 YAML specs are read when PyYAML is importable (it is, inside the RFD4-Proteina
 container); JSON is always readable. Everything this script writes is JSON, which
@@ -301,6 +302,39 @@ def generate_spec(
     save_spec({design_name: design}, output_path)
 
 
+def inverse_fold_spec(
+    design_name: str,
+    input_path: str,
+    design_chains: Optional[str],
+    omit_cys: bool,
+    output_path: str,
+) -> None:
+    """Build a spec for `generation=inverse_folding`: backbone fixed, sequence resampled.
+
+    No `contig` is written, which keeps the whole input as it is (chain ids, residue
+    numbering and all). Chains that are not being redesigned get `C_SEQ`, so the model
+    is told their identity rather than asked to invent one.
+    """
+    design: Dict[str, object] = {"input": os.path.basename(input_path)}
+
+    designed = [c.strip() for c in (design_chains or "").split(",") if c.strip()]
+    conditions: Dict[str, dict] = {}
+    if designed:
+        # Every chain the caller did not name keeps its own sequence. The chain ids are
+        # not known here, so the fixed set is written as "everything but the designed
+        # chains" rather than enumerated.
+        not_designed = " and ".join("not sel('%s')" % chain for chain in designed)
+        conditions["C_SEQ"] = {"true": [{"select": not_designed}]}
+    if omit_cys:
+        # Matches the ProteinMPNN engine's --pmpnn_global_omit_AAs default of CX.
+        selection = ",".join(designed) if designed else "*"
+        conditions["C_SEQ_PROB_CYS"] = {"0.0": [{"select": "sel('%s')" % selection}]}
+    if conditions:
+        design["conditions"] = conditions
+
+    save_spec({design_name: design}, output_path)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="RFD4-Proteina condition-spec helper", allow_abbrev=False
@@ -323,6 +357,15 @@ def main() -> None:
     p_gen.add_argument("--partial-trajectory-fraction", type=float, default=None)
     p_gen.add_argument("-o", "--output", required=True)
 
+    p_if = sub.add_parser("inverse-fold-spec", help="Build an inverse-folding condition spec")
+    p_if.add_argument("--design-name", required=True)
+    p_if.add_argument("--input", required=True)
+    p_if.add_argument(
+        "--design-chains", default="", help="Comma-separated chains to redesign; empty means all"
+    )
+    p_if.add_argument("--omit-cys", action="store_true", help="Forbid cysteine in designed chains")
+    p_if.add_argument("-o", "--output", required=True)
+
     p_chains = sub.add_parser("infer-chains", help="Print 'target_chain,binder_chain'")
     p_chains.add_argument("--contigs", required=True)
 
@@ -341,6 +384,14 @@ def main() -> None:
             args.hotspot_res,
             args.output,
             args.partial_trajectory_fraction,
+        )
+    elif args.mode == "inverse-fold-spec":
+        inverse_fold_spec(
+            args.design_name,
+            args.input,
+            args.design_chains,
+            args.omit_cys,
+            args.output,
         )
     elif args.mode == "infer-chains":
         target, binder = infer_chains(args.contigs)

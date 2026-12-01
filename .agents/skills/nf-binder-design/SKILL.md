@@ -107,6 +107,7 @@ Use the `bin/` from the same pipeline version you intend to run. See `references
 | `bc2` | BindCraft2 in parallel (alias `bindcraft2`) | End-to-end design with binder modalities (VHH, scFv, Fab, cyclic peptide) and composable design properties |
 | `germinal` | Germinal in parallel | Antibody and nanobody design via Hydra YAML |
 | `boltzgen` | BoltzGen generative model | Protein, peptide, nanobody, or small-molecule binders |
+| `inverse_fold` | ProteinMPNN or RFD4-Proteina sequence design on existing backbones | Redesign the sequence of a binder (or a whole structure) without generating new backbones |
 | `fold_pulldown` | Multi-model target × binder co-fold | Validate designed binders (AlphaPulldown-like) with AF2/Boltz/RF3/Protenix/AF3/OpenFold3/Chai-1/ESMFold2 |
 | `fold` | Multi-method structure prediction | Fold FASTA complexes with AF2/Boltz/RF3/Protenix/AF3/OpenFold3/Chai-1/ESMFold2 |
 | `foldseek` | FoldSeek structural search | Annotate designs against CATH/PDB databases |
@@ -319,6 +320,33 @@ nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
 
 Protocols: `protein-anything`, `peptide-anything`, `protein-small_molecule`, `nanobody-anything`. → `references/boltzgen-workflow.md`
 
+### inverse_fold (sequence design on existing backbones)
+
+```bash
+nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
+  --method inverse_fold \
+  --input_pdbs 'input/*.pdb' \
+  --inverse_fold_with proteinmpnn \
+  --pmpnn_design_chains B \
+  --pmpnn_num_seq_per_target 8 \
+  --refold_with boltz \
+  --outdir results \
+  -profile local -resume
+```
+
+`--inverse_fold_with` takes `proteinmpnn` (CPU, fast, `--pmpnn_*` flags, fans out over
+`--pmpnn_preset`/`--pmpnn_weights_noise` variants) and `rfd4_proteina` (GPU,
+`generation=inverse_folding`, `--rfd4if_*` flags, one model so no variant fan-out),
+comma-separated to run both. The chain to redesign is per engine:
+`--pmpnn_design_chains` and `--rfd4if_design_chains`; leave them unset to redesign the
+whole structure. Both engines write the same `inverse_fold_scores.tsv` schema, and
+`--refold_with` adds RMSD (plus DockQ when the input is a two-chain binder-target
+complex) against the input structure.
+
+`--rfd4if_design_chains` pins the other chains with a soft `C_SEQ` condition that
+upstream does not document for this mode; the adapter fails the task if a pinned chain
+comes back changed. Full parameter tables: `docs/docs/workflows/inverse-fold.md`.
+
 ### fold_pulldown (multi-model pulldown)
 
 ```bash
@@ -387,6 +415,7 @@ Or add `--do_foldseek` to a design workflow. → `references/foldseek-workflow.m
 | `bc2` | `bc2/ranked/` (mmCIF), `bc2/bc2_report.html`, `bc2/summary.csv`, `bc2/ranked.csv` |
 | `germinal` | `germinal/accepted_designs.csv`, `germinal/accepted/structures/`, `germinal/refold/` (if `--refold_with`) |
 | `boltzgen` | `boltzgen/filtered/final_ranked_designs/`, `boltzgen/merged/` |
+| `inverse_fold` | `inverse-fold/inverse_fold_scores.tsv`, `inverse-fold/<engine>/` (FASTAs, plus `cifs/` for `rfd4_proteina`), `inverse-fold/refold/` and `inverse-fold/combined_scores.tsv` (if `--refold_with`) |
 | `fold_pulldown` | `fold_pulldown/fold_pulldown_scores.tsv`, `fold_pulldown_summary.tsv`, `fold_pulldown_report.html`, `complex_rmsd.tsv` (if `--complex_structures`) |
 | `fold` | `fold/fold_scores.tsv`, `fold/predictions/`, optional `engens/` |
 | `foldseek` | `foldseek_results.tsv`, `foldseek_results_annotated.tsv` (CATH databases) |
