@@ -161,7 +161,7 @@
 <li><strong>BoltzGen</strong> - design proteins and complexes using BoltzGen</li>
 <li><strong>Fold Pulldown</strong> - an AlphaPulldown-like target × binder pulldown across multiple folding engines (AF2, Boltz-2, RF3, Protenix, AlphaFold3, OpenFold3, Chai-1, ESMFold2)</li>
 <li><strong>Fold</strong> - multi-method structure prediction (AF2, Boltz-2, RF3, Protenix, AlphaFold3, OpenFold3, Chai-1, ESMFold2) with shared MSAs and EnGens clustering</li>
-<li><strong>Inverse Fold</strong> - ProteinMPNN sequence design with weight-variant fan-out and optional refolding + RMSD/DockQ against the input structure (<code>inverse_fold</code>)</li>
+<li><strong>Inverse Fold</strong> - ProteinMPNN or RFD4-Proteina sequence design on existing backbones, with weight-variant fan-out and optional refolding + RMSD/DockQ against the input structure (<code>inverse_fold</code>)</li>
 </ul>
 <p>Every design workflow above can also run <a href="subworkflows/refold/">refold scoring</a> (<code>--refold_with</code>): an independent validation step that folds selected designs again with one or more external predictors in addition to the workflow's initial evaluation.</p>
 <p><img alt="RFdiffusion workflow" src="images/rfd-workflow.png" /></p>
@@ -344,5 +344,5 @@
 
 <!--
 MkDocs version : 1.6.1
-Build Date UTC : 2026-11-30 23:05:22.663874+00:00
+Build Date UTC : 2026-12-02 08:32:50.250722+00:00
 -->

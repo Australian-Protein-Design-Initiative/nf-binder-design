@@ -77,6 +77,10 @@
                   <li class="toctree-l1 current"><a class="reference internal current" href="#">Inverse Fold</a>
     <ul class="current">
     <li class="toctree-l2"><a class="reference internal" href="#engine-registry">Engine registry</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#rfd4-proteina-inverse_fold_with-rfd4_proteina">RFD4-Proteina (--inverse_fold_with rfd4_proteina)</a>
+    </li>
+        </ul>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#quick-start">Quick start</a>
     </li>
@@ -155,9 +159,9 @@
 input PDB backbones across one or more engines and weight variants, and optionally refolds
 every designed sequence to measure RMSD (and measured DockQ in binder mode) back to the
 input structure.</p>
-<p>The reusable engine dispatch and adapter layer lives in
+<p>The reusable engine dispatch and adapter layer is defined in
 <code>subworkflows/local/inverse_fold.nf</code> (<code>INVERSE_FOLD</code>), so backbone-generation workflows
-can compose against it directly without invoking <code>--method inverse_fold</code>.</p>
+can invoke it directly without running <code>--method inverse_fold</code>.</p>
 <h2 id="engine-registry">Engine registry</h2>
 <p>Select engines with <code>--inverse_fold_with</code> (comma-separated, default <code>proteinmpnn</code>):</p>
 <table>
@@ -175,6 +179,12 @@ can compose against it directly without invoking <code>--method inverse_fold</co
 <td><code>pmpnn</code></td>
 <td><code>--pmpnn_*</code></td>
 <td>Implemented (<code>Kuhlman-Lab/proteinmpnn @ f24cc02</code>)</td>
+</tr>
+<tr>
+<td><code>rfd4_proteina</code></td>
+<td><code>rfd4</code></td>
+<td><code>--rfd4if_*</code></td>
+<td>Implemented (<code>RFD4-Proteina</code>, <code>generation=inverse_folding</code>)</td>
 </tr>
 <tr>
 <td><code>ligandmpnn</code></td>
@@ -200,6 +210,104 @@ rather than <code>--pmpnn_temperature</code>).</p>
 averaged probability tables (<code>.npz</code> / <code>.png</code>), and optional AF2 <code>.csv</code> files only. It
 has no side-chain packer; packed structures would come from a future <code>ligandmpnn</code> engine.</p>
 </blockquote>
+<h3 id="rfd4-proteina-inverse_fold_with-rfd4_proteina">RFD4-Proteina (<code>--inverse_fold_with rfd4_proteina</code>)</h3>
+<p><code>rfd4-generate generation=inverse_folding</code> keeps the input backbone fixed and resamples
+sequence and side chains. Because it runs partial diffusion with zero backbone noise, each
+design is written as a CIF structure from which the pipeline extracts the sequence.</p>
+<p>Differences from the ProteinMPNN engine:</p>
+<ul>
+<li>Requires a GPU and is much slower per sequence: <code>--pmpnn_num_seq_per_target 100</code> takes
+  seconds, whereas <code>--rfd4if_n_designs 100</code> is an overnight job.</li>
+<li>Uses a single inference model (<code>nvidia/RFD4-Proteina</code>) with no weight presets. Outputs
+  are written to <code>inverse-fold/rfd4_proteina/</code> under the variant label <code>default</code>.</li>
+<li>Reads mmCIF only, so <code>--input_pdbs</code> is converted first with
+  <code>bin/rfd4_proteina/pdb_to_rfd4_cif.py</code>, preserving chain IDs and residue numbering.</li>
+<li>Publishes the generated CIF structures alongside the FASTAs, keeping both the predicted
+  coordinates and the sequence.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Default</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--rfd4if_design_chains</code></td>
+<td><code>''</code> (every chain)</td>
+<td>Chain ID(s) to redesign, e.g. <code>B</code> or <code>A,B</code></td>
+</tr>
+<tr>
+<td><code>--rfd4if_n_designs</code></td>
+<td><code>1</code></td>
+<td>Designs per input structure (<code>num_replicates</code>)</td>
+</tr>
+<tr>
+<td><code>--rfd4if_batch_size</code></td>
+<td><code>1</code></td>
+<td>Designs sampled in parallel on the GPU</td>
+</tr>
+<tr>
+<td><code>--rfd4if_seed</code></td>
+<td><code>0</code></td>
+<td>Random seed</td>
+</tr>
+<tr>
+<td><code>--rfd4if_omit_cys</code></td>
+<td><code>true</code></td>
+<td><code>C_SEQ_PROB_CYS 0.0</code> on designed chains, matching the ProteinMPNN <code>CX</code> default</td>
+</tr>
+<tr>
+<td><code>--rfd4if_tsr_k</code></td>
+<td>container default (<code>4</code>)</td>
+<td>Sequence temperature; <strong>lower is hotter</strong></td>
+</tr>
+<tr>
+<td><code>--rfd4if_tsr_sigma</code></td>
+<td>container default (<code>12</code>)</td>
+<td>Secondary control over when sharpening takes effect</td>
+</tr>
+<tr>
+<td><code>--rfd4if_nsteps</code></td>
+<td>container default (<code>60</code>)</td>
+<td>Integration steps</td>
+</tr>
+<tr>
+<td><code>--rfd4if_recycle_strategy</code></td>
+<td><code>medium/flat</code></td>
+<td>Trunk recycle schedule the upstream guide uses for inverse folding</td>
+</tr>
+<tr>
+<td><code>--rfd4if_compile_lengths</code></td>
+<td><code>true</code></td>
+<td><code>false</code> runs the trunk eagerly, skipping the <code>torch.compile</code> warm-up</td>
+</tr>
+<tr>
+<td><code>--rfd4if_num_workers</code></td>
+<td><code>0</code></td>
+<td>Dataloader workers</td>
+</tr>
+<tr>
+<td><code>--rfd4if_extra_args</code></td>
+<td><code>''</code></td>
+<td>Extra Hydra <code>key=value</code> overrides passed to <code>rfd4-generate</code></td>
+</tr>
+</tbody>
+</table>
+<p>The inline metrics group is disabled (<code>~metrics</code>) because this workflow refolds designs
+with <code>--refold_with</code> instead of RFD4-Proteina's built-in oracle.</p>
+<div class="admonition warning">
+<p class="admonition-title">Partial redesign relies on a soft condition</p>
+<p><code>--rfd4if_design_chains B</code> adds a <code>C_SEQ</code> condition to fix the sequence of all other
+chains. Upstream documents <code>generation=inverse_folding</code> for redesigning all chains
+in the input and does not specify whether <code>C_SEQ</code> is enforced in this mode; <code>C_SEQ</code>
+is also a soft model condition, not a hard output constraint. After generation, the
+adapter compares each design's pinned chains against the input and <strong>fails the task</strong>
+if any pinned residue changed. Leave <code>--rfd4if_design_chains</code> unset to redesign every
+chain.</p>
+</div>
 <h2 id="quick-start">Quick start</h2>
 <p>Redesign chain <code>B</code> of a two-chain binder-target PDB using the default ProteinMPNN
 (<code>v_48_020</code>) checkpoint:</p>
@@ -221,6 +329,28 @@ every design with Boltz-2, computing RMSD and measured DockQ against the input c
   --pmpnn_weights_noise 020 \
   --pmpnn_num_seq_per_target 8 \
   --refold_with boltz \
+  --outdir results \
+  -profile local
+</code></pre>
+<p>Inverse fold chain <code>B</code> with RFD4-Proteina instead, refolding each design with Boltz-2:</p>
+<pre><code class="language-bash">nextflow run main.nf \
+  --method inverse_fold \
+  --input_pdbs input/complex.pdb \
+  --inverse_fold_with rfd4_proteina \
+  --rfd4if_design_chains B \
+  --rfd4if_n_designs 8 \
+  --rfd4if_batch_size 4 \
+  --refold_with boltz \
+  --outdir results \
+  -profile local
+</code></pre>
+<p>Both engines can run in one job, and their designs are scored in the same tables:</p>
+<pre><code class="language-bash">nextflow run main.nf \
+  --method inverse_fold \
+  --input_pdbs input/complex.pdb \
+  --inverse_fold_with proteinmpnn,rfd4_proteina \
+  --pmpnn_design_chains B --pmpnn_num_seq_per_target 8 \
+  --rfd4if_design_chains B --rfd4if_n_designs 8 \
   --outdir results \
   -profile local
 </code></pre>
@@ -276,14 +406,14 @@ directory and the design IDs are built from; <code>--pmpnn_model_name s_48_020</
 <p>Passing comma lists to <code>--pmpnn_preset</code> and <code>--pmpnn_weights_noise</code> runs their cartesian
 product (for example <code>--pmpnn_preset soluble,hyper --pmpnn_weights_noise 010,020</code> runs 4
 variants). <code>hyper</code> and <code>--pmpnn_weights</code> use an automatic per-task shadow copy of
-<code>run/</code> so they load cleanly past upstream's hardcoded <code>MODEL_NAMES</code> allowlist; the true
-checkpoint path is recorded in the <code>checkpoint</code> column of <code>inverse_fold_scores.tsv</code>
-(the raw FASTA header still prints <code>model_name=v_48_020</code> for shadowed runs).</p>
-<p><code>--pmpnn_extra_args</code> is appended after the flags the process manages, and
-<code>run_protein_mpnn.py</code> is argparse last-flag-wins, so setting <code>--model_name</code>, <code>--pdb_dir</code>,
-<code>--out_folder</code> or <code>--design_specs_json</code> there would quietly load weights that do not match
-the variant's publish directory. The workflow rejects those four at launch; use
-<code>--pmpnn_model_name</code> or <code>--pmpnn_weights</code> to choose weights.</p>
+<code>run/</code> to bypass upstream's hardcoded <code>MODEL_NAMES</code> allowlist; the actual checkpoint path
+is recorded in the <code>checkpoint</code> column of <code>inverse_fold_scores.tsv</code> (the raw FASTA header
+still prints <code>model_name=v_48_020</code> for shadowed runs).</p>
+<p><code>--pmpnn_extra_args</code> is appended after the managed flags. Because <code>run_protein_mpnn.py</code>
+uses last-flag-wins argparse parsing, passing <code>--model_name</code>, <code>--pdb_dir</code>, <code>--out_folder</code>
+or <code>--design_specs_json</code> in <code>--pmpnn_extra_args</code> would override weights without matching
+the variant's publish directory. The workflow rejects those four flags at launch; use
+<code>--pmpnn_model_name</code> or <code>--pmpnn_weights</code> to select weights.</p>
 <h2 id="output-layout-and-design-ids">Output layout and design IDs</h2>
 <pre><code class="language-text">results/inverse-fold/
 ├── proteinmpnn/                   # single variant
@@ -293,6 +423,10 @@ the variant's publish directory. The workflow rejects those four at launch; use
 │       ├── &lt;name&gt;.png             # with --pmpnn_dump_probs true
 │       ├── &lt;name&gt;.csv             # with --pmpnn_af2_formatted_output true
 │       └── config/&lt;name&gt;_res_specs.json
+├── rfd4_proteina/                 # with --inverse_fold_with rfd4_proteina
+│   ├── &lt;name&gt;.fasta               # sequences read back out of the structures
+│   ├── cifs/&lt;name&gt;_b0_&lt;n&gt;.cif     # the generated structures, one per design
+│   └── config/&lt;name&gt;_rfd4_if.json # the condition spec rfd4-generate was given
 ├── inverse_fold_scores.tsv        # all engines and variants, sorted by design_id
 ├── refold/                        # when --refold_with is set
 │   ├── rmsd.tsv                   # binder-mode RMSD and DockQ vs input PDB
@@ -307,10 +441,14 @@ the variant's publish directory. The workflow rejects those four at launch; use
 <p>Design IDs follow <code>&lt;structure&gt;__&lt;code&gt;-&lt;variant&gt;__&lt;ix&gt;</code> (for example
 <code>complex__pmpnn-hyper-020__3</code>), where <code>&lt;ix&gt;</code> is the 1-based design index. With
 <code>--fold_include_native true</code>, the native sequence is emitted once per input structure as
-<code>&lt;structure&gt;__native</code> regardless of how many variants are run. That row is the input
-structure's own sequence rather than a design, so its <code>engine</code>, <code>variant</code>, <code>checkpoint</code>
-and <code>pmpnn_*</code> columns are left blank (<code>variant</code> reads <code>native</code>) instead of being filed
-under whichever variant happened to emit it.</p>
+<code>&lt;structure&gt;__native</code> regardless of how many variants are run. Because that row is the
+input sequence, <code>variant</code> is set to <code>native</code> and <code>engine</code>, <code>checkpoint</code>, and
+engine-specific columns are left blank.</p>
+<p><code>inverse_fold_scores.tsv</code> uses one shared schema across engines (<code>design_id</code>,
+<code>source_structure</code>, <code>engine</code>, <code>variant</code>, <code>checkpoint</code>, <code>sample</code>, <code>n_chains</code>, <code>chains</code>,
+<code>chain_lengths</code>, <code>binder_chain</code>, <code>target_chain</code>, <code>sequence</code>) plus engine-specific columns:
+<code>pmpnn_score</code>, <code>pmpnn_seq_recovery</code>, <code>pmpnn_temperature</code>, and <code>pmpnn_model_name</code> for
+ProteinMPNN, and <code>rfd4_design_cif</code> for RFD4-Proteina. Unused columns are left blank.</p>
 <h2 id="sequence-count-rule">Sequence count rule</h2>
 <p>Upstream computes <code>NUM_BATCHES = num_seq_per_target // batch_size</code> and emits
 <code>len(sampling_temp) * NUM_BATCHES * batch_size</code> sequences per job. The pipeline errors at
@@ -349,25 +487,25 @@ design-workflow refold stack (<code>conf/refold.config</code> and <code>conf/ref
 </tbody>
 </table>
 <ul>
-<li><strong>Single shared target in binder mode:</strong> <code>FOLD_PULLDOWN_CORE</code> forms <code>target x binder</code>, so
-  all binder-mode input PDBs in one run must share the same fixed target sequence (verified
-  automatically; differing targets fail with a clear message).</li>
-<li><strong>Measured DockQ vs predicted <code>pDockQ</code>:</strong> <code>dockq</code> (from <code>bin/rmsd4all.py --dockq</code> via
-  <code>peppr</code>, on by default via <code>--refold_dockq true</code>) is measured against the input PDB.
-  <code>pdockq</code> / <code>pdockq2</code> (from <code>bin/ipsae.py</code>) are reference-free predictions derived from
-  PAE and pLDDT. Both appear in <code>combined_scores.tsv</code>.</li>
-<li><strong>Refold engine parameters:</strong> Because <code>--method inverse_fold</code> inherits
-  <code>conf/refold_fold_stack.config</code>, engine batch-size and seed knobs use the <code>refold_</code>
-  prefix (<code>--refold_boltz_batch_size</code>, <code>--refold_boltz_seed</code>, <code>--refold_rf3_*</code>,
-  <code>--refold_esmfold2_*</code>, <code>--refold_chai1_*</code>, <code>--refold_openfold3_*</code>,
-  <code>--refold_af3_batch_size</code>), with <code>--n_predictions 5</code> (1 sample per job) by default.</li>
-<li><strong>Mixing the two modes in one run is supported.</strong> Mode is decided per input structure,
-  so a run can hold both (a 2-chain complex with one designed chain alongside a monomer,
-  say). The two fold paths publish side by side (<code>fold_pulldown_scores.tsv</code> and
-  <code>whole_fold_scores.tsv</code>, <code>rmsd.tsv</code> and <code>rmsd_whole.tsv</code>) and are stacked on the union
-  of their columns into one <code>refold_sample_scores.tsv</code> and one <code>combined_scores.tsv</code>.</li>
-<li><strong>Not wired in v1:</strong> BindCraft PyRosetta interface scoring (<code>--refold_interface_scoring</code>)
-  and separate binder-monomer refolding (<code>--refold_binder_monomer</code>) are not run by
+<li>In binder mode, <code>FOLD_PULLDOWN_CORE</code> forms <code>target x binder</code>, so all binder-mode input
+  PDBs in a run must share the same fixed target sequence (validated automatically;
+  mismatched targets fail with an error).</li>
+<li><code>dockq</code> (from <code>bin/rmsd4all.py --dockq</code> via <code>peppr</code>, enabled by default with
+  <code>--refold_dockq true</code>) is measured against the input PDB, whereas <code>pdockq</code> and <code>pdockq2</code>
+  (from <code>bin/ipsae.py</code>) are reference-free predictions from PAE and pLDDT. Both appear in
+  <code>combined_scores.tsv</code>.</li>
+<li>Because <code>--method inverse_fold</code> inherits <code>conf/refold_fold_stack.config</code>, engine
+  batch-size and seed parameters use the <code>refold_</code> prefix (<code>--refold_boltz_batch_size</code>,
+  <code>--refold_boltz_seed</code>, <code>--refold_rf3_*</code>, <code>--refold_esmfold2_*</code>, <code>--refold_chai1_*</code>,
+  <code>--refold_openfold3_*</code>, <code>--refold_af3_batch_size</code>), with <code>--n_predictions 5</code> (1 sample
+  per job) by default.</li>
+<li>A single run can mix binder-mode and whole-structure-mode inputs (for example, a 2-chain
+  complex alongside a monomer) because mode is chosen per input structure. Both fold paths
+  publish side by side (<code>fold_pulldown_scores.tsv</code> and <code>whole_fold_scores.tsv</code>, <code>rmsd.tsv</code>
+  and <code>rmsd_whole.tsv</code>) and are concatenated on the union of their columns into
+  <code>refold_sample_scores.tsv</code> and <code>combined_scores.tsv</code>.</li>
+<li>BindCraft PyRosetta interface scoring (<code>--refold_interface_scoring</code>) and separate
+  binder-monomer refolding (<code>--refold_binder_monomer</code>) are not wired in v1 of
   <code>--method inverse_fold</code>.</li>
 </ul>
 <h2 id="subworkflow-interface-subworkflowslocalinverse_foldnf">Subworkflow interface (<code>subworkflows/local/inverse_fold.nf</code>)</h2>
@@ -383,9 +521,25 @@ INVERSE_FOLD(
     publish_label,   // String output namespace ('' -&gt; 'inverse-fold')
 )
 </code></pre>
+<p>Each variant map specifies an engine and its job settings. <code>inverseFoldVariants()</code> builds
+these maps from <code>--pmpnn_*</code> and <code>--rfd4if_*</code>, or callers can construct them directly. An
+<code>rfd4_proteina</code> entry looks like:</p>
+<pre><code class="language-groovy">[
+    engine       : 'rfd4_proteina',
+    code         : 'rfd4',
+    variant      : 'default',
+    checkpoint   : 'nvidia/RFD4-Proteina',
+    design_chains: 'B',      // '' redesigns every chain
+    omit_cys     : true,
+    n_designs    : 8,
+    batch_size   : 4,
+    seed         : 0,
+    hydra_args   : 'recycle_strategy=medium/flat',
+]
+</code></pre>
 <p>Emits:</p>
 <ul>
-<li><code>sequences</code>: <code>tuple(meta, complex_fasta)</code> with <code>meta</code> carrying <code>id</code>, <code>source_structure</code>,
+<li><code>sequences</code>: <code>tuple(meta, complex_fasta)</code> where <code>meta</code> includes <code>id</code>, <code>source_structure</code>,
   <code>source_pdb</code>, <code>engine</code>, <code>variant</code>, <code>checkpoint</code>, <code>n_chains</code>, <code>seq</code>, <code>binder_chain</code>,
   <code>target_chain</code>, and <code>refold_mode</code> (<code>'binder'</code> or <code>'whole'</code>).</li>
 <li><code>binders</code>: <code>tuple(meta, binder_fasta)</code> single-chain binder FASTAs with <code>meta.seq</code> in
