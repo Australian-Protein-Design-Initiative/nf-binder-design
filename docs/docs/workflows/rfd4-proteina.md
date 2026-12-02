@@ -13,10 +13,10 @@ both backbone coordinates and an assigned binder sequence.
 
 ## Workflow overview
 
-1. Generation: `rfd4-generate` samples designs from a condition specification. Requested designs
+1. Generation: `rfd4-generate` samples designs from a condition specification, and internally refolds these with OpenFold3 or AlphaFold3. Requested design batches
    are partitioned across Nextflow tasks with independent random seeds to run in parallel across GPUs.
-2. Filtering (optional): structural filters evaluated on the generated binder chain (for example, `rg<25`).
-3. Refolding (optional): independent structure predictors re-fold the complex and the binder monomer,
+2. Filtering (optional): structural filters evaluated on the generated binder chain (for example, `rfd4_oracle_ppi_min_ipae_coi<=1.5`).
+3. External refolding (optional): independent structure predictors re-fold the complex and the binder monomer,
    evaluating prediction confidence, RMSD, and interface metrics using the shared
    [refold scoring](../subworkflows/refold.md) subworkflow.
 4. FoldSeek (optional): structural similarity search against CATH50 or other target databases.
@@ -25,41 +25,10 @@ both backbone coordinates and an assigned binder sequence.
 
 ## Inputs
 
-### Condition specification
-
-The specification follows RFD4-Proteina's YAML or JSON
-[condition format](https://rfd4-proteina.org/latest/reference/yaml-json.html), supplied via
-`--rfd4_config`. This interface provides access to the complete conditioning vocabulary, including
-hotspots, burial, hydrogen bonds, coordinate groups, pi-stacking, CATH labels, and sequence
-probabilities:
-
-```yaml
-pdl1_binder:
-  input: PDL1.cif                                   # relative to this file
-  contig: "50-120, /0, A17-131"                     # 50-120 residue binder chain, then target
-  conditions:
-    C_CRDGRP: {1: [{select: "sel('A/*/*/[N,CA,C,O]')"}]}   # target backbone geometry, free pose
-    C_SEQ: {true: [{select: "sel('A')"}]}                  # target sequence is fixed
-    C_HOT: {true: [{select: "sel('A/*/56')"}, {select: "sel('A/*/115')"}]}   # hotspots
-```
-
-```bash
-nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
-  --method rfd4_proteina \
-  --rfd4_config pdl1_binder.yaml \
-  --rfd4_n_designs 20
-```
-
-Input structure paths are defined inside the specification file and resolve relative to its parent
-directory; do not supply `--input_pdb` when using `--rfd4_config`.
-
-> **Note:** Residue numbers in `contig` and `conditions` refer to mmCIF `label_seq_id` rather than
-> author numbering. PyMOL displays `auth_seq_id` unless configured with `set cif_use_auth, off`.
-
-### Parameter generation mode
+### Simple mode
 
 For standard binder design against a single target structure, specifying `--input_pdb` with `--contigs`
-generates a specification file automatically. This uses standard protein binder defaults: target
+generates a specification file automatically. This uses typical protein binder defaults: target
 backbone geometry as a free-pose coordinate group, fixed target sequence, cysteines excluded from
 the binder, and specified hotspots:
 
@@ -71,6 +40,9 @@ nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
   --hotspot_res "A56,A115,A123" \
   --rfd4_n_designs 20
 ```
+
+> **Watch out for residue numbering:** Residue numbers in `contig` and `conditions` refer to mmCIF `label_seq_id` rather than
+> author numbering. PyMOL displays `auth_seq_id` unless configured with `set cif_use_auth, off`. Mol* will usually show both when hovering over a residue.
 
 When `--contigs` has a single unnamed designed segment, the generated contig names it `BINDER`
 (`"BINDER:50-120, /0, A17-131"`) and adds `C_SEQ_PROB_CYS: {0.0: [{select: "sel('*/BINDER')"}]}`
@@ -99,14 +71,44 @@ inherits that segment's chain ID; a chain without preserved segments is designat
 and receives the first available unused letter. For `"50-120, /0, A17-131"`, this produces target `A`
 and binder `B`.
 
-The chain IDs are derived this way in both modes: from `--contigs` in parameter mode, and in
-config mode by reading the contigs out of the `--rfd4_config` spec itself (YAML or JSON). A spec
-whose designs resolve to different chain IDs stops the run, since refold scoring and the filter
-metrics read one target and one binder chain for the whole run. A spec with no `contig` at all
-falls back to `A` and `B` with a warning. Override either with `--rfd4_target_chain` and
-`--rfd4_binder_chain`.
+Chain IDs are derived this way in both modes: from `--contigs` in simple mode, and from the
+`contig` field of `--rfd4_config` in config mode. If designs in a spec resolve to different chain
+IDs, the pipeline exits with an error, because refold scoring and filter metrics expect one target
+chain and one binder chain for the run. If a spec has no `contig` field, chain IDs default to `A`
+and `B` with a warning. Override either with `--rfd4_target_chain` and `--rfd4_binder_chain`.
 
 Each contig must include at least one preserved segment.
+
+### Config mode with condition specification
+
+For more sophisticated design requirements, you should use `--rfd4_config` with a  YAML or JSON condition specification as per the [RFD4-Proteina documentation](https://rfd4-proteina.org/latest/how-to/input_prep/yaml-json.html#). In this mode, don't include `--input_pdb`, `--contigs` and `--hotspot_res`, put these values into the config file instead.
+
+This interface provides access to the complete conditioning vocabulary, including
+hotspots, burial, hydrogen bonds, coordinate groups, pi-stacking, CATH labels, and sequence
+probabilities:
+
+```yaml
+pdl1_binder:
+  input: PDL1.cif                                   # relative to this file
+  contig: "50-120, /0, A17-131"                     # 50-120 residue binder chain, then target
+  conditions:
+    C_CRDGRP: {1: [{select: "sel('A/*/*/[N,CA,C,O]')"}]}   # target backbone geometry, free pose
+    C_SEQ: {true: [{select: "sel('A')"}]}                  # target sequence is fixed
+    C_HOT: {true: [{select: "sel('A/*/56')"}, {select: "sel('A/*/115')"}]}   # hotspots
+```
+
+```bash
+nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
+  --method rfd4_proteina \
+  --rfd4_config pdl1_binder.yaml \
+  --rfd4_n_designs 20
+```
+
+Input structure paths are defined inside the specification file and resolve relative to its parent
+directory; do not supply `--input_pdb` when using `--rfd4_config`.
+
+> **Note:** Residue numbers in `contig` and `conditions` refer to mmCIF `label_seq_id` rather than
+> author numbering. PyMOL displays `auth_seq_id` unless configured with `set cif_use_auth, off`.
 
 ## Parameters
 
@@ -118,7 +120,7 @@ Each contig must include at least one preserved segment.
 | `--hotspot_res` | | Hotspot residues (e.g. `A56,A115,A123`) for parameter mode |
 | `--design_name` | `rfd4` | Prefix for generated output files |
 | `--rfd4_n_designs` | `1` | Total designs to generate |
-| `--rfd4_designs_per_task` | `100` | Designs generated per Nextflow task; increasing amortises model loading and compilation. Keep it an exact multiple of `--rfd4_batch_size` (see [Task sizing](#task-sizing)) |
+| `--rfd4_designs_per_task` | `100` | Designs generated per Nextflow task; increasing amortises model loading and compilation. Keep it an exact multiple of `--rfd4_batch_size` (see [Task size and design diversity](#task-size-and-design-diversity)) |
 | `--rfd4_batch_size` | `10` | Designs processed concurrently on the GPU within a single task |
 | `--rfd4_num_workers` | `0` | Dataloader worker processes (keep at 0 to avoid dataloader deadlocks) |
 | `--rfd4_seed` | `0` | Base seed; task seeds derive from base seed plus task index |
@@ -143,48 +145,47 @@ Each contig must include at least one preserved segment.
 `rfd4-generate` uses [Hydra](https://hydra.cc), so `--rfd4_extra_args` accepts `key=value` pairs
 (for example, `--rfd4_extra_args "generation.args.guidance_w=1.2 precision=bf16-mixed"`).
 
-### Task sizing
+### Task size and design diversity
 
-Each `RFD4_GENERATE` task pays roughly 3.5-4 minutes of fixed overhead before it generates
-anything: container start and weight load, the `torch.compile` warm-up of the trunk, and the
-OpenFold3 weight load plus JAX bucket compilation for the inline refolding metrics. Large tasks
-amortise that. On an A100-80GB with a ~450-token complex, the default 100 designs per task takes
-roughly 40-45 minutes and gives around 25% more throughput than 25 designs per task.
+When sampling from a binder length range, `rfd4-generate` samples one length per batch rather than
+per design, so the number of batches (`ceil(designs_per_task / batch_size)` per task, where
+`designs_per_task` sets `sampling.num_replicates`) determines how many distinct binder lengths are
+tried - larger batches improve GPU throughput at the trade-off of less length diversity, while
+`--rfd4_batch_size 1` samples an independent length for every design, but can be inefficient.
 
-`--rfd4_designs_per_task` should be an exact multiple of `--rfd4_batch_size`. The compiled trunk
-is specialised to the batch shape, so a trailing remainder batch - 25 designs at batch size 10
-leaves a batch of 5 - triggers a second full `torch.compile` in every task, costing another
-45-60 seconds each. The workflow warns at startup when the two do not divide evenly.
+Each `RFD4_GENERATE` task has roughly 3.5-4 minutes of fixed startup overhead (container start,
+weight loading, `torch.compile` warm-up, and OpenFold3/JAX compilation per GPU compute capability,
+`batch_size`, and length bucket). Larger `--rfd4_designs_per_task` values amortise this: on an
+A100-80GB with a ~450-token complex, the default 100 designs per task takes ~40-45 minutes and
+gives ~25% higher throughput than 25. On preemptible or spot queues, a smaller value (e.g. `50`)
+limits work lost on preemption.
 
-`--rfd4_batch_size` is an upper bound, not a fixed shape: `rfd4-generate` builds an ordinary
-dataloader over the task's designs, so a task with fewer designs than the batch size runs one
-short batch rather than a padded full one. Small test runs need no batch size of their own.
-
-On preemptible, spot or interruptible queues (Monash M3's `--qos=irq`, for example), use
-`--rfd4_designs_per_task 50`. That is around 20-22 minutes per task on an A100, halving how much
-work a preemption discards, and it is still a multiple of 10 so no remainder recompile appears.
+Keep `--rfd4_designs_per_task` an exact multiple of `--rfd4_batch_size` (the workflow warns
+otherwise): a trailing remainder batch triggers a second `torch.compile` (~45-60 s on a cold
+cache). `--rfd4_batch_size` is an upper bound, so small test runs with fewer designs than the
+batch size run a single short batch automatically.
 
 ### Compilation caches
 
-`--rfd4_compile_cache_dir` holds two caches that persist across tasks and, if you point it
-somewhere outside `work/`, across runs:
+`--rfd4_compile_cache_dir` stores two caches that persist across tasks and, when pointed outside
+`work/`, across runs:
 
-- `TORCH_COMPILE_CACHE_BLOB`, PyTorch's single-file Mega-Cache of the compiled trunk.
-- `AF3_JAX_CACHE_DIR`, the JAX compilation cache and the tokamax autotuning results used by the
-  inline refolding oracle.
+- `TORCH_COMPILE_CACHE_BLOB`: PyTorch's single-file Mega-Cache of the compiled trunk.
+- `AF3_JAX_CACHE_DIR`: the JAX compilation cache and tokamax autotuning results for the inline
+  refolding oracle.
 
-Neither is scoped by GPU architecture, so the process scopes both by the card's compute
-capability (`torch_compile_sm80.blob`, `jax_sm80/`, ...). A heterogeneous cluster is therefore
-safe to share one cache directory across.
+Neither cache is scoped by GPU architecture, so the workflow separates both by compute capability
+(`torch_compile_sm80.blob`, `jax_sm80/`, ...). You can share one cache directory across a
+heterogeneous cluster.
 
-The default, `<workDir>/rfd4_compile_cache`, is on shared cluster storage rather than `$HOME`
-(no quota surprises), survives `-resume`, and is removed when you clean up `work/`. Nextflow
-mounts the work directory into the container automatically; a directory you set elsewhere may
-need a bind mount (`apptainer.runOptions`/`docker.runOptions`) to be visible inside the
-container. Set `--rfd4_compile_cache_dir false` to disable the persistent caches entirely.
+The default, `<workDir>/rfd4_compile_cache`, uses shared cluster storage instead of `$HOME` to
+avoid home-directory quota limits. It persists across `-resume` runs and is deleted when you
+clean up `work/`. Nextflow mounts `work/` into the container automatically; a directory outside
+`work/` may require a bind mount (`apptainer.runOptions`/`docker.runOptions`). Set
+`--rfd4_compile_cache_dir false` to disable persistent caching.
 
-`TORCHINDUCTOR_CACHE_DIR` deliberately stays node-local in the task directory. It is many small
-files and performs badly on NFS or Lustre.
+`TORCHINDUCTOR_CACHE_DIR` stays node-local in the task directory because it writes many small
+files that perform poorly on NFS or Lustre.
 
 ### Hydra config overrides
 
@@ -229,13 +230,13 @@ to point to `batches/batch<n>/` relative to `<outdir>/rfd4_proteina/`. Although 
 runs OpenFold3, its internal filenames use the `af3_ppi` prefix.
 
 A copy of each refolded structure is also published to
-`<outdir>/rfd4_proteina/refolded/<oracle>/`, flattened out of the per-batch run directories and
-prefixed with the design id so the names stay unique. `<oracle>` names the weights used:
-`--rfd4_refold_oracle` defaults to `openfold3`, matching the weights baked into the container.
-Set it to `alphafold3` when you mount AlphaFold 3 weights at runtime. These copies are left
-uncompressed; the mmCIFs under `batches/` are gzipped by default (`--rfd4_gzip_batch_cifs false`
-keeps them plain), and the `rfd4_oracle_*_path` columns in `combined_scores.tsv` carry the
-matching `.gz` suffix.
+`<outdir>/rfd4_proteina/refolded/<oracle>/`, copied out of the per-batch directories and
+prefixed with the design ID to avoid name collisions. `<oracle>` names the weights used:
+`--rfd4_refold_oracle` defaults to `openfold3` (matching the container's bundled weights); set it
+to `alphafold3` when mounting AlphaFold 3 weights at runtime. These copies remain uncompressed;
+the mmCIFs under `batches/` are gzipped by default (`--rfd4_gzip_batch_cifs false` disables
+compression), and the `rfd4_oracle_*_path` columns in `combined_scores.tsv` include the matching
+`.gz` suffix.
 
 #### Apo refolding (optional)
 
@@ -245,9 +246,9 @@ Adding `apo_refolding` to `--rfd4_metrics_tags` refolds the designed chain alone
 --rfd4_metrics_tags ppi_refolding,apo_refolding,hotspot_conditioning
 ```
 
-This tests whether the binder retains its designed fold in isolation rather than depending on the
-target interface for stability. Confidence metrics are recorded in `rfd4_oracle_apo_apo_overall_plddt`
-and `rfd4_oracle_apo_apo_overall_ptm`.
+This checks whether the binder retains its designed fold without the target interface. Confidence
+metrics are recorded in `rfd4_oracle_apo_apo_overall_plddt` and
+`rfd4_oracle_apo_apo_overall_ptm`.
 
 Rank designs on `rfd4_refolded_apo_holo_rmsd_apo_rmsd`, which measures the backbone RMSD between
 the apo refold and the complex refold. A low value indicates a pre-organised binder; a high value
@@ -282,11 +283,11 @@ See [Refold Scoring](../subworkflows/refold.md) for shared options:
 ```
 
 Candidate selection uses `--refold_filter`, `--refold_sort_by`, and `--refold_max`. Filters and
-sort keys evaluate against the inline RFD4-Proteina metrics every design carries
-(`rfd4_ppi_pass`, `rfd4_oracle_ppi_overall_iptm` and the rest, subject to
-`--rfd4_metrics_tags`), plus the structural metrics computed by `--rfd4_filters` (`rg` and
-scripts in `bin/filters.d/`) when that flag is set. Taking only the designs RFD4-Proteina's own
-refold passed is therefore:
+sort keys evaluate against the inline RFD4-Proteina metrics recorded for each design
+(`rfd4_ppi_pass`, `rfd4_oracle_ppi_overall_iptm`, and other columns enabled by
+`--rfd4_metrics_tags`), plus any structural metrics computed by `--rfd4_filters` (`rg` and
+scripts in `bin/filters.d/`). To refold only designs that passed RFD4-Proteina's inline refold
+check:
 
 ```bash
   --refold_filter 'rfd4_ppi_pass>=1' \
@@ -366,7 +367,7 @@ parameters: `--refold_rf3_ckpt_path`, `--refold_rf3_num_steps`, `--refold_rf3_n_
 `--refold_rf3_batch_size`, `--refold_rf3_early_stopping_plddt_threshold`, and `--refold_rf3_seed`.
 
 The subworkflow is implemented in `subworkflows/local/refold.nf`, accepting input tuples of
-`tuple(meta, structure, scores)`. Shared defaults reside in `conf/refold.config` and
+`tuple(meta, structure, scores)`. Shared defaults are defined in `conf/refold.config` and
 `conf/refold_fold_stack.config`.
 
 FoldSeek structural similarity search is enabled with `--do_foldseek` (see the
@@ -432,9 +433,9 @@ On amd64 clusters, all pipeline steps execute using default configurations witho
 - Slow initial task execution: `torch.compile` warms up the model trunk during the first run.
   This compilation occurs once per execution; for rapid testing, specify `--rfd4_compile_lengths false`
   and `--rfd4_inference_experiment quickstart`.
-- Every task spends a minute or two compiling: check that `--rfd4_designs_per_task` divides
+- Tasks recompile for 1-2 minutes on every run: check that `--rfd4_designs_per_task` divides
   evenly by `--rfd4_batch_size`, and that `--rfd4_compile_cache_dir` is writable from the compute
-  nodes. See [Task sizing](#task-sizing) and [Compilation caches](#compilation-caches).
+  nodes. See [Task size and design diversity](#task-size-and-design-diversity) and [Compilation caches](#compilation-caches).
 - `rfd4_ppi_pass` is `0` for every design and target-aligned binder RMSDs are missing: the
   container's align masks do not match `C_CRDGRP`-conditioned targets. Verify that the default
   `--rfd4_metrics_config_dir` overlay is enabled (see [Hydra config overrides](#hydra-config-overrides)).
