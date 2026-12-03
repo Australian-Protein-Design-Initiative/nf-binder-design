@@ -279,7 +279,7 @@ The workflow supports an optional **refold** step: independent validation of Ros
   Comma-separated engines to refold with, eg `boltz` or `boltz,chai1`. **Default:** unset (no refolding).
 
 - **`--refold_filter`**  
-  Threshold gate on the RosettaFold3 per-design scores, semicolon-separated, in the same syntax as `--rfd3_filters`, eg `'pair_pae_min<=10'`. Decided per design, so refolding starts while the rest of the set is still being scored. **Default:** unset.
+  Threshold gate on the RosettaFold3 per-design scores, semicolon-separated, in the same syntax as `--rfd3_filters`, eg `'pair_pae_min<=1.5'`. Decided per design, so refolding starts while the rest of the set is still being scored. **Default:** unset.
 
 - **`--refold_sort_by`**  
   Rank the designs that pass the gate by one metric before `--refold_max` takes the best of them. A `-` prefix sorts descending (eg `-plddt`); metrics where low is good (`pair_pae_min`) need no prefix. On its own it selects nothing, since without a cap every design that passes the gate is refolded anyway. **Default:** unset.
