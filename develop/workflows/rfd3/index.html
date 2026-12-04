@@ -485,7 +485,7 @@ nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
 </li>
 <li>
 <p><strong><code>--refold_filter</code></strong><br />
-  Threshold gate on the RosettaFold3 per-design scores, semicolon-separated, in the same syntax as <code>--rfd3_filters</code>, eg <code>'pair_pae_min&lt;=10'</code>. Decided per design, so refolding starts while the rest of the set is still being scored. <strong>Default:</strong> unset.</p>
+  Threshold gate on the RosettaFold3 per-design scores, semicolon-separated, in the same syntax as <code>--rfd3_filters</code>, eg <code>'pair_pae_min&lt;=1.5'</code>. Decided per design, so refolding starts while the rest of the set is still being scored. <strong>Default:</strong> unset.</p>
 </li>
 <li>
 <p><strong><code>--refold_sort_by</code></strong><br />
@@ -497,7 +497,7 @@ nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
 </li>
 <li>
 <p><strong><code>--colabfold_envdb</code></strong> / <strong><code>--uniref30</code></strong><br />
-  Paths to ColabFold environmental and UniRef30 databases. Required when creating MSAs locally for RF3 (<strong><code>--rf3_create_target_msa</code></strong>) or for the refold (<strong><code>--create_target_msa</code></strong>) without an external MSA server.</p>
+  Paths to ColabFold environmental and UniRef30 databases. Required when creating MSAs locally for RF3 (<strong><code>--rf3_create_target_msa</code></strong>) or for the refold (<strong><code>--refold_create_target_msa</code></strong>) without an external MSA server.</p>
 </li>
 </ul>
 <div class="admonition warning">
@@ -508,7 +508,7 @@ nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
 <p class="admonition-title">Behaviour change: <code>--refold_max</code> no longer implies a ranking</p>
 <p><code>--full_refold_filter_sort</code> used to default to <code>pair_pae_min</code>, so a capped refold took the best designs by that metric. Its replacement <code>--refold_sort_by</code> defaults to unset, so <code>--refold_max</code> on its own now takes the <strong>first N designs to finish</strong>, in whatever order that is. The run warns when a cap is set without a ranking. Add <code>--refold_sort_by='pair_pae_min'</code> to keep the old selection.</p>
 </div>
-<p>The refold takes its MSA and template choices from the fold stack (<code>--create_target_msa</code>, <code>--target_msa</code>, <code>--use_msa_server</code>, <code>--msa_method</code>, <code>--templates</code>). The old refold-specific copies - <code>--refold_create_target_msa</code>, <code>--refold_use_msa_server</code>, <code>--refold_alignment</code>, <code>--refold_target_templates</code> - are gone, and a run that sets one stops with the replacement named. <code>--refold_target_fasta</code> is still there under its own name: it refolds the selected designs against a target other than the one they were built against, which is how a design made against a truncated construct is checked against the full-length protein. See <a href="../../subworkflows/refold/#target-sequence-configuration">Target sequence configuration</a>. The whole <code>--full_refold_*</code> family has been renamed to <code>--refold_*</code>.</p>
+<p>The refold takes its MSA and template choices from the fold stack, under their <code>--refold_</code> names here - <code>--refold_create_target_msa</code>, <code>--refold_target_msa</code>, <code>--refold_use_msa_server</code>, <code>--refold_msa_method</code>, <code>--refold_templates</code> - because in a design workflow the fold stack only ever runs for the refold. The unprefixed spellings (<code>--create_target_msa</code>, <code>--target_msa</code>, ...) are not read, and fail the run naming the one to use. Two older spellings remain an error: <code>--refold_alignment</code> is <code>--refold_target_msa</code> and <code>--refold_target_templates</code> is <code>--refold_templates</code>. <code>--refold_target_fasta</code> is still there under its own name: it refolds the selected designs against a target other than the one they were built against, which is how a design made against a truncated construct is checked against the full-length protein. See <a href="../../subworkflows/refold/#target-sequence-configuration">Target sequence configuration</a>. The whole <code>--full_refold_*</code> family has been renamed to <code>--refold_*</code>.</p>
 <h4 id="rmsd-design-vs-refold">RMSD (design vs refold)</h4>
 <p>After RosettaFold3, the workflow compares the C-alpha RMSD of each design (MPNN output) to the refolded structure (RF3 output).</p>
 <h3 id="key-outputs">Key Outputs</h3>

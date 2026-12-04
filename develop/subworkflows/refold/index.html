@@ -315,21 +315,22 @@ a subsequence within the provided FASTA. If not found, a warning is logged.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>--templates</code></td>
-<td>Template structures matched to folded chains by sequence. Providing a full-length target structure enables prediction engines to model regions omitted during initial design. Only the target chain is templated unless <code>--binder_templates</code> is set.</td>
+<td><code>--refold_templates</code></td>
+<td>Template structures matched to folded chains by sequence. Providing a full-length target structure enables prediction engines to model regions omitted during initial design. Only the target chain is templated unless <code>--refold_binder_templates</code> is set.</td>
 </tr>
 <tr>
-<td><code>--target_msa</code></td>
-<td>Precomputed A3M alignment for the target. The first record must match the target sequence. Mutually exclusive with <code>--create_target_msa</code>.</td>
+<td><code>--refold_target_msa</code></td>
+<td>Precomputed A3M alignment for the target. The first record must match the target sequence. Mutually exclusive with <code>--refold_create_target_msa</code>.</td>
 </tr>
 <tr>
-<td><code>--create_target_msa</code></td>
-<td>Generates a target MSA using <code>--msa_method</code> alongside <code>--use_msa_server</code>, <code>--colabfold_envdb</code>, or <code>--uniref30</code>.</td>
+<td><code>--refold_create_target_msa</code></td>
+<td>Generates a target MSA using <code>--refold_msa_method</code> alongside <code>--refold_use_msa_server</code>, <code>--colabfold_envdb</code>, or <code>--uniref30</code>.</td>
 </tr>
 </tbody>
 </table>
-<p>These parameters omit the <code>--refold_</code> prefix because fold stack operations during
-design workflows pertain exclusively to refolding.</p>
+<p>In a design workflow the fold stack only ever runs for the refold, so these carry the
+<code>--refold_</code> prefix and the plain fold-stack names (<code>--templates</code>, <code>--target_msa</code>,
+<code>--create_target_msa</code>) are not read there.</p>
 <div class="admonition warning">
 <p class="admonition-title">Full-complex RMSD columns require equal sequence lengths</p>
 <p>When <code>--refold_target_fasta</code> provides a target longer than the design structure,
@@ -459,19 +460,19 @@ custom post-processing.</p>
 <td>Calculates DockQ, its components, interface lDDT and a clash count for the target-aligned binder comparison</td>
 </tr>
 <tr>
-<td><code>--output_rmsd_aligned</code></td>
+<td><code>--refold_output_rmsd_aligned</code></td>
 <td><code>false</code></td>
 <td>Saves superimposed coordinate files from RMSD comparisons</td>
 </tr>
 <tr>
-<td><code>--n_predictions</code></td>
+<td><code>--refold_n_predictions</code></td>
 <td><code>5</code></td>
-<td>Generated structures per design per engine</td>
+<td>Structures per design per engine, as that many independent seeds of one sample each. Engines that accept a seed list (<code>esmfold2</code>, <code>openfold3</code>, <code>protenix</code>) run them in a single job rather than one per seed. AF2 is the exception: it emits its 5 trained models per run, so <code>--refold_af2_keep_models</code> decides how many runs</td>
 </tr>
 </tbody>
 </table>
 <p>With <code>--refold_structure_stat selected</code>, RMSD and interface metrics are extracted from
-the top-ranked sample (ranked by <code>--consensus_metric</code>, default ipSAE) rather than
+the top-ranked sample (ranked by <code>--refold_consensus_metric</code>, default ipSAE) rather than
 aggregated across samples independently. Because structural metrics describe a specific
 molecular conformation, taking independent minimums across different metrics would produce
 inconsistent composite values. Setting <code>min</code>, <code>mean</code>, <code>max</code>, or <code>first</code> applies that
@@ -479,15 +480,154 @@ statistical operator across all structural columns.</p>
 <h2 id="fold-stack-configuration">Fold stack configuration</h2>
 <p>Refolding uses the same underlying prediction pipeline as <code>--method fold</code> and
 <code>--method fold_pulldown</code>. Alignment and template configurations derive from standard
-fold stack parameters: <code>--msa_method</code>, <code>--create_target_msa</code>, <code>--target_msa</code>,
-<code>--use_msa_server</code>, <code>--templates</code>, <code>--colabfold_envdb</code>, and <code>--uniref30</code>. Prediction
-engine flags (<code>--af2_*</code>, <code>--boltz_*</code>, <code>--protenix_*</code>, <code>--af3_*</code>, <code>--openfold3_*</code>,
-<code>--chai1_*</code>, <code>--esmfold2_*</code>) apply as documented under <code>--method fold</code>.</p>
-<p>RosettaFold3 requires specific refold parameter prefixes to distinguish them from
-generation-time parameters in <code>--method rfd3</code>: <code>--refold_rf3_ckpt_path</code>,
-<code>--refold_rf3_num_steps</code>, <code>--refold_rf3_n_recycles</code>, <code>--refold_rf3_batch_size</code>,
-<code>--refold_rf3_early_stopping_plddt_threshold</code>, and <code>--refold_rf3_seed</code>. When declared,
-the fold stack reads these prefixed parameters.</p>
+fold stack parameters. In a design workflow the fold stack only ever runs for the
+refold, so every one of those flags carries a <code>--refold_</code> prefix there, and the
+unprefixed spelling is <strong>not read</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Design workflows</th>
+<th><code>--method fold</code> / <code>--method fold_pulldown</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--refold_n_predictions</code></td>
+<td><code>--n_predictions</code></td>
+</tr>
+<tr>
+<td><code>--refold_msa_method</code></td>
+<td><code>--msa_method</code></td>
+</tr>
+<tr>
+<td><code>--refold_create_target_msa</code></td>
+<td><code>--create_target_msa</code></td>
+</tr>
+<tr>
+<td><code>--refold_create_binder_msa</code></td>
+<td><code>--create_binder_msa</code></td>
+</tr>
+<tr>
+<td><code>--refold_target_msa</code></td>
+<td><code>--target_msa</code></td>
+</tr>
+<tr>
+<td><code>--refold_use_msa_server</code></td>
+<td><code>--use_msa_server</code></td>
+</tr>
+<tr>
+<td><code>--refold_templates</code></td>
+<td><code>--templates</code></td>
+</tr>
+<tr>
+<td><code>--refold_msa_subsample</code></td>
+<td><code>--msa_subsample</code></td>
+</tr>
+<tr>
+<td><code>--refold_msa_subsample_include_full</code></td>
+<td><code>--msa_subsample_include_full</code></td>
+</tr>
+<tr>
+<td><code>--refold_consensus_metric</code></td>
+<td><code>--consensus_metric</code></td>
+</tr>
+<tr>
+<td><code>--refold_z_stat</code></td>
+<td><code>--z_stat</code></td>
+</tr>
+<tr>
+<td><code>--refold_z_scope</code></td>
+<td><code>--z_scope</code></td>
+</tr>
+<tr>
+<td><code>--refold_min_pool</code></td>
+<td><code>--min_pool</code></td>
+</tr>
+<tr>
+<td><code>--refold_output_rmsd_aligned</code></td>
+<td><code>--output_rmsd_aligned</code></td>
+</tr>
+<tr>
+<td><code>--refold_af2_*</code> (<code>model_preset</code>, <code>db_preset</code>, <code>max_template_date</code>, <code>random_seed</code>, <code>num_predictions_per_model</code>, <code>keep_models</code>, <code>no_relax</code>, <code>publish_pkl</code>, <code>monomer_model_preset</code>, <code>chain_break_offset</code>)</td>
+<td><code>--af2_*</code></td>
+</tr>
+<tr>
+<td><code>--refold_protenix_*</code> (<code>seeds</code>, <code>cycle</code>, <code>step</code>, <code>batch_size</code>, <code>model_name</code>, <code>use_msa</code>, <code>need_atom_confidence</code>)</td>
+<td><code>--protenix_*</code></td>
+</tr>
+<tr>
+<td><code>--refold_boltz_*</code> (<code>batch_size</code>, <code>seed</code>, <code>recycling</code>, <code>sampling_steps</code>)</td>
+<td><code>--boltz_*</code></td>
+</tr>
+<tr>
+<td><code>--refold_rf3_*</code> (<code>ckpt_path</code>, <code>num_steps</code>, <code>n_recycles</code>, <code>batch_size</code>, <code>early_stopping_plddt_threshold</code>, <code>seed</code>)</td>
+<td><code>--rf3_*</code></td>
+</tr>
+<tr>
+<td><code>--refold_esmfold2_*</code> (<code>batch_size</code>, <code>seeds</code>, <code>single_sequence</code>, <code>num_loops</code>, <code>num_sampling_steps</code>, <code>msa_max_depth</code>)</td>
+<td><code>--esmfold2_*</code></td>
+</tr>
+<tr>
+<td><code>--refold_chai1_*</code> (<code>batch_size</code>, <code>seeds</code>, <code>num_trunk_recycles</code>, <code>num_diffn_timesteps</code>)</td>
+<td><code>--chai1_*</code></td>
+</tr>
+<tr>
+<td><code>--refold_openfold3_batch_size</code>, <code>--refold_openfold3_seeds</code></td>
+<td><code>--openfold3_*</code></td>
+</tr>
+<tr>
+<td><code>--refold_af3_*</code> (<code>batch_size</code>, <code>seeds</code>, <code>num_recycles</code>, <code>paired_msa</code>, <code>templates</code>, <code>run_data_pipeline</code>)</td>
+<td><code>--af3_*</code></td>
+</tr>
+<tr>
+<td><code>--refold_binder_templates</code>, <code>--refold_template_min_identity</code>, <code>--refold_template_min_coverage</code>, <code>--refold_template_min_aligned</code>, <code>--refold_template_max_per_chain</code></td>
+<td><code>--binder_templates</code>, <code>--template_*</code></td>
+</tr>
+<tr>
+<td><code>--refold_boltz_template_force</code>, <code>--refold_boltz_template_threshold</code></td>
+<td><code>--boltz_template_*</code></td>
+</tr>
+<tr>
+<td><code>--refold_use_remote_server</code></td>
+<td><code>--use_remote_server</code></td>
+</tr>
+<tr>
+<td><code>--refold_fold_seed_list</code></td>
+<td><code>--fold_seed_list</code></td>
+</tr>
+</tbody>
+</table>
+<p>One rule decides which name is read: where a <code>--refold_</code> copy is declared, that is the
+<strong>only</strong> one read, so a design-time flag of the same name cannot leak into the refold -
+<code>--rf3_batch_size</code> in <code>--method rfd3</code> is MPNN designs per RF3 task, not samples per fold
+job. Where no <code>--refold_</code> copy is declared, as under <code>--method fold</code> and
+<code>--method fold_pulldown</code>, the plain name is read.</p>
+<div class="admonition warning">
+<p class="admonition-title">Breaking change</p>
+<p>The unprefixed spellings used to work in a design workflow, some as aliases and
+some as the only name. They no longer do. Passing one - <code>--n_predictions</code>,
+<code>--af2_keep_models</code>, <code>--protenix_batch_size</code>, <code>--templates</code>, <code>--af3_paired_msa</code>
+and the rest - now fails the run with the <code>--refold_</code> name to use instead, rather
+than being silently ignored.</p>
+<p><code>--refold_fold_seed_list</code> reads awkwardly. The prefix is mechanical, <code>refold_</code> in
+front of the plain name, which is what keeps the lookup a single rule with no
+special cases.</p>
+</div>
+<p>Three groups deliberately stay unprefixed:</p>
+<ul>
+<li><strong>Model, database and cache locations</strong> (<code>--af2_db_path</code>, <code>--af2_data_dir</code>, the five
+  <code>--af2_*_subpath</code> flags, <code>--af3_model_dir</code>, <code>--af3_db_dir</code>, <code>--af3_jax_cache_dir</code>,
+  <code>--esmfold2_weights_dir</code>, <code>--openfold3_kernel_cache_dir</code>, <code>--uniref30</code>,
+  <code>--colabfold_envdb</code>), and the hardware workarounds <code>--af3_flash_attention</code>,
+  <code>--esmfold2_kernel_backend</code> and <code>--boltz_num_workers</code>. These say what this machine is,
+  not what to predict. Site configuration shared with <code>--method fold</code>.</li>
+<li><strong>FoldSeek</strong> (<code>--do_foldseek</code>, <code>--foldseek_*</code>). FoldSeek runs as its own step in the
+  design workflows, on the design outputs rather than on refolded structures, so a
+  <code>--refold_</code> prefix would claim a relationship that does not exist.</li>
+<li><strong>EnGens</strong> (<code>--skip_engens</code>, <code>--engens_*</code>). Reachable through the fold stack during a
+  refold, but off by default in design workflows and otherwise identical to its
+  <code>--method fold</code> behaviour.</li>
+</ul>
 <h2 id="renamed-and-deprecated-parameters">Renamed and deprecated parameters</h2>
 <p>Parameters previously prefixed with <code>--full_refold_*</code> have been renamed to
 <code>--refold_*</code> (<code>--full_refold_with</code> is <code>--refold_with</code>, <code>--full_refold_max</code> is
@@ -515,7 +655,7 @@ the fold stack reads these prefixed parameters.</p>
 </tr>
 </tbody>
 </table>
-<p>Removed parameters (alignment and template options now use fold stack parameters directly):</p>
+<p>Removed parameters, still spelled differently from the flag that replaced them:</p>
 <table>
 <thead>
 <tr>
@@ -525,20 +665,12 @@ the fold stack reads these prefixed parameters.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>--refold_create_target_msa</code></td>
-<td><code>--create_target_msa</code></td>
-</tr>
-<tr>
-<td><code>--refold_use_msa_server</code></td>
-<td><code>--use_msa_server</code></td>
-</tr>
-<tr>
 <td><code>--refold_target_templates</code></td>
-<td><code>--templates</code></td>
+<td><code>--refold_templates</code></td>
 </tr>
 <tr>
 <td><code>--refold_alignment</code></td>
-<td><code>--target_msa</code></td>
+<td><code>--refold_target_msa</code></td>
 </tr>
 </tbody>
 </table>

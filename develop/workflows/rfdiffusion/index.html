@@ -244,7 +244,7 @@ nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
 <pre><code class="language-bash">--refold_with boltz \
 --refold_filter &quot;pae_interaction&lt;=10;plddt_binder&gt;=80&quot; \
 --refold_max 100 \
---use_msa_server
+--refold_use_msa_server
 </code></pre>
 <p><code>--refold_filter</code> is a threshold gate on the AF2 initial guess scores, so designs stream through to the refold as they are scored. <code>--refold_max</code> caps how many are refolded: add <code>--refold_sort_by</code> (written with an <code>=</code>, for example <code>--refold_sort_by='-ipsae'</code>) to take the best N rather than the first N to finish.</p>
 <p>Refold outputs land under <code>results/rfd/refold/</code> (or <code>results/rfd_partial/refold/</code>):</p>
@@ -274,7 +274,7 @@ nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
 </tr>
 <tr>
 <td><code>rmsd/aligned/</code></td>
-<td>Superimposed structures from the RMSD comparisons, with <code>--output_rmsd_aligned</code></td>
+<td>Superimposed structures from the RMSD comparisons, with <code>--refold_output_rmsd_aligned</code></td>
 </tr>
 </tbody>
 </table>
@@ -340,8 +340,8 @@ nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
     --refold_filter=&quot;pae_interaction&lt;=10;plddt_binder&gt;=80&quot; \
     --refold_max=100 \
     --refold_sort_by='pae_interaction' \
-    --use_msa_server=true \
-    --templates='input/full/' \
+    --refold_use_msa_server=true \
+    --refold_templates='input/full/' \
     -profile slurm,m3 \
     -resume
 </code></pre>
@@ -439,18 +439,18 @@ nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
 <td>Maximum number of designs to refold (e.g., <code>100</code>)</td>
 </tr>
 <tr>
-<td><code>--use_msa_server</code></td>
+<td><code>--refold_use_msa_server</code></td>
 <td>Use the public ColabFold MMseqs2 server for MSA generation</td>
 </tr>
 <tr>
-<td><code>--templates</code></td>
+<td><code>--refold_templates</code></td>
 <td>Known structures matched to the folded chains by sequence alignment</td>
 </tr>
 </tbody>
 </table>
 <p>See <a href="../../subworkflows/refold/">Refold Scoring</a> for the rest, including the engine-prefixed output columns.</p>
 <blockquote>
-<p><code>--refold_af2ig_filters</code> is the old name for <code>--refold_filter</code>. It still works and warns. The Boltz-specific MSA and template options - <code>--refold_use_msa_server</code>, <code>--refold_create_target_msa</code>, <code>--refold_alignment</code>, <code>--refold_target_templates</code> - are gone; refolding takes those choices from the fold stack (<code>--create_target_msa</code>, <code>--target_msa</code>, <code>--use_msa_server</code>, <code>--templates</code>), and a run that sets one stops with the replacement named. <code>--refold_target_fasta</code> kept its name: it refolds the selected designs against a target other than the one they were built against.</p>
+<p><code>--refold_af2ig_filters</code> is the old name for <code>--refold_filter</code>. It still works and warns. Refolding takes its MSA and template choices from the fold stack, under their <code>--refold_</code> names: <code>--refold_create_target_msa</code>, <code>--refold_target_msa</code>, <code>--refold_use_msa_server</code>, <code>--refold_templates</code>. The unprefixed spellings are not read in a design workflow, and fail the run naming the one to use. <code>--refold_alignment</code> and <code>--refold_target_templates</code> are still an error, naming <code>--refold_target_msa</code> and <code>--refold_templates</code> as their replacements. <code>--refold_target_fasta</code> kept its name: it refolds the selected designs against a target other than the one they were built against.</p>
 </blockquote>
 <p>We use <code>-profile slurm,m3</code> to use pre-defined configuration files specific to the M3 HPC cluster.  You could also use the <code>-c</code> flag to point to a custom configuration file.</p>
 <p><code>--slurm_account=&lt;your_account_id&gt;</code> is required if you have multiple SLURM accounts and need to use a specific one.</p>

@@ -431,7 +431,7 @@ the variant's publish directory. The workflow rejects those four flags at launch
 ├── refold/                        # when --refold_with is set
 │   ├── rmsd.tsv                   # binder-mode RMSD and DockQ vs input PDB
 │   ├── rmsd_whole.tsv             # whole-structure-mode RMSD and TM-score vs input PDB
-│   ├── rmsd/aligned/              # with --output_rmsd_aligned true
+│   ├── rmsd/aligned/              # with --refold_output_rmsd_aligned true
 │   ├── fold_pulldown_scores.tsv   # binder-mode fold scores
 │   ├── whole_fold_scores.tsv      # whole-structure-mode fold scores
 │   ├── refold_sample_scores.tsv   # one row per sample, both modes
@@ -475,7 +475,7 @@ design-workflow refold stack (<code>conf/refold.config</code> and <code>conf/ref
 <tr>
 <td><strong>Binder mode</strong></td>
 <td>Exactly <strong>1 fixed target chain + 1 designed binder chain</strong> (2 chains total)</td>
-<td><code>FOLD_PULLDOWN_CORE</code> (target MSA built once; <code>--target_msa</code> / <code>--create_target_msa</code> / <code>--create_binder_msa</code> supported)</td>
+<td><code>FOLD_PULLDOWN_CORE</code> (target MSA built once; <code>--refold_target_msa</code> / <code>--refold_create_target_msa</code> / <code>--refold_create_binder_msa</code> supported)</td>
 <td>Target-aligned binder RMSD, whole-complex RMSD, measured DockQ (<code>dockq</code>, <code>dockq_fnat</code>, <code>dockq_irmsd</code>, <code>dockq_lrmsd</code>, <code>interface_lddt</code>, <code>clash_count</code>), plus predicted interface confidence (<code>ipTM</code>, <code>ipSAE</code>, <code>pDockQ</code>)</td>
 </tr>
 <tr>
@@ -497,8 +497,8 @@ design-workflow refold stack (<code>conf/refold.config</code> and <code>conf/ref
 <li>Because <code>--method inverse_fold</code> inherits <code>conf/refold_fold_stack.config</code>, engine
   batch-size and seed parameters use the <code>refold_</code> prefix (<code>--refold_boltz_batch_size</code>,
   <code>--refold_boltz_seed</code>, <code>--refold_rf3_*</code>, <code>--refold_esmfold2_*</code>, <code>--refold_chai1_*</code>,
-  <code>--refold_openfold3_*</code>, <code>--refold_af3_batch_size</code>), with <code>--n_predictions 5</code> (1 sample
-  per job) by default.</li>
+  <code>--refold_openfold3_*</code>, <code>--refold_af3_batch_size</code>), with <code>--refold_n_predictions 5</code>
+  (1 sample per job) by default.</li>
 <li>A single run can mix binder-mode and whole-structure-mode inputs (for example, a 2-chain
   complex alongside a monomer) because mode is chosen per input structure. Both fold paths
   publish side by side (<code>fold_pulldown_scores.tsv</code> and <code>whole_fold_scores.tsv</code>, <code>rmsd.tsv</code>

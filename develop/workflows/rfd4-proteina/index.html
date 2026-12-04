@@ -531,7 +531,7 @@ independent prediction engines to score interface metrics and pose accuracy.</p>
 <p>See <a href="../../subworkflows/refold/">Refold Scoring</a> for shared options:</p>
 <pre><code class="language-bash">  --refold_with boltz,chai1,openfold3 \
   --refold_max 50 \
-  --use_msa_server
+  --refold_use_msa_server
 </code></pre>
 <p>Candidate selection uses <code>--refold_filter</code>, <code>--refold_sort_by</code>, and <code>--refold_max</code>. Filters and
 sort keys evaluate against the inline RFD4-Proteina metrics recorded for each design
@@ -592,17 +592,19 @@ only <code>--rfd4_filters</code> metrics and <code>--refold_max</code> apply. Se
 </tbody>
 </table>
 <h4 id="sample-generation-and-aggregation">Sample generation and aggregation</h4>
-<p>By default, refolding runs <code>--n_predictions 5</code> structures per design per engine across 5 separate
-single-sample jobs with distinct seeds (42, 43, ...), instead of one job with 5 samples. Engines that
+<p>By default, refolding runs <code>--refold_n_predictions 5</code> structures per design per engine as 5
+independent seeds (42, 43, ...) of one sample each, instead of one job of 5 samples. Engines that
+accept a seed list (<code>esmfold2</code>, <code>openfold3</code>, <code>protenix</code>) run those seeds in a single job rather
+than one job per seed, so they pay one model load; the seeds are still independent. Engines that
 batch samples internally share trunk computation across samples, meaning multiple samples from one seed
 differ only in diffusion noise, whereas multiple seeds evaluate independent trajectories. Running
 separate seeds incurs additional model loading overhead (roughly 45 seconds per load for Boltz on a GB10).</p>
-<p>Control per-engine batching behaviour via <code>--refold_&lt;engine&gt;_batch_size</code> (and <code>--protenix_batch_size</code>).
-For example, <code>--n_predictions 6 --refold_boltz_batch_size 3</code> runs 2 seeds with 3 samples each.</p>
+<p>Control per-engine batching behaviour via <code>--refold_&lt;engine&gt;_batch_size</code> (and <code>--refold_protenix_batch_size</code>).
+For example, <code>--refold_n_predictions 6 --refold_boltz_batch_size 3</code> runs 2 seeds with 3 samples each.</p>
 <p>Engines that support multi-seed execution within a single task (<code>esmfold2</code>, <code>esmfold2_fast</code>, <code>openfold3</code>,
-<code>protenix</code>, and <code>af3</code> via <code>--af3_seeds</code>) execute all seeds in one invocation to minimize loading
+<code>protenix</code>, and <code>af3</code> via <code>--refold_af3_seeds</code>) execute all seeds in one invocation to minimize loading
 overhead. Boltz and RF3 execute one task per seed. Disable grouping across all engines with
-<code>--fold_seed_list false</code>.</p>
+<code>--refold_fold_seed_list false</code>.</p>
 <p>Metrics in <code>combined_scores.tsv</code> are aggregated across samples:</p>
 <table>
 <thead>
@@ -621,7 +623,7 @@ overhead. Boltz and RF3 execute one task per seed. Disable grouping across all e
 <tr>
 <td>Structural and interface metrics</td>
 <td><code>--refold_structure_stat</code> (default: <code>selected</code>)</td>
-<td>Extracted from the top-ranked sample based on <code>--consensus_metric</code> (default: ipSAE)</td>
+<td>Extracted from the top-ranked sample based on <code>--refold_consensus_metric</code> (default: ipSAE)</td>
 </tr>
 </tbody>
 </table>
@@ -661,12 +663,12 @@ predicted structure. <code>&lt;tool&gt;_selected_batch</code> and <code>&lt;tool
 <td>Maximum designs to refold</td>
 </tr>
 <tr>
-<td><code>--n_predictions</code></td>
+<td><code>--refold_n_predictions</code></td>
 <td><code>5</code></td>
 <td>Generated structures per design per engine</td>
 </tr>
 <tr>
-<td><code>--fold_seed_list</code></td>
+<td><code>--refold_fold_seed_list</code></td>
 <td><code>true</code></td>
 <td>Passes full seed list to engines supporting multi-seed invocation</td>
 </tr>
@@ -697,8 +699,11 @@ predicted structure. <code>&lt;tool&gt;_selected_batch</code> and <code>&lt;tool
 </tr>
 </tbody>
 </table>
-<p>Fold stack options match those in <code>--method fold</code> and <code>--method fold_pulldown</code> (<code>--n_predictions</code>,
-<code>--msa_method</code>, <code>--create_target_msa</code>, <code>--use_msa_server</code>, <code>--templates</code>).</p>
+<p>Fold stack options match those in <code>--method fold</code> and <code>--method fold_pulldown</code>, with the
+<code>--refold_</code> prefix required here (<code>--refold_n_predictions</code>, <code>--refold_msa_method</code>,
+<code>--refold_create_target_msa</code>, <code>--refold_use_msa_server</code>, <code>--refold_templates</code>, etc.).
+Unprefixed spellings are not read in design workflows and fail the run naming the <code>--refold_</code>
+flag to use.</p>
 <p>RosettaFold3 parameters for refolding use dedicated prefixes to avoid collision with generation-time
 parameters: <code>--refold_rf3_ckpt_path</code>, <code>--refold_rf3_num_steps</code>, <code>--refold_rf3_n_recycles</code>,
 <code>--refold_rf3_batch_size</code>, <code>--refold_rf3_early_stopping_plddt_threshold</code>, and <code>--refold_rf3_seed</code>.</p>
