@@ -22,6 +22,16 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s", str
 log = logging.getLogger(__name__)
 
 
+def _as_str(series: pd.Series, missing: str) -> pd.Series:
+    """String column with missing values replaced.
+
+    pandas >= 3 keeps NA as NaN through `astype(str)`, so concatenating a column with
+    missing values (e.g. refold metrics for designs that were not refolded) would turn
+    the whole header into NaN.
+    """
+    return series.astype("string").fillna(missing)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Write binders.fasta from combined_scores TSV")
     parser.add_argument("tsv", type=Path, help="combined_scores.tsv")
@@ -39,14 +49,14 @@ def main() -> int:
         return 1
     id_col = "id" if "id" in df.columns else "filename"
     if id_col == "filename":
-        df["_header"] = df["filename"].str.replace(r"\.cif$", "", regex=True)
+        df["_header"] = _as_str(df["filename"], "").str.replace(r"\.cif$", "", regex=True)
     else:
-        df["_header"] = df[id_col].astype(str)
+        df["_header"] = _as_str(df[id_col], "")
 
     score_cols = [c.strip() for c in args.scores.split(",") if c.strip()]
     for c in score_cols:
         if c in df.columns:
-            df["_header"] = df["_header"] + "|" + c + "=" + df[c].astype(str)
+            df["_header"] = df["_header"] + "|" + c + "=" + _as_str(df[c], "NA")
         else:
             log.warning("Score column %s not in TSV", c)
 
