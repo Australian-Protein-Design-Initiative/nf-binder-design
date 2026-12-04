@@ -231,8 +231,10 @@ workflow RFD {
     }
 
     // Create channel of start numbers for batches
-    ch_rfd_startnum = Channel.of(0..params.rfd_n_designs - 1)
-        .filter { v -> v % params.rfd_batch_size == 0 }
+    def rfd_n_designs = params.rfd_n_designs as int
+    def rfd_batch_size = params.rfd_batch_size as int
+    ch_rfd_startnum = Channel.of(0..(rfd_n_designs - 1))
+        .filter { v -> v % rfd_batch_size == 0 }
 
     if (params.rfd_backbone_models) {
         ch_rfd_backbone_models = Channel.fromPath("${params.rfd_backbone_models}")
@@ -267,8 +269,9 @@ workflow RFD {
 
     // Create a channel that repeats each PDB params.pmpnn_seqs_per_struct times
     // and pairs it with an index from 0 to pmpnn_seqs_per_struct-1
+    def pmpnn_seqs_per_struct = params.pmpnn_seqs_per_struct as int
     ch_pmpnn_inputs = ch_filtered_backbones
-        | combine(Channel.of(0..(params.pmpnn_seqs_per_struct - 1)))
+        | combine(Channel.of(0..(pmpnn_seqs_per_struct - 1)))
 
     // Run ProteinMPNN (dl_binder_design) on backbone-only PDBs
     DL_BINDER_DESIGN_PROTEINMPNN(

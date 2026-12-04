@@ -78,9 +78,13 @@ include { foldParams } from '../modules/local/fold/common/fold_params'
 
 // Validate numeric parameters
 def validate_numeric(param_name, value) {
-    if (!(value instanceof Number)) {
-        error("Parameter ${param_name} must be a number, got: ${value} (${value.getClass().getName()})")
+    if (value instanceof Number) {
+        return
     }
+    if (value instanceof String && value.trim().isNumber()) {
+        return
+    }
+    error("Parameter ${param_name} must be a number, got: ${value} (${value?.getClass()?.getName()})")
 }
 
 // Special handling for rfd_partial_T - can be a single value or comma-separated list
@@ -259,14 +263,16 @@ workflow RFD_PARTIAL {
         | GET_CONTIGS
 
     // Create batches with contigs
+    def rfd_n_partial = params.rfd_n_partial_per_binder as int
+    def rfd_batch_size = params.rfd_batch_size as int
     ch_contigs
         | map { input_pdb, contigs ->
-            def num_batches = (params.rfd_n_partial_per_binder / params.rfd_batch_size).toInteger()
+            def num_batches = (rfd_n_partial / rfd_batch_size).toInteger()
             // Create jobs for each combination of batch and partial_T
             def all_jobs = []
             partial_T_values.each { partial_T ->
                 (0..<num_batches).each { batchNum ->
-                    all_jobs << tuple(input_pdb, contigs, batchNum * params.rfd_batch_size, partial_T)
+                    all_jobs << tuple(input_pdb, contigs, batchNum * rfd_batch_size, partial_T)
                 }
             }
             return all_jobs
@@ -303,8 +309,9 @@ workflow RFD_PARTIAL {
 
     // Create a channel that repeats each PDB params.pmpnn_seqs_per_struct times
     // and pairs it with an index from 0 to pmpnn_seqs_per_struct-1
+    def pmpnn_seqs_per_struct = params.pmpnn_seqs_per_struct as int
     ch_pmpnn_inputs = ch_filtered_backbones
-        | combine(Channel.of(0..(params.pmpnn_seqs_per_struct - 1)))
+        | combine(Channel.of(0..(pmpnn_seqs_per_struct - 1)))
 
     // Run ProteinMPNN (dl_binder_design) on backbone-only PDBs
     DL_BINDER_DESIGN_PROTEINMPNN(

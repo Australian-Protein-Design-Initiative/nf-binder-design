@@ -315,7 +315,9 @@ workflow RFD3 {
     def ch_design_name = ch_unique_id.map { uid -> "${params.design_name}_${uid}" }
 
     // Calculate number of batches
-    def n_batches = Math.ceil(params.rfd3_n_designs / params.rfd3_batch_size).toInteger()
+    def rfd3_n_designs = params.rfd3_n_designs as int
+    def rfd3_batch_size = params.rfd3_batch_size as int
+    def n_batches = Math.ceil((rfd3_n_designs as double) / rfd3_batch_size).toInteger()
     if (n_batches < 1) { n_batches = 1 }
 
     def rf3ChainPair = resolveRfd3TargetBinderChains(params)

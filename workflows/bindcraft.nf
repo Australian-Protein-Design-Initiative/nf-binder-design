@@ -329,8 +329,10 @@ workflow BINDCRAFT {
 }
 
     def input_pdbs = resolveInputPdbs(params.input_pdb)
-    def batches = (0..(params.bindcraft_n_traj - 1)).collate(params.bindcraft_batch_size)
-    log.info "BindCraft: ${input_pdbs.size()} input PDB(s) x ${params.bindcraft_n_traj} trajectories = ${input_pdbs.size() * params.bindcraft_n_traj} total, in ${input_pdbs.size() * batches.size()} batch task(s)"
+    def bindcraft_n_traj = params.bindcraft_n_traj as int
+    def bindcraft_batch_size = params.bindcraft_batch_size as int
+    def batches = (0..(bindcraft_n_traj - 1)).collate(bindcraft_batch_size)
+    log.info "BindCraft: ${input_pdbs.size()} input PDB(s) x ${bindcraft_n_traj} trajectories = ${input_pdbs.size() * bindcraft_n_traj} total, in ${input_pdbs.size() * batches.size()} batch task(s)"
 
     ch_input_pdb = Channel.fromList(input_pdbs)
 

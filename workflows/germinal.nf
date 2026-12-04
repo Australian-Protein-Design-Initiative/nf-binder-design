@@ -123,10 +123,12 @@ workflow GERMINAL {
         }
     }
 
-    if (params.germinal_n_traj < 1) {
+    def germinal_n_traj = params.germinal_n_traj as int
+    def germinal_batch_size = params.germinal_batch_size as int
+    if (germinal_n_traj < 1) {
         error "germinal_n_traj must be >= 1"
     }
-    if (params.germinal_batch_size < 1) {
+    if (germinal_batch_size < 1) {
         error "germinal_batch_size must be >= 1"
     }
 
@@ -135,8 +137,8 @@ workflow GERMINAL {
         resolveGerminalPdbDir(config)
     }
 
-    def design_indices = 0..(params.germinal_n_traj - 1)
-    def batches = design_indices.collate(params.germinal_batch_size)
+    def design_indices = 0..(germinal_n_traj - 1)
+    def batches = design_indices.collate(germinal_batch_size)
 
     ch_batch_info = Channel.from(batches.withIndex())
         .map { batch, index -> [index, batch.size()] }

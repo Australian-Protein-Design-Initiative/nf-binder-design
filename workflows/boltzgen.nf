@@ -163,11 +163,13 @@ workflow BOLTZGEN {
         }
 
     // Generate batch start indices - create separate channels to avoid double consumption
-    def batch_indices = (0..params.num_designs - 1).findAll { it % params.batch_size == 0 }
+    def num_designs = params.num_designs as int
+    def batch_size = params.batch_size as int
+    def batch_indices = (0..(num_designs - 1)).findAll { it % batch_size == 0 }
     
     ch_batch_n_designs = Channel.from(batch_indices)
         .map { start_idx ->
-            Math.min(params.batch_size, params.num_designs - start_idx)
+            Math.min(batch_size, num_designs - start_idx)
         }
     
     ch_batch_start_idx = Channel.from(batch_indices)
