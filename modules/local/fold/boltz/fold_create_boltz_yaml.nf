@@ -2,6 +2,8 @@
 // shared a3m as its msa:. Uses the same generator as the multimer path so chain
 // templates (--templates) are handled in one place.
 
+include { foldParams } from '../common/fold_params'
+
 process FOLD_CREATE_BOLTZ_YAML {
     tag "${meta.id}"
 
@@ -20,11 +22,11 @@ process FOLD_CREATE_BOLTZ_YAML {
     // Boltz force holds a templated chain within --boltz_template_threshold of the
     // template. Off by default for fold (guide, don't over-bias an unknown), on for
     // fold_pulldown (chain structures are known; only the pose is predicted).
-    def force = params.boltz_template_force != null ? params.boltz_template_force : (params.method == 'fold_pulldown')
-    def templates_flag = params.templates ? [
+    def force = foldParams(params, 'boltz_template_force') != null ? foldParams(params, 'boltz_template_force') : (params.method == 'fold_pulldown')
+    def templates_flag = foldParams(params, 'templates') ? [
         "--templates '${templates}'",
         template_chains ? "--template_chains ${template_chains.join(' ')}" : '',
-        force ? "--template_force --template_threshold ${params.boltz_template_threshold}" : '',
+        force ? "--template_force --template_threshold ${foldParams(params, 'boltz_template_threshold')}" : '',
     ].findAll { it }.join(' ') : ''
     """
     ${projectDir}/bin/fold/make_boltz_complex_yaml.py \

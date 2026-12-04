@@ -1,3 +1,5 @@
+include { foldParams } from '../common/fold_params'
+
 // Multimer OpenFold3 query JSON for fold.nf. Consumes the same per-chain bundle
 // as Protenix/AF3 but only its *.protenix_unpaired.a3m files (original headers):
 // each becomes the chain's colabfold_main.a3m, and is re-rendered with
@@ -21,7 +23,7 @@ process GENERATE_OPENFOLD3_INPUT_COMPLEX {
     def unpaired = files.findAll { it.name.endsWith('.protenix_unpaired.a3m') }
     def unpaired_arg = unpaired.collect { it.name }.join(' ')
     def template_chains = (meta.template_chains ?: []) as List
-    def templates_arg = params.templates \
+    def templates_arg = foldParams(params, 'templates') \
         ? "--templates-dir ${templates}" + (template_chains ? " --template-chains ${template_chains.join(' ')}" : '') \
         : ''
     def pairing_arg = unpaired.collect { it.name.replaceFirst(/\.protenix_unpaired\.a3m$/, '.of3_pairing.a3m') }.join(' ')

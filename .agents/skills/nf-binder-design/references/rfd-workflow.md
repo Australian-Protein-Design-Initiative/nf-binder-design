@@ -65,9 +65,9 @@ Use `--method rfd --help` for the definitive list. Key parameters:
 | `--refold_filter` | Threshold gate on the AF2IG scores, semicolon-separated | None |
 | `--refold_sort_by` | Rank by one metric before `--refold_max` takes the best; `-` prefix for descending. Write it with an `=` | None |
 | `--refold_max` | Maximum designs to refold. With `--refold_sort_by` the best N, without it the first N to be scored | No limit |
-| `--use_msa_server` | Use ColabFold MMseqs2 server for MSA | `false` |
-| `--templates` | Known structures, matched to the folded chains by sequence alignment | None |
-| `--output_rmsd_aligned` | Output RMSD-aligned structures | `false` |
+| `--refold_use_msa_server` | Use ColabFold MMseqs2 server for the refold's MSA | `false` |
+| `--refold_templates` | Known structures, matched to the folded chains by sequence alignment | None |
+| `--refold_output_rmsd_aligned` | Output RMSD-aligned structures | `false` |
 
 `--refold_with` turns refolding on; the filter and the cap only select which designs go through it. Refolding is a held-out second opinion **in addition to** AF2 initial guess, not a replacement. See the Refold Scoring section below.
 
@@ -220,13 +220,13 @@ Three parameters that compose, all optional; with none set, every design is refo
 
 ### Refolding Tips
 
-- `--use_msa_server=true` uses the public ColabFold MMseqs2 server for MSA generation (recommended for targets with known homologues)
-- `--templates 'input/templates/'` passes known structures, matched to the folded chains by sequence alignment, which helps when the design input was a cropped domain
+- `--refold_use_msa_server=true` uses the public ColabFold MMseqs2 server for MSA generation (recommended for targets with known homologues)
+- `--refold_templates 'input/templates/'` passes known structures, matched to the folded chains by sequence alignment, which helps when the design input was a cropped domain
 - Name more than one engine (`--refold_with boltz,chai1`) to get a cross-engine `consensus_z` column
 
 ### Renamed and removed
 
-The `--full_refold_*` family is now `--refold_*` throughout. `--refold_af2ig_filters` (use `--refold_filter`), `--refold_oracles` (use `--refold_with`) and `--refold_oracles_max` (use `--refold_max`) still work and warn. These are **removed**, and a run that sets one stops with the replacement named: `--refold_create_target_msa` (use `--create_target_msa`), `--refold_use_msa_server` (use `--use_msa_server`), `--refold_target_templates` (use `--templates`), `--refold_alignment` (use `--target_msa`). `--boltz_refold_batch_size` is also gone. `--refold_target_fasta` is **not** removed: it kept its name, and refolds the selected designs against a target other than the one they were built against - without it the target is read back out of the design structures.
+The `--full_refold_*` family is now `--refold_*` throughout. `--refold_af2ig_filters` (use `--refold_filter`), `--refold_oracles` (use `--refold_with`) and `--refold_oracles_max` (use `--refold_max`) still work and warn. Every fold-stack flag takes the `--refold_` prefix here (`--refold_create_target_msa`, `--refold_target_msa`, `--refold_use_msa_server`, `--refold_msa_method`, `--refold_templates`, etc.), and the unprefixed spellings are not read - passing one fails the run naming the `--refold_` flag to use. These are **removed**, and a run that sets one stops with the replacement named: `--refold_target_templates` (use `--refold_templates`), `--refold_alignment` (use `--refold_target_msa`). `--boltz_refold_batch_size` is also gone. `--refold_target_fasta` is **not** removed: it kept its name, and refolds the selected designs against a target other than the one they were built against - without it the target is read back out of the design structures.
 
 ---
 
@@ -270,7 +270,7 @@ The `filter_designs.py` script automatically discovers plugins in `bin/filters.d
 
 ### Cropped Target with Full-Length Refolding
 
-When designing against a cropped target, validate the binder against the **full-length** target to ensure it does not clash with removed domains. `--templates` takes the full-length structures, matched to the folded chains by sequence alignment:
+When designing against a cropped target, validate the binder against the **full-length** target to ensure it does not clash with removed domains. `--refold_templates` takes the full-length structures, matched to the folded chains by sequence alignment:
 
 ```bash
 nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
@@ -283,8 +283,8 @@ nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
   --rfd_filters "rg<=20" \
   --refold_with boltz \
   --refold_filter "pae_interaction<=10;plddt_binder>=80" \
-  --templates 'input/templates/' \
-  --use_msa_server true \
+  --refold_templates 'input/templates/' \
+  --refold_use_msa_server true \
   -profile local -resume
 ```
 
@@ -321,9 +321,9 @@ nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
   --refold_filter="pae_interaction<=10;plddt_binder>=80" \
   --refold_sort_by='pae_interaction' \
   --refold_max=100 \
-  --use_msa_server=true \
-  --templates='input/full/' \
-  --output_rmsd_aligned=true \
+  --refold_use_msa_server=true \
+  --refold_templates='input/full/' \
+  --refold_output_rmsd_aligned=true \
   -profile local \
   -resume
 ```
@@ -348,7 +348,7 @@ nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
   --refold_filter="pae_interaction<=10;plddt_binder>=80" \
   --refold_sort_by='pae_interaction' \
   --refold_max=100 \
-  --use_msa_server=true \
+  --refold_use_msa_server=true \
   -profile slurm \
   -resume
 ```
@@ -384,7 +384,7 @@ nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
   --refold_filter="pae_interaction<=10;plddt_binder>=80" \
   --refold_sort_by='pae_interaction' \
   --refold_max=100 \
-  --use_msa_server=true \
+  --refold_use_msa_server=true \
   -profile local \
   -resume
 ```

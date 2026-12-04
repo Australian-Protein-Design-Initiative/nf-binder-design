@@ -99,14 +99,14 @@ The shared refold step, with the same `--refold_with` / `--refold_filter` / `--r
 ```bash
   --refold_with boltz,chai1,openfold3 \
   --refold_max 50 \
-  --use_msa_server
+  --refold_use_msa_server
 ```
 
 **Selection is the one place rfd4_proteina differs.** There is no cofold step to gate on, so the scores `--refold_filter` and `--refold_sort_by` read are assembled in the workflow: the per-batch design table (`RFD4_GENERATE.out.design_table`, `splitCsv`'d and keyed on its `id` column, which is the structure filename without its `.cif*` extension) gives the inline `rfd4_*` metrics, and `RFD4_FILTER_DESIGNS.out.scores` adds the structural ones when `--rfd4_filters` is set. So `--refold_filter 'rfd4_ppi_pass>=1'` and `--refold_sort_by='-rfd4_oracle_ppi_overall_iptm'` both work with no `--rfd4_filters`. The table is read there rather than from the collected `rfd4_designs.tsv`, which is assembled after refolding. With `--rfd4_metrics_tags false` the table carries only `id`/`filename`/`example_id`/`batch`/`seed`, so a filter naming an `rfd4_*` metric fails with the available columns named. Write the sort with an `=`: `--refold_sort_by='rg'`.
 
 Selection verdicts land in `rfd4_proteina/refold/refold_selection.tsv`.
 
-See `fold-stack.md` for how `--n_predictions`, the per-engine batch sizes and the seeds interact.
+See `fold-stack.md` for how `--refold_n_predictions`, the per-engine batch sizes and the seeds interact.
 
 RF3 used as a refold engine takes `--refold_rf3_*` names (`--refold_rf3_ckpt_path`, `--refold_rf3_num_steps`, `--refold_rf3_n_recycles`, `--refold_rf3_batch_size`, `--refold_rf3_early_stopping_plddt_threshold`, `--refold_rf3_seed`), kept distinct from the generation-time `--rf3_*` set.
 

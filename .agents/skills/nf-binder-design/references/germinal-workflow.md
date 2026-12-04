@@ -85,7 +85,7 @@ results/germinal/
 --refold_with boltz,protenix
 --refold_sort_by='-<metric>'
 --refold_max 50
---use_msa_server
+--refold_use_msa_server
 ```
 
 | Parameter | Description | Default |

@@ -4,7 +4,7 @@
 // stage via the query JSON (--use-msa-server false). Templates (--templates) come
 // as CIF files in of3_templates/, referenced from the query JSON.
 include { foldNamingFlatPrefix; foldNamingIsModelStructure; foldNamingOpenfold3Name } from '../common/fold_naming'
-include { foldParamsEngine } from '../common/fold_params'
+include { foldParams } from '../common/fold_params'
 
 process OPENFOLD3 {
     label 'gpu'
@@ -55,7 +55,7 @@ process OPENFOLD3 {
     tuple val(meta), path('output/**/*_confidences_aggregated.json'), emit: confidence_json
 
     script:
-    def n_samples = meta.fold_batch_size ?: (foldParamsEngine(params, 'openfold3_batch_size') ?: 5)
+    def n_samples = meta.fold_batch_size ?: (foldParams(params, 'openfold3_batch_size') ?: 5)
     def do_subsample = meta.msa_max_seq != null
     def write_msa_ids = meta.msa_depth_tag != null
     def batch_bit = meta.fold_namespaced ? "batch${meta.fold_batch}_" : ''

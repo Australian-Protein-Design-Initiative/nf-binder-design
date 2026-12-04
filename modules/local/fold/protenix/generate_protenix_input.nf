@@ -1,3 +1,5 @@
+include { foldParams } from '../common/fold_params'
+
 process GENERATE_PROTENIX_INPUT {
     tag "${meta.id}"
 
@@ -12,7 +14,7 @@ process GENERATE_PROTENIX_INPUT {
 
     script:
     def template_chains = (meta.template_chains ?: []) as List
-    def templates_arg = params.templates \
+    def templates_arg = foldParams(params, 'templates') \
         ? "--templates-dir ${templates}" + (template_chains ? " --template-chains ${template_chains.join(' ')}" : '') \
         : ''
     """

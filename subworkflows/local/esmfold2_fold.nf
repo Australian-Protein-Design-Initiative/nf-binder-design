@@ -20,7 +20,7 @@ include { ESMFOLD2 as ESMFOLD2_PROCESS } from '../../modules/local/fold/esmfold2
 include { ESMFOLD2 as ESMFOLD2_FAST_PROCESS } from '../../modules/local/fold/esmfold2/esmfold2'
 include { FOLD_PARSE_CONFIDENCE } from '../../modules/local/fold/common/fold_parse_confidence'
 include { foldNamingFlatPrefix } from '../../modules/local/fold/common/fold_naming'
-include { foldParamsEngine } from '../../modules/local/fold/common/fold_params'
+include { foldParams } from '../../modules/local/fold/common/fold_params'
 include { foldSeedsCollapse } from '../../modules/local/fold/common/fold_seeds'
 include { msaSubsampleCountA3mSequences; msaSubsampleDepthJobs; msaSubsampleDepthTag; msaSubsampleIsEnabled; msaSubsampleStableSeed } from '../../modules/local/fold/common/msa_subsample'
 
@@ -51,10 +51,10 @@ workflow ESMFOLD2_FOLD {
     publish_label
 
     main:
-    // Via foldParamsEngine so a refolding workflow can namespace these away from its own
+    // Via foldParams so a refolding workflow can namespace these away from its own
     // same-named design-time parameters (see modules/local/fold/common/fold_params.nf).
-    def batches = foldPredictionBatches(foldParamsEngine(params, 'esmfold2_batch_size'), 5, params.n_predictions)
-    def esmfold2_seeds = foldParamsEngine(params, 'esmfold2_seeds')
+    def batches = foldPredictionBatches(foldParams(params, 'esmfold2_batch_size'), 5, foldParams(params, 'n_predictions'))
+    def esmfold2_seeds = foldParams(params, 'esmfold2_seeds')
     def base_seed = esmfold2_seeds ? (esmfold2_seeds.toString().split(',')[0].trim() as int) : 42
 
     // run_esmfold2.py folds each seed in turn with the model resident, so the
@@ -62,13 +62,13 @@ workflow ESMFOLD2_FOLD {
     // (see modules/local/fold/common/fold_seeds.nf). The model load is most of the wall time here -
     // measured at 1m 8s per task for a 2-chain complex on a GB10, nearly all of it
     // startup - so this is the difference between one load and --n_predictions of them.
-    def seed_list = foldSeedsCollapse(tool, batches, base_seed, params.fold_seed_list)
+    def seed_list = foldSeedsCollapse(tool, batches, base_seed, foldParams(params, 'fold_seed_list'))
     if (seed_list) {
         batches = [batches[0]]
     }
 
     def is_fast = tool == 'esmfold2_fast'
-    def single_sequence = is_fast || params.esmfold2_single_sequence
+    def single_sequence = is_fast || foldParams(params, 'esmfold2_single_sequence')
     def hf_model = is_fast ? 'biohub/ESMFold2-Fast' : 'biohub/ESMFold2'
 
     // Only multimers with real MSAs need the key= pairing render; in
@@ -85,12 +85,12 @@ workflow ESMFOLD2_FOLD {
     ch_batched = ch_with_msa.flatMap { meta, fasta, a3ms ->
         def is_mono = (meta.n_chains ?: 1) == 1
         def main_a3m = a3ms instanceof List ? a3ms[0] : a3ms
-        def subsample = !single_sequence && msaSubsampleIsEnabled(params.msa_subsample)
+        def subsample = !single_sequence && msaSubsampleIsEnabled(foldParams(params, 'msa_subsample'))
         def n_seq = (is_mono && subsample) ? msaSubsampleCountA3mSequences(main_a3m) : null
         // Single-sequence runs get a placeholder, not an MSA, so there is nothing to
         // subsample (and its zero row count would reject every depth).
         def depth_jobs = subsample \
-            ? msaSubsampleDepthJobs(params.msa_subsample, params.msa_subsample_include_full, n_seq) \
+            ? msaSubsampleDepthJobs(foldParams(params, 'msa_subsample'), foldParams(params, 'msa_subsample_include_full'), n_seq) \
             : [null]
         def namespaced = batches.size() > 1 || depth_jobs.size() > 1
         def jobs = []

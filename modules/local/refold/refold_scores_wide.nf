@@ -6,6 +6,8 @@
 // The per-sample table comes in as well, to choose which sample the structural columns
 // describe: the best-ranked one, so the RMSD and interface values in a row all belong
 // to the same predicted coordinates.
+include { foldParams } from '../../../modules/local/fold/common/fold_params'
+
 process REFOLD_SCORES_WIDE {
     tag "refold_scores"
 
@@ -40,7 +42,7 @@ process REFOLD_SCORES_WIDE {
         ${long_args} \\
         ${interface_args} \\
         --samples '${sample_scores_tsv}' \\
-        --rank-metric '${params.consensus_metric}' \\
+        --rank-metric '${foldParams(params, 'consensus_metric')}' \\
         --structure-stat '${params.refold_structure_stat}' \\
         -o refold_scores.tsv
     """

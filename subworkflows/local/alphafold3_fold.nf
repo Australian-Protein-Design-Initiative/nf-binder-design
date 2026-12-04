@@ -20,7 +20,7 @@ include { ALPHAFOLD3 as ALPHAFOLD3_PROCESS } from '../../modules/local/fold/af3/
 include { FOLD_PARSE_CONFIDENCE } from '../../modules/local/fold/common/fold_parse_confidence'
 include { af3InputLiteralSeeds; af3InputRunDataPipeline; af3InputSeedsForBatch } from '../../modules/local/fold/common/af3_input'
 include { foldNamingFlatPrefix } from '../../modules/local/fold/common/fold_naming'
-include { foldParamsEngine } from '../../modules/local/fold/common/fold_params'
+include { foldParams } from '../../modules/local/fold/common/fold_params'
 include { msaSubsampleCountA3mSequences; msaSubsampleDepthJobs; msaSubsampleDepthTag; msaSubsampleIsEnabled; msaSubsampleStableSeed } from '../../modules/local/fold/common/msa_subsample'
 
 // See boltz_fold.nf - same --n_predictions / --*_batch_size split semantics.
@@ -57,19 +57,19 @@ workflow ALPHAFOLD3_FOLD {
     // would produce len(seeds) x n_predictions structures instead of
     // len(seeds) x --af3_batch_size.
     def literal_seeds = af3InputLiteralSeeds(params)
-    // Via foldParamsEngine so a refolding workflow can namespace the batch size away from
+    // Via foldParams so a refolding workflow can namespace the batch size away from
     // its own same-named design-time parameter (see modules/local/fold/common/fold_params.nf).
-    def af3_batch_size = foldParamsEngine(params, 'af3_batch_size')
+    def af3_batch_size = foldParams(params, 'af3_batch_size')
     def batches = literal_seeds \
         ? [(af3_batch_size ?: 5) as int] \
-        : foldPredictionBatches(af3_batch_size, 5, params.n_predictions)
+        : foldPredictionBatches(af3_batch_size, 5, foldParams(params, 'n_predictions'))
 
     ch_batched = ch_for_af3.flatMap { meta, fasta, msa ->
         def is_mono = (meta.n_chains ?: 1) == 1
-        def n_seq = (is_mono && msaSubsampleIsEnabled(params.msa_subsample)) \
+        def n_seq = (is_mono && msaSubsampleIsEnabled(foldParams(params, 'msa_subsample'))) \
             ? msaSubsampleCountA3mSequences(msa) : null
         def depth_jobs = msaSubsampleDepthJobs(
-            params.msa_subsample, params.msa_subsample_include_full, n_seq
+            foldParams(params, 'msa_subsample'), foldParams(params, 'msa_subsample_include_full'), n_seq
         )
         def namespaced = batches.size() > 1 || depth_jobs.size() > 1
         def jobs = []
@@ -90,7 +90,7 @@ workflow ALPHAFOLD3_FOLD {
                         msa_depth_tag: msaSubsampleDepthTag(depth[0], depth[1]),
                     ]
                 }
-                else if (msaSubsampleIsEnabled(params.msa_subsample)) {
+                else if (msaSubsampleIsEnabled(foldParams(params, 'msa_subsample'))) {
                     m = m + [msa_depth_tag: 'full']
                 }
                 jobs << [m, fasta, msa]

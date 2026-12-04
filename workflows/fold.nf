@@ -20,7 +20,6 @@ Usage via main.nf:
 include { FOLD as FOLD_CORE } from '../subworkflows/local/fold'
 include { foldIdsValidateFoldIds } from '../modules/local/fold/common/fold_ids'
 include { foldValidationCountFastaChains; foldValidationParseMethods; foldValidationValidate } from '../modules/local/fold/common/fold_validation'
-
 workflow FOLD {
 
     main:

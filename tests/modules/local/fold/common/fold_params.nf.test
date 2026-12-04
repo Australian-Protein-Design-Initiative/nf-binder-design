@@ -6,12 +6,13 @@ nextflow_function {
     tag "fold"
     tag "fold_params"
 
-    // A design workflow that refolds declares the refold's copies with a refold_
-    // prefix, so its own same-named design-time parameter cannot leak into the refold
-    // - including when the prefixed one is left at a falsy default.
+    // A design workflow declares the fold stack's flags refold_-prefixed and nothing
+    // else, so its own same-named design-time parameter cannot leak into the refold -
+    // including when the prefixed one is left at a falsy default. --method fold and
+    // --method fold_pulldown declare no prefixed copy, and read the plain name.
 
     test("the prefixed name wins where it is declared") {
-        function "foldParamsEngine"
+        function "foldParams"
         when {
             function {
                 """
@@ -27,7 +28,7 @@ nextflow_function {
     }
 
     test("a falsy prefixed value still wins over the plain one") {
-        function "foldParamsEngine"
+        function "foldParams"
         when {
             function {
                 """
@@ -42,8 +43,27 @@ nextflow_function {
         }
     }
 
+    // Declared-but-null is still the declared name. Nothing relies on a null default
+    // falling back any more, and a refold_ copy left null would hand the refold null
+    // rather than the plain value.
+    test("a null prefixed value does not fall back to the plain name") {
+        function "foldParams"
+        when {
+            function {
+                """
+                input[0] = [templates: 'design.pdb', refold_templates: null]
+                input[1] = 'templates'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
     test("the plain name is read where no prefixed one is declared") {
-        function "foldParamsEngine"
+        function "foldParams"
         when {
             function {
                 """
@@ -59,7 +79,7 @@ nextflow_function {
     }
 
     test("neither name declared gives null rather than an undefined-parameter warning") {
-        function "foldParamsEngine"
+        function "foldParams"
         when {
             function {
                 """
@@ -87,6 +107,22 @@ nextflow_function {
         then {
             assert function.success
             assert function.result == 'refold_rf3_batch_size'
+        }
+    }
+
+    test("the plain name is reported where no prefixed copy is declared") {
+        function "foldParamsNameFor"
+        when {
+            function {
+                """
+                input[0] = [templates: 'design.pdb']
+                input[1] = 'templates'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'templates'
         }
     }
 }

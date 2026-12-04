@@ -13,7 +13,7 @@ include { GENERATE_RF3_FOLD_INPUT_COMPLEX } from '../../modules/local/fold/rf3/g
 include { RF3_FOLD } from '../../modules/local/fold/rf3/rf3_fold'
 include { FOLD_PARSE_CONFIDENCE } from '../../modules/local/fold/common/fold_parse_confidence'
 include { foldNamingFlatPrefix } from '../../modules/local/fold/common/fold_naming'
-include { foldParamsEngine } from '../../modules/local/fold/common/fold_params'
+include { foldParams } from '../../modules/local/fold/common/fold_params'
 include { msaSubsampleCountA3mSequences; msaSubsampleDepthJobs; msaSubsampleDepthTag; msaSubsampleIsEnabled; msaSubsampleStableSeed } from '../../modules/local/fold/common/msa_subsample'
 
 // See boltz_fold.nf - same --n_predictions / --*_batch_size split semantics.
@@ -49,17 +49,17 @@ workflow ROSETTAFOLD3_FOLD {
     GENERATE_RF3_FOLD_INPUT_COMPLEX(ch_multi, ch_templates)
     ch_with_json = GENERATE_RF3_FOLD_INPUT.out.with_json.mix(GENERATE_RF3_FOLD_INPUT_COMPLEX.out.with_json)
 
-    // Via foldParamsEngine so a refolding workflow can namespace these away from its own
+    // Via foldParams so a refolding workflow can namespace these away from its own
     // same-named design-time parameters (see modules/local/fold/common/fold_params.nf).
-    def batches = foldPredictionBatches(foldParamsEngine(params, 'rf3_batch_size'), 5, params.n_predictions)
-    def rf3_seed = foldParamsEngine(params, 'rf3_seed')
+    def batches = foldPredictionBatches(foldParams(params, 'rf3_batch_size'), 5, foldParams(params, 'n_predictions'))
+    def rf3_seed = foldParams(params, 'rf3_seed')
     def base_seed = rf3_seed ? (rf3_seed as int) : null
 
     ch_batched = ch_with_json.flatMap { meta, fasta, a3m, json, rf3_templates ->
-        def n_seq = msaSubsampleIsEnabled(params.msa_subsample) \
+        def n_seq = msaSubsampleIsEnabled(foldParams(params, 'msa_subsample')) \
             ? msaSubsampleCountA3mSequences(a3m) : null
         def depth_jobs = msaSubsampleDepthJobs(
-            params.msa_subsample, params.msa_subsample_include_full, n_seq
+            foldParams(params, 'msa_subsample'), foldParams(params, 'msa_subsample_include_full'), n_seq
         )
         def namespaced = batches.size() > 1 || depth_jobs.size() > 1
         def jobs = []
@@ -82,7 +82,7 @@ workflow ROSETTAFOLD3_FOLD {
                         msa_depth_tag: msaSubsampleDepthTag(depth[0], depth[1]),
                     ]
                 }
-                else if (msaSubsampleIsEnabled(params.msa_subsample)) {
+                else if (msaSubsampleIsEnabled(foldParams(params, 'msa_subsample'))) {
                     m = m + [msa_depth_tag: 'full']
                 }
                 jobs << [m, fasta, a3m, json, rf3_templates]

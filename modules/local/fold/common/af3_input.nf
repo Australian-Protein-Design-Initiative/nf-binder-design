@@ -25,20 +25,22 @@ template search, data pipeline on) is packaged as `-profile af3_germinal_parity`
 because nothing in the pipeline needs to know that the combination has a name.
 */
 
+include { foldParams } from './fold_params'
+
 def af3InputTemplateModes() {
     return ['inline', 'none', 'search']
 }
 
 boolean af3InputPairedMsa(params) {
-    return params.af3_paired_msa as boolean
+    return foldParams(params, 'af3_paired_msa') as boolean
 }
 
 String af3InputTemplatesMode(params) {
-    return (params.af3_templates ?: 'inline').toString()
+    return (foldParams(params, 'af3_templates') ?: 'inline').toString()
 }
 
 boolean af3InputRunDataPipeline(params) {
-    return params.af3_run_data_pipeline as boolean
+    return foldParams(params, 'af3_run_data_pipeline') as boolean
 }
 
 // The --paired-msa-mode / --templates-mode flags for make_af3_input.py.
@@ -55,7 +57,7 @@ String af3InputModeArgs(params) {
 }
 
 boolean af3InputLiteralSeeds(params) {
-    return params.af3_seeds && params.af3_seeds.toString().contains(',')
+    return foldParams(params, 'af3_seeds') && foldParams(params, 'af3_seeds').toString().contains(',')
 }
 
 /*
@@ -69,8 +71,8 @@ its seeds go into every job's JSON, which is how Germinal runs AF3
 */
 List af3InputSeedsForBatch(params, int batch_index) {
     if (af3InputLiteralSeeds(params)) {
-        return params.af3_seeds.toString().split(',').collect { s -> s.trim() as int }
+        return foldParams(params, 'af3_seeds').toString().split(',').collect { s -> s.trim() as int }
     }
-    def base = params.af3_seeds ? (params.af3_seeds.toString().trim() as int) : 1
+    def base = foldParams(params, 'af3_seeds') ? (foldParams(params, 'af3_seeds').toString().trim() as int) : 1
     return [base + batch_index]
 }

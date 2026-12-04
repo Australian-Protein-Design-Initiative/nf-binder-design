@@ -1,3 +1,5 @@
+include { foldParams } from '../common/fold_params'
+
 // Multimer Protenix input JSON for fold.nf: one proteinChain per chain, each
 // with its own unpairedMsaPath + pairedMsaPath (rendered by bin/fold/msa_taxonomy.py
 // --tool protenix). Protenix pairs chains internally by species *mnemonic*, not
@@ -25,7 +27,7 @@ process GENERATE_PROTENIX_INPUT_COMPLEX {
     def paired_arg = paired.collect { it.name }.join(' ')
     def unpaired_arg = unpaired.collect { it.name }.join(' ')
     def template_chains = (meta.template_chains ?: []) as List
-    def templates_arg = params.templates \
+    def templates_arg = foldParams(params, 'templates') \
         ? "--templates-dir ${templates}" + (template_chains ? " --template-chains ${template_chains.join(' ')}" : '') \
         : ''
     """

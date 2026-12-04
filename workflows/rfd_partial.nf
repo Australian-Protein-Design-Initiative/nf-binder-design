@@ -72,7 +72,9 @@ include {
     refoldHelpText
     refoldSelection
 } from '../modules/local/common/refold_select_utils'
+include { helpSection } from '../modules/local/common/help_sections'
 include { foldValidationValidate } from '../modules/local/fold/common/fold_validation'
+include { foldParams } from '../modules/local/fold/common/fold_params'
 
 // Validate numeric parameters
 def validate_numeric(param_name, value) {
@@ -123,6 +125,8 @@ workflow RFD_PARTIAL {
         PROTEIN BINDER DESIGN PIPELINE - RFDiffusion Partial
         ==================================================================
 
+        ${helpSection('DESIGN - generating binders')}
+
         Required arguments:
             --input_pdb           Input PDBs file for the binders to diffuse (* glob accepted)
 
@@ -152,7 +156,18 @@ workflow RFD_PARTIAL {
 
             --af2ig_recycle       Number of recycle cycles for AF2 initial guess [default: ${params.af2ig_recycle}]
 
+        ${helpSection('REFOLDING - secondary validation')}
+
         ${refoldHelpText(params)}
+
+        ${helpSection('SITE CONFIGURATION')}
+
+            Shared with --method fold, and not knobs on any one step: the AlphaFold
+            database and weights locations (--af2_db_path, --af2_data_dir,
+            --af2_*_subpath, --af3_model_dir, --af3_db_dir, --esmfold2_weights_dir),
+            ColabFold DBs (--uniref30, --colabfold_envdb), the kernel caches,
+            --af3_flash_attention, --esmfold2_kernel_backend and --boltz_num_workers.
+            See --method fold --help for those.
 
             --require_gpu           Fail tasks that go too slow without a GPU if no GPU is detected [default: ${params.require_gpu}]
             --gpu_devices           GPU devices to use (comma-separated list or 'all') [default: ${params.gpu_devices}]
@@ -342,7 +357,7 @@ workflow RFD_PARTIAL {
             'B',  // target_chain
             refold_selection,
             refold_engines,
-            params.msa_method,
+            foldParams(params, 'msa_method'),
         )
         ch_refold_scores = REFOLD.out.scores
     }

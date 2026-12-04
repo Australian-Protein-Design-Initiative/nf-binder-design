@@ -195,7 +195,7 @@ A held-out second opinion on the RF3 predictions: the selected designs are folde
 
 **Behaviour change.** `--full_refold_filter_sort` defaulted to `pair_pae_min`, so `--refold_max` implicitly took the best designs. `--refold_sort_by` defaults to unset, so a cap alone now takes the first N to finish, in whatever order that is. The run warns about this. Add `--refold_sort_by='pair_pae_min'` to keep the old behaviour.
 
-The refold takes its MSA and template choices from the fold stack: `--create_target_msa`, `--target_msa`, `--use_msa_server`, `--msa_method`, `--templates`. The old refold-specific copies (`--refold_create_target_msa`, `--refold_use_msa_server`, `--refold_alignment`, `--refold_target_templates`) are removed, and setting one stops the run with the replacement named. `--refold_target_fasta` kept its name and refolds against a target other than the one the designs were built against. The `--full_refold_*` family is now `--refold_*` throughout.
+The refold takes its MSA and template choices from the fold stack under their `--refold_` names: `--refold_create_target_msa`, `--refold_target_msa`, `--refold_use_msa_server`, `--refold_msa_method`, `--refold_templates`. The unprefixed spellings are not read here, and passing one fails the run naming the `--refold_` flag to use. `--refold_alignment` and `--refold_target_templates` are still removed, now naming `--refold_target_msa` and `--refold_templates` as their replacements. `--refold_target_fasta` kept its name and refolds against a target other than the one the designs were built against. The `--full_refold_*` family is now `--refold_*` throughout.
 
 ## Outputs
 
@@ -211,7 +211,7 @@ Default output directory is `results/rfd3/` (or your `--outdir`).
 
 ## Advanced: Refolding with MSAs and Templates
 
-When designing against a cropped target, validate binders against the full-length target. `--templates` takes the full-length structures, matched to the folded chains by sequence alignment:
+When designing against a cropped target, validate binders against the full-length target. `--refold_templates` takes the full-length structures, matched to the folded chains by sequence alignment:
 
 ```bash
 nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
@@ -225,10 +225,10 @@ nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
   --refold_with 'boltz' \
   --refold_sort_by='pair_pae_min' \
   --refold_max 10 \
-  --create_target_msa true \
-  --use_msa_server true \
-  --templates 'input/templates/' \
-  --output_rmsd_aligned true \
+  --refold_create_target_msa true \
+  --refold_use_msa_server true \
+  --refold_templates 'input/templates/' \
+  --refold_output_rmsd_aligned true \
   -profile slurm -resume
 ```
 

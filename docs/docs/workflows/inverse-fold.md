@@ -183,7 +183,7 @@ results/inverse-fold/
 ├── refold/                        # when --refold_with is set
 │   ├── rmsd.tsv                   # binder-mode RMSD and DockQ vs input PDB
 │   ├── rmsd_whole.tsv             # whole-structure-mode RMSD and TM-score vs input PDB
-│   ├── rmsd/aligned/              # with --output_rmsd_aligned true
+│   ├── rmsd/aligned/              # with --refold_output_rmsd_aligned true
 │   ├── fold_pulldown_scores.tsv   # binder-mode fold scores
 │   ├── whole_fold_scores.tsv      # whole-structure-mode fold scores
 │   ├── refold_sample_scores.tsv   # one row per sample, both modes
@@ -224,7 +224,7 @@ design-workflow refold stack (`conf/refold.config` and `conf/refold_fold_stack.c
 
 | Mode | Trigger | Folding path | Comparisons vs input PDB |
 |---|---|---|---|
-| **Binder mode** | Exactly **1 fixed target chain + 1 designed binder chain** (2 chains total) | `FOLD_PULLDOWN_CORE` (target MSA built once; `--target_msa` / `--create_target_msa` / `--create_binder_msa` supported) | Target-aligned binder RMSD, whole-complex RMSD, measured DockQ (`dockq`, `dockq_fnat`, `dockq_irmsd`, `dockq_lrmsd`, `interface_lddt`, `clash_count`), plus predicted interface confidence (`ipTM`, `ipSAE`, `pDockQ`) |
+| **Binder mode** | Exactly **1 fixed target chain + 1 designed binder chain** (2 chains total) | `FOLD_PULLDOWN_CORE` (target MSA built once; `--refold_target_msa` / `--refold_create_target_msa` / `--refold_create_binder_msa` supported) | Target-aligned binder RMSD, whole-complex RMSD, measured DockQ (`dockq`, `dockq_fnat`, `dockq_irmsd`, `dockq_lrmsd`, `interface_lddt`, `clash_count`), plus predicted interface confidence (`ipTM`, `ipSAE`, `pDockQ`) |
 | **Whole-structure mode** | Monomers, all chains designable, or complexes with 3+ chains (multi-chain target or multi-chain binder) | `FOLD` subworkflow (`FOLD_COMPLEX`) | Whole-structure RMSD and TM-score (`COMPARE_WHOLE_STRUCTURE`); no DockQ |
 
 - In binder mode, `FOLD_PULLDOWN_CORE` forms `target x binder`, so all binder-mode input
@@ -237,8 +237,8 @@ design-workflow refold stack (`conf/refold.config` and `conf/refold_fold_stack.c
 - Because `--method inverse_fold` inherits `conf/refold_fold_stack.config`, engine
   batch-size and seed parameters use the `refold_` prefix (`--refold_boltz_batch_size`,
   `--refold_boltz_seed`, `--refold_rf3_*`, `--refold_esmfold2_*`, `--refold_chai1_*`,
-  `--refold_openfold3_*`, `--refold_af3_batch_size`), with `--n_predictions 5` (1 sample
-  per job) by default.
+  `--refold_openfold3_*`, `--refold_af3_batch_size`), with `--refold_n_predictions 5`
+  (1 sample per job) by default.
 - A single run can mix binder-mode and whole-structure-mode inputs (for example, a 2-chain
   complex alongside a monomer) because mode is chosen per input structure. Both fold paths
   publish side by side (`fold_pulldown_scores.tsv` and `whole_fold_scores.tsv`, `rmsd.tsv`

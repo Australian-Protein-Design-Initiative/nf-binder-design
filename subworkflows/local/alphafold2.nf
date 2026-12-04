@@ -16,6 +16,7 @@ include { ALPHAFOLD2 as ALPHAFOLD2_PREDICT } from '../../modules/local/fold/af2/
 include { FOLD_SCORE_AF2 } from '../../modules/local/fold/af2/fold_score_af2'
 include { foldNamingAf2Prefix } from '../../modules/local/fold/common/fold_naming'
 include { msaSubsampleCountA3mSequences; msaSubsampleDepthJobs; msaSubsampleDepthTag; msaSubsampleIsEnabled; msaSubsampleStableSeed } from '../../modules/local/fold/common/msa_subsample'
+include { foldParams } from '../../modules/local/fold/common/fold_params'
 
 workflow ALPHAFOLD2 {
     take:
@@ -39,9 +40,9 @@ workflow ALPHAFOLD2 {
     // chooses which we retain toward --n_predictions (no free --af2_batch_size):
     //   all : keep all 5/run -> ceil(n_predictions / 5) runs
     //   best: keep only the top-ranked/run -> n_predictions runs
-    def keep_models = params.af2_keep_models
+    def keep_models = foldParams(params, 'af2_keep_models')
     def kept_per_run = (keep_models == 'best') ? 1 : 5
-    def n_pred = params.n_predictions ? (params.n_predictions as int) : 0
+    def n_pred = foldParams(params, 'n_predictions') ? (foldParams(params, 'n_predictions') as int) : 0
     def n_runs = n_pred ? ((n_pred + kept_per_run - 1).intdiv(kept_per_run)) : 1
 
     // Seeds. Pinned --af2_random_seed fans out deterministically
@@ -50,14 +51,14 @@ workflow ALPHAFOLD2 {
     // seed-free (drawing a random int here would bust -resume on every re-parse).
     // Runs stay distinct via meta.af2_run, which is part of the task input hash,
     // so omitting the seed does not collapse the N runs into one.
-    def base = params.af2_random_seed ? (params.af2_random_seed as int) : null
+    def base = foldParams(params, 'af2_random_seed') ? (foldParams(params, 'af2_random_seed') as int) : null
     def seeds = (0..<n_runs).collect { i -> base != null ? base + i : null }
 
     ch_runs = ch_af2_input.flatMap { meta, fasta, msas, a3m ->
-        def n_seq = msaSubsampleIsEnabled(params.msa_subsample) \
+        def n_seq = msaSubsampleIsEnabled(foldParams(params, 'msa_subsample')) \
             ? msaSubsampleCountA3mSequences(a3m) : null
         def depth_jobs = msaSubsampleDepthJobs(
-            params.msa_subsample, params.msa_subsample_include_full, n_seq
+            foldParams(params, 'msa_subsample'), foldParams(params, 'msa_subsample_include_full'), n_seq
         )
         def namespaced = n_runs > 1 || depth_jobs.size() > 1
         def jobs = []
@@ -80,7 +81,7 @@ workflow ALPHAFOLD2 {
                         msa_depth_tag: msaSubsampleDepthTag(depth[0], depth[1]),
                     ]
                 }
-                else if (msaSubsampleIsEnabled(params.msa_subsample)) {
+                else if (msaSubsampleIsEnabled(foldParams(params, 'msa_subsample'))) {
                     m = m + [msa_depth_tag: 'full']
                 }
                 jobs << [m, fasta, msas, a3m]

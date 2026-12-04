@@ -2,6 +2,8 @@
 // --method inverse_fold whole-structure mode (monomers, all-designable
 // complexes, or 3+ chain complexes where DockQ and target-aligned binder
 // scoring do not apply).
+include { foldParams } from '../../../modules/local/fold/common/fold_params'
+
 process COMPARE_WHOLE_STRUCTURE {
     tag "${meta.id} ${meta.fold_tool} b${meta.fold_batch} ${meta.fold_sample}"
 
@@ -22,7 +24,7 @@ process COMPARE_WHOLE_STRUCTURE {
     path 'aligned_complex/*.pdb', emit: aligned, optional: true
 
     script:
-    def aligned_complex = params.output_rmsd_aligned ? '--output-transformed aligned_complex/' : ''
+    def aligned_complex = foldParams(params, 'output_rmsd_aligned') ? '--output-transformed aligned_complex/' : ''
     """
     set -euo pipefail
 

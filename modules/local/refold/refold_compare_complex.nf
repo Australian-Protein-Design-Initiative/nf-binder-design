@@ -11,6 +11,8 @@
 // produced for it, so a run with --n_predictions > 1 gets a row per model. The refold
 // hands over one sample per task, and the rows are keyed by (design, engine, batch,
 // model) to match the confidence rows the fold stack writes for the same samples.
+include { foldParams } from '../../../modules/local/fold/common/fold_params'
+
 process REFOLD_COMPARE_COMPLEX {
     tag "${meta.id} ${meta.fold_tool} b${meta.fold_batch} ${meta.fold_sample}"
 
@@ -46,8 +48,8 @@ process REFOLD_COMPARE_COMPLEX {
             "REFOLD_COMPARE_COMPLEX ${meta.id}: meta.binder_chain and meta.target_chain are required."
         )
     }
-    def aligned_target = params.output_rmsd_aligned ? '--output-transformed aligned_target_aligned_binder/' : ''
-    def aligned_complex = params.output_rmsd_aligned ? '--output-transformed aligned_complex/' : ''
+    def aligned_target = foldParams(params, 'output_rmsd_aligned') ? '--output-transformed aligned_target_aligned_binder/' : ''
+    def aligned_complex = foldParams(params, 'output_rmsd_aligned') ? '--output-transformed aligned_complex/' : ''
     // Only the target-aligned comparison: DockQ is defined on a receptor and a ligand,
     // and the whole-complex comparison puts both chains on both sides.
     def dockq = params.refold_dockq ? '--dockq' : ''

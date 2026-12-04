@@ -120,10 +120,12 @@ include {
     refoldHelpText
     refoldSelection
 } from '../modules/local/common/refold_select_utils'
+include { helpSection } from '../modules/local/common/help_sections'
 include { FOLDSEEK_SEARCH } from '../subworkflows/local/foldseek_search'
 include { FOLDSEEK_PREPARE_QUERIES } from '../modules/local/foldseek/foldseek_prepare_queries'
 include { RFD3_STAGE_FOLDSEEK_CIF } from '../modules/local/rfd3/stage_foldseek_cif'
 include { foldValidationValidate } from '../modules/local/fold/common/fold_validation'
+include { foldParams } from '../modules/local/fold/common/fold_params'
 
 workflow RFD3 {
 
@@ -176,11 +178,6 @@ workflow RFD3 {
         throw new Exception('--rf3_batch_size must be >= 1')
     }
 
-    // Refolding takes its MSA and template choices from the fold stack now, so the
-    // refold's own copies of them are gone; setting one stops the run with the
-    // replacement named.
-    checkRefoldParamRenames(params, 'rfd3')
-
     // Show help message
     if (params.input_pdb == false && params.rfd3_config == false) {
         log.info(
@@ -188,6 +185,8 @@ workflow RFD3 {
         ==================================================================
         PROTEIN BINDER DESIGN PIPELINE - RFDiffusion3
         ==================================================================
+
+        ${helpSection('DESIGN - generating binders')}
 
         Required (one of):
             --rfd3_config         Path to RFDiffusion3 JSON/YAML config file
@@ -235,7 +234,11 @@ workflow RFD3 {
             --rf3_target_template      Alternative template PDB/CIF for RF3 (not trimmed to contigs; mutually exclusive with --rf3_target_fasta) [default: uses --input_pdb / config input]
             --rf3_template_selection   RF3 template_selection (comma-separated AtomSelection tokens). With --rf3_target_template use chain IDs as in that file; the workflow maps them to rfd3TargetChain for RF3. Omit for whole target chain (auto-mapped). Default without --rf3_target_template: whole target chain (rfd3TargetChain).
 
+        ${helpSection('REFOLDING - secondary validation')}
+
         ${refoldHelpText(params)}
+
+        ${helpSection('STRUCTURAL NOVELTY - database similarity')}
 
         FoldSeek structural search (optional, enabled with --do_foldseek):
             --do_foldseek                 Enable FoldSeek search on the same designs selected for full refolding
@@ -251,7 +254,15 @@ workflow RFD3 {
             --foldseek_cath_names_path    Path to local cath-names.txt (auto-downloaded if unset)
                                           CATH annotation is automatic when database name starts with "CATH"
 
-        Other options:
+        ${helpSection('SITE CONFIGURATION')}
+
+            Shared with --method fold, and not knobs on any one step: the AlphaFold
+            database and weights locations (--af2_db_path, --af2_data_dir,
+            --af2_*_subpath, --af3_model_dir, --af3_db_dir, --esmfold2_weights_dir),
+            ColabFold DBs (--uniref30, --colabfold_envdb), the kernel caches,
+            --af3_flash_attention, --esmfold2_kernel_backend and --boltz_num_workers.
+            See --method fold --help for those.
+
             --require_gpu           Fail tasks without a GPU [default: ${params.require_gpu}]
             --gpu_devices           GPU devices to use (comma-separated or 'all') [default: ${params.gpu_devices}]
             --gpu_slots_per_device  Concurrent tasks allowed per GPU [default: ${params.gpu_slots_per_device}]
@@ -261,6 +272,7 @@ workflow RFD3 {
         )
         exit(1)
     }
+    checkRefoldParamRenames(params, 'rfd3')
     // Refolding is the held-out second opinion after RF3 has already cofolded every
     // design, so --refold_with takes any engine the fold stack knows, not just Boltz.
     refold_engines = refoldEngines(params, 'rfd3', log)
@@ -515,7 +527,7 @@ workflow RFD3 {
             rfd3TargetChain,
             refold_selection,
             refold_engines,
-            params.msa_method,
+            foldParams(params, 'msa_method'),
         )
         ch_refold_scores = REFOLD.out.scores
     }

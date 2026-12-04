@@ -137,7 +137,7 @@ nextflow run main.nf --method bindcraft \
     --input_pdb 'input/PDL1.pdb' --target_chains "A" --hotspot_res "A56,A125" \
     --refold_with boltz \
     --refold_max 50 \
-    --use_msa_server
+    --refold_use_msa_server
 ```
 
 This is the shared [refold scoring](../subworkflows/refold.md) step, with the same

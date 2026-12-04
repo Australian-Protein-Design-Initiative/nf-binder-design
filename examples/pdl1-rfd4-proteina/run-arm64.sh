@@ -21,6 +21,6 @@ nextflow run ${PIPELINE_DIR}/main.nf \
   --rfd4_compile_lengths=false \
   --refold_with 'boltz,esmfold2_fast' \
   --refold_max=2 \
-  --use_msa_server \
+  --refold_use_msa_server \
   -profile local \
   -resume

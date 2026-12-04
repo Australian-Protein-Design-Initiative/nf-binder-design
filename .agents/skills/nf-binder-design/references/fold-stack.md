@@ -6,7 +6,7 @@ The same fold stack runs behind `--method fold`, `--method fold_pulldown` and th
 
 Three things, in this order:
 
-1. `--n_predictions` - how many structures per input per engine, in total.
+1. `--n_predictions` (`--refold_n_predictions` in a design workflow, where the unprefixed name is not read) - how many structures per input per engine, in total.
 2. `--<engine>_batch_size` - how many of those go in one job. The stack splits `n_predictions` into `ceil(n_predictions / batch_size)` jobs.
 3. The base seed - job *i* runs with `seed + i`.
 
@@ -18,7 +18,7 @@ So `--n_predictions 6 --boltz_batch_size 3` is 2 jobs, seeds `base` and `base+1`
 
 | | `--refold_with` | `--method fold_pulldown` | `--method fold` |
 |---|---|---|---|
-| `--n_predictions` | **5** (`conf/refold_fold_stack.config`) | **5** (`workflows/fold_pulldown.nf`) | **unset**: each engine falls back to its own default |
+| `--n_predictions` / `--refold_n_predictions` | **5** (`conf/refold_fold_stack.config`) | **5** (`conf/fold_pulldown.config`) | **unset**: each engine falls back to its own default |
 | `--<engine>_batch_size` | **1**, so 5 predictions is 5 jobs of 1 sample, each with its own seed | unset: one job of N samples | unset: one job of N samples |
 | Base seeds | fixed (42, or 1 for AF3), so runs are reproducible | mostly unset: each engine draws its own random seed | mostly unset |
 
@@ -30,22 +30,30 @@ Set `--n_predictions N` to pin every diffusion engine to exactly N, split by tha
 
 ## Parameter names: the `refold_` prefix rule
 
-`modules/local/fold/common/fold_params.nf`: **where a `refold_`-prefixed copy of an engine parameter is declared, that prefixed name is the only one the refold reads.** Where no prefixed copy is declared, the refold reads the plain name.
+`modules/local/fold/common/fold_params.nf` holds one rule:
 
-This exists because a workflow's parameters are one flat namespace and some plain names already mean something else at design time - `rfd3`'s `--rf3_batch_size` is MPNN designs per RF3 task, not samples per fold job. So:
+**Where a `refold_`-prefixed copy of a flag is declared, that prefixed name is the only one the refold reads** - including when it is left at a falsy default. Where no prefixed copy is declared, the plain name is read.
 
-| Engine | Refold reads | Note |
-|--------|--------------|------|
-| Boltz | `--refold_boltz_batch_size`, `--refold_boltz_seed` | plain `--boltz_*` has no effect on the refold |
-| RF3 | `--refold_rf3_batch_size`, `--refold_rf3_seed`, `--refold_rf3_num_steps`, `--refold_rf3_n_recycles`, `--refold_rf3_early_stopping_plddt_threshold`, `--refold_rf3_ckpt_path` | plain `--rf3_*` is `rfd3`'s design-time RF3 step |
-| ESMFold2 | `--refold_esmfold2_batch_size`, `--refold_esmfold2_seeds` | |
-| Chai-1 | `--refold_chai1_batch_size`, `--refold_chai1_seeds` | |
-| OpenFold3 | `--refold_openfold3_batch_size`, `--refold_openfold3_seeds` | |
-| AF3 | `--refold_af3_batch_size`, but **`--af3_seeds`** unprefixed | only the batch size has a prefixed copy |
-| Protenix | `--protenix_batch_size`, `--protenix_seeds` - **unprefixed** | no prefixed copy is declared |
-| AF2 | `--af2_random_seed`, `--af2_keep_models`, ... - **unprefixed** | |
+In a design workflow every fold-stack flag has a prefixed copy and no unprefixed one (`conf/refold_fold_stack.config`), so the whole stack is `--refold_*`:
 
-In `--method fold` and `--method fold_pulldown` the plain names are always the right ones; `refold_`-prefixed names do nothing there. These parameters cannot simply be moved into `conf/refold.config`, which every entrypoint includes, because `FoldParams` decides by asking whether the prefixed name is declared at all - `--method fold` would then start reading the refold's values instead of its own.
+- MSAs and templates: `--refold_n_predictions`, `--refold_msa_method`, `--refold_create_target_msa`, `--refold_create_binder_msa`, `--refold_target_msa`, `--refold_use_msa_server`, `--refold_templates`, `--refold_msa_subsample`, `--refold_msa_subsample_include_full`.
+- AF2 prediction behaviour: `--refold_af2_model_preset`, `--refold_af2_db_preset`, `--refold_af2_max_template_date`, `--refold_af2_random_seed`, `--refold_af2_num_predictions_per_model`, `--refold_af2_keep_models`, `--refold_af2_no_relax`, `--refold_af2_publish_pkl`, `--refold_af2_monomer_model_preset`, `--refold_af2_chain_break_offset`.
+- Templates: `--refold_templates`, `--refold_binder_templates`, `--refold_template_min_identity`, `--refold_template_min_coverage`, `--refold_template_min_aligned`, `--refold_template_max_per_chain`, `--refold_boltz_template_force`, `--refold_boltz_template_threshold`.
+- Per-engine: `--refold_boltz_batch_size`, `--refold_boltz_seed`, `--refold_boltz_recycling`, `--refold_boltz_sampling_steps`, `--refold_rf3_*` (`ckpt_path`, `num_steps`, `n_recycles`, `batch_size`, `early_stopping_plddt_threshold`, `seed`), `--refold_esmfold2_*` (`batch_size`, `seeds`, `single_sequence`, `num_loops`, `num_sampling_steps`, `msa_max_depth`), `--refold_chai1_*` (`batch_size`, `seeds`, `num_trunk_recycles`, `num_diffn_timesteps`), `--refold_openfold3_*`, `--refold_af3_*` (`batch_size`, `seeds`, `num_recycles`, `paired_msa`, `templates`, `run_data_pipeline`), `--refold_protenix_*` (`seeds`, `cycle`, `step`, `batch_size`, `model_name`, `use_msa`, `need_atom_confidence`).
+- Seeds and MSA fan-out: `--refold_fold_seed_list`, `--refold_use_remote_server`.
+- Ranking and output: `--refold_consensus_metric`, `--refold_z_stat`, `--refold_z_scope`, `--refold_min_pool`, `--refold_output_rmsd_aligned`.
+
+In `--method fold` and `--method fold_pulldown` the same flags are declared unprefixed, and no `refold_` name exists there at all, so the plain names are read. They cannot simply be moved into `conf/refold.config`, which every entrypoint includes, because the lookup decides by asking whether the prefixed name is declared: `--method fold` would then start reading the refold's values instead of its own.
+
+**Why the rule is "declared", not "set".** A workflow's parameters are one flat namespace, and some plain names already mean something else at design time - `rfd3`'s `--rf3_batch_size` is MPNN designs per RF3 task, not samples per fold job. A fallback to the plain name would leak exactly that value into the refold. The rule used to have an alias variant for the flags with no such collision (`--templates`, `--n_predictions`, `--af2_*`, `--protenix_*`, ...), where both spellings worked; that is gone, and the one rule covers everything.
+
+**Breaking change.** The unprefixed spellings no longer do anything in a design workflow. Passing one fails the run, naming the `--refold_` flag to use - `checkRefoldParamRenames()` in `modules/local/common/refold_select_utils.nf`, which needs no declaration to catch them: a design workflow declares none of those names, so the key is in `params` only if the run set it.
+
+What stays unprefixed, deliberately:
+
+- Model, database and cache locations (`--af2_db_path`, `--af2_data_dir`, the five `--af2_*_subpath`, `--af3_model_dir`, `--af3_db_dir`, `--af3_jax_cache_dir`, `--esmfold2_weights_dir`, `--openfold3_kernel_cache_dir`, `--uniref30`, `--colabfold_envdb`), plus the hardware workarounds `--af3_flash_attention`, `--esmfold2_kernel_backend` and `--boltz_num_workers`: site configuration shared with `--method fold`.
+- FoldSeek (`--do_foldseek`, `--foldseek_*`): a separate design-workflow step that reads the design outputs, not the refold's.
+- EnGens (`--skip_engens`, `--engens_*`): off by default and identical to its `--method fold` behaviour.
 
 ## Seeds
 
@@ -62,15 +70,15 @@ AlphaFold3, OpenFold3 and ESMFold2 require a seed, so they have fixed base defau
 Several samples per design reduce to one row per design in `combined_scores.tsv`:
 
 - Confidence metrics get direct aggregates: `<tool>_iptm_max`, `<tool>_iptm_mean`, `<tool>_iptm_n`, and so on, over all samples.
-- Structural and interface metrics follow `--refold_structure_stat` (default `selected`): all of them are taken from the single sample ranked best by `--consensus_metric` (default `ipsae`), so they describe one physically coherent structure rather than a mix of poses. `<tool>_selected_batch` and `<tool>_selected_model` name that sample. Setting `min`, `mean`, `max` or `first` instead applies that one operator across every structural column.
+- Structural and interface metrics follow `--refold_structure_stat` (default `selected`): all of them are taken from the single sample ranked best by `--refold_consensus_metric` (default `ipsae`), so they describe one physically coherent structure rather than a mix of poses. `<tool>_selected_batch` and `<tool>_selected_model` name that sample. Setting `min`, `mean`, `max` or `first` instead applies that one operator across every structural column.
 
 `refold_sample_scores.tsv` keeps the unaggregated per-sample rows.
 
-Cross-engine consensus (`consensus_z`, `n_tools`) is computed as in `fold_pulldown` (`bin/fold_pulldown_summarise.py`), controlled by `--consensus_metric`, `--z_stat` (default `max`), `--z_scope` (default `target`) and `--min_pool` (default 10).
+Cross-engine consensus (`consensus_z`, `n_tools`) is computed as in `fold_pulldown` (`bin/fold_pulldown_summarise.py`), controlled by `--consensus_metric`, `--z_stat` (default `max`), `--z_scope` (default `target`) and `--min_pool` (default 10) - `--refold_`-prefixed in a design workflow.
 
 ## Practical settings
 
 - **Refold, default:** leave it alone. 5 seeds x 1 sample is the independent check the refold is for.
-- **Refold, short on GPU time:** `--n_predictions 3`, or raise `--refold_boltz_batch_size` to trade seed diversity for fewer model loads.
+- **Refold, short on GPU time:** `--refold_n_predictions 3`, or raise `--refold_boltz_batch_size` to trade seed diversity for fewer model loads.
 - **`fold` / `fold_pulldown`, reproducible:** set `--n_predictions` explicitly and pin every base seed; do not leave them random.
 - **`fold` / `fold_pulldown`, many inputs:** leave `--*_batch_size` unset for one job of N samples per input, which is the fewest model loads, and accept that the samples share a trunk pass.

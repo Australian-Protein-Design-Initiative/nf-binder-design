@@ -32,6 +32,7 @@ These are plain functions in a module so that nf-test can drive them directly
 // Operators, matching bin/filter_designs.py so one filter syntax covers both. Longest
 // first: matched the other way round, '>' would claim the '>' of '>=' and leave '='.
 include { foldValidationParseMethods } from '../fold/common/fold_validation'
+include { foldParams } from '../fold/common/fold_params'
 
 def refoldFilterOperators() {
     return ['>=', '<=', '==', '!=', '>', '<', '=']
@@ -333,36 +334,81 @@ def refoldHelpText(Map params) {
                                    MSA search [default: ${params.refold_monomer_single_sequence}]
             --refold_interface_scoring  BindCraft interface metrics on the refolded complex
                                    [default: ${params.refold_interface_scoring}]
-            --output_rmsd_aligned  Keep the superimposed structures from the RMSD
-                                   comparisons [default: ${params.output_rmsd_aligned}]
-            --n_predictions        Structures per design per engine, run as that many
-                                   seeds of one sample each [default: ${params.n_predictions}]
-            --msa_method           jackhmmer_af2|mmseqs2_colabfold [default: ${params.msa_method}]
-            --create_target_msa    Build an MSA for the target [default: ${params.create_target_msa}]
-            --target_msa           An A3M for the target, built elsewhere, used instead of
-                                   searching for one. Its first record must be the target
-                                   sequence. Not with --create_target_msa.
-                                   [default: ${params.target_msa}]
-            --use_msa_server       Let the engine fetch its own MSA [default: ${params.use_msa_server}]
-            --templates            Template structures for the refold, matched to the folded
-                                   chains by sequence [default: ${params.templates}]
-            --consensus_metric / --z_stat / --z_scope / --min_pool
-                                   Ranking, as in --method fold_pulldown
-            --colabfold_envdb      ColabFold environment database (local MSA) [default: ${params.colabfold_envdb}]
-            --uniref30             UniRef30 database (local MSA) [default: ${params.uniref30}]
+            --refold_output_rmsd_aligned  Keep the superimposed structures from the RMSD
+                                   comparisons [default: ${foldParams(params, 'output_rmsd_aligned')}]
 
-            Every engine flag from --method fold --help (--af2_*, --boltz_*,
-            --protenix_*, --af3_*, --openfold3_*, --chai1_*, --esmfold2_*) applies here
-            too. RF3's are the exception: use --refold_rf3_* (ckpt_path, num_steps,
-            n_recycles, batch_size, early_stopping_plddt_threshold, seed), since plain
-            --rf3_* names are taken by the design-time RF3 step in other workflows.
+            In a design workflow the fold stack only ever runs for the refold, so
+            every flag on it carries the refold_ prefix and the unprefixed spelling
+            is not read. Setting an unprefixed one fails the run with the name to
+            use. What stays unprefixed, and why, is under SITE CONFIGURATION and
+            STRUCTURAL NOVELTY below. See docs/docs/subworkflows/refold.md.
+
+            --refold_n_predictions  Structures per design per engine, as that many
+                                   independent seeds of one sample each. Engines that
+                                   take a seed list (esmfold2, openfold3, protenix) run
+                                   them in one job rather than one per seed. AF2 is the
+                                   exception: it emits its 5 trained models per run, so
+                                   --refold_af2_keep_models decides how many runs
+                                   [default: ${foldParams(params, 'n_predictions')}]
+            --refold_msa_method    jackhmmer_af2|mmseqs2_colabfold [default: ${foldParams(params, 'msa_method')}]
+            --refold_create_target_msa  Build an MSA for the target [default: ${foldParams(params, 'create_target_msa')}]
+            --refold_create_binder_msa  Build an MSA for the binder [default: ${foldParams(params, 'create_binder_msa')}]
+            --refold_target_msa    An A3M for the target, built elsewhere, used instead of
+                                   searching for one. Its first record must be the target
+                                   sequence. Not with --refold_create_target_msa.
+                                   [default: ${foldParams(params, 'target_msa')}]
+            --refold_use_msa_server  Let the engine fetch its own MSA [default: ${foldParams(params, 'use_msa_server')}]
+            --refold_use_remote_server  Query the ColabFold API rather than searching
+                                   locally [default: ${foldParams(params, 'use_remote_server')}]
+            --refold_msa_subsample  MSA depth sweep for the refold [default: ${foldParams(params, 'msa_subsample')}]
+            --refold_consensus_metric / --refold_z_stat / --refold_z_scope / --refold_min_pool
+                                   Ranking, as in --method fold_pulldown
+            --refold_fold_seed_list  Give engines that take a seed list every seed in one
+                                   job, instead of one job per seed [default: ${foldParams(params, 'fold_seed_list')}]
+
+            Templates for the refold:
+            --refold_templates     Template structures, matched to the folded chains by
+                                   sequence [default: ${foldParams(params, 'templates')}]
+            --refold_binder_templates  Match templates to the binder chain too
+                                   [default: ${foldParams(params, 'binder_templates')}]
+            --refold_template_min_identity / --refold_template_min_coverage
+                                   Match cutoffs [default: ${foldParams(params, 'template_min_identity')} / ${foldParams(params, 'template_min_coverage')}]
+            --refold_template_min_aligned / --refold_template_max_per_chain
+                                   [default: ${foldParams(params, 'template_min_aligned')} / ${foldParams(params, 'template_max_per_chain')}]
+            --refold_boltz_template_force / --refold_boltz_template_threshold
+                                   Hold Boltz's templated chains near their template,
+                                   within N Angstrom [default: ${foldParams(params, 'boltz_template_force')} / ${foldParams(params, 'boltz_template_threshold')}]
+
+            Every engine flag from --method fold --help applies here too, under its
+            refold_ name:
+            AF2        --refold_af2_keep_models, --refold_af2_model_preset,
+                       --refold_af2_no_relax, --refold_af2_random_seed, and 6 more
+            AF3        --refold_af3_batch_size, --refold_af3_seeds,
+                       --refold_af3_num_recycles, --refold_af3_paired_msa,
+                       --refold_af3_templates, --refold_af3_run_data_pipeline
+            Boltz      --refold_boltz_batch_size, --refold_boltz_seed,
+                       --refold_boltz_recycling, --refold_boltz_sampling_steps
+            Chai-1     --refold_chai1_batch_size, --refold_chai1_seeds,
+                       --refold_chai1_num_trunk_recycles,
+                       --refold_chai1_num_diffn_timesteps
+            ESMFold2   --refold_esmfold2_batch_size, --refold_esmfold2_seeds,
+                       --refold_esmfold2_single_sequence,
+                       --refold_esmfold2_msa_max_depth, --refold_esmfold2_num_loops,
+                       --refold_esmfold2_num_sampling_steps
+            OpenFold3  --refold_openfold3_batch_size, --refold_openfold3_seeds
+            Protenix   --refold_protenix_batch_size, --refold_protenix_seeds, and 5 more
+            RF3        --refold_rf3_batch_size, --refold_rf3_seed,
+                       --refold_rf3_num_steps, --refold_rf3_n_recycles,
+                       --refold_rf3_ckpt_path,
+                       --refold_rf3_early_stopping_plddt_threshold
 
             --refold_target_fasta  Refold against this target instead of the one in the
                                    designs, as a FASTA of exactly one record. This is how a
                                    design made against a truncated construct is refolded
-                                   against the full-length protein; pair it with --templates
-                                   and --target_msa for that target's structure and
-                                   MSA. [default: ${params.refold_target_fasta}]
+                                   against the full-length protein; pair it with
+                                   --refold_templates and --refold_target_msa for that
+                                   target's structure and MSA.
+                                   [default: ${params.refold_target_fasta}]
             --refold_target_id     Name given to the target record [default: ${params.refold_target_id}]
 
             Renamed, still accepted with a warning: --refold_oracles and
@@ -371,11 +417,9 @@ def refoldHelpText(Map params) {
             --refold_oracle_metrics is --refold_metrics, --refold_oracle_target_id is
             --refold_target_id, and --boltz_refold_batch_size is
             --refold_boltz_batch_size (samples per fold job, not designs per task).
-            Refolding takes its MSA and template choices from the fold stack, so
-            --refold_create_target_msa is --create_target_msa, --refold_use_msa_server
-            is --use_msa_server, --refold_target_templates is --templates and
-            --refold_alignment is --target_msa. (--refold_target_fasta is back
-            under its own name, above: only refolding has a target to replace.)"""
+            Still an error, because they are spelled differently from the flags
+            that replaced them: --refold_target_templates is --refold_templates and
+            --refold_alignment is --refold_target_msa."""
 }
 
 /*
@@ -411,18 +455,58 @@ own - and they are now one path with one set of names. Every old name is still d
 (conf/refold.config) so that setting one fails here with its replacement named, rather
 than drawing Nextflow's generic unknown-parameter warning, which is easy to lose in a
 long log while the run carries on with the default.
+
+The unprefixed fold-stack flags are caught the same way, and need no declaration to be:
+a design workflow does not declare them at all (conf/refold_fold_stack.config), so the
+key is in params only if the run set it, and setting it would otherwise do nothing at
+all. The refold's own flag is the same name with refold_ in front.
 */
+def refoldRenamedFoldStackParams() {
+    return [
+        'n_predictions', 'msa_method', 'create_target_msa', 'create_binder_msa',
+        'target_msa', 'use_msa_server', 'templates', 'msa_subsample',
+        'msa_subsample_include_full',
+        'consensus_metric', 'z_stat', 'z_scope', 'min_pool', 'output_rmsd_aligned',
+        'boltz_batch_size', 'boltz_seed', 'boltz_recycling', 'boltz_sampling_steps',
+        'af2_model_preset', 'af2_db_preset', 'af2_max_template_date', 'af2_random_seed',
+        'af2_num_predictions_per_model', 'af2_keep_models', 'af2_no_relax',
+        'af2_publish_pkl', 'af2_monomer_model_preset', 'af2_chain_break_offset',
+        'protenix_seeds', 'protenix_cycle', 'protenix_step', 'protenix_batch_size',
+        'protenix_model_name', 'protenix_use_msa', 'protenix_need_atom_confidence',
+        'binder_templates', 'template_min_identity', 'template_min_coverage',
+        'template_min_aligned', 'template_max_per_chain',
+        'boltz_template_force', 'boltz_template_threshold',
+        'use_remote_server', 'fold_seed_list',
+        'af3_batch_size', 'af3_seeds', 'af3_num_recycles', 'af3_paired_msa', 'af3_templates',
+        'af3_run_data_pipeline',
+        'openfold3_batch_size', 'openfold3_seeds',
+        'chai1_batch_size', 'chai1_seeds',
+        'chai1_num_trunk_recycles', 'chai1_num_diffn_timesteps',
+        'esmfold2_batch_size', 'esmfold2_seeds',
+        'esmfold2_num_loops', 'esmfold2_num_sampling_steps', 'esmfold2_msa_max_depth',
+        'esmfold2_single_sequence',
+        'rf3_seed',
+    ]
+}
+
 def checkRefoldParamRenames(Map params, String workflow_name) {
+    def unprefixed = refoldRenamedFoldStackParams().findAll { params.containsKey(it) }
+    if (unprefixed) {
+        throw new IllegalArgumentException(
+            "${workflow_name}: ${unprefixed.collect { "--${it}" }.join(', ')} " +
+            "${unprefixed.size() == 1 ? 'is' : 'are'} not read by a design workflow. " +
+            'The fold stack here only ever runs for the refold, so its flags carry the ' +
+            "refold_ prefix: use ${unprefixed.collect { "--refold_${it}" }.join(', ')}."
+        )
+    }
+
     [
-        refold_use_msa_server: '--use_msa_server',
-        refold_create_target_msa: '--create_target_msa',
-        refold_target_templates: '--templates',
-        refold_alignment: '--target_msa',
+        refold_target_templates: '--refold_templates',
+        refold_alignment: '--refold_target_msa',
     ].each { name, replacement ->
         if (params[name]) {
             throw new IllegalArgumentException(
-                "${workflow_name}: --${name} has been replaced. Refolding takes its MSA and " +
-                "template choices from the fold stack now; use ${replacement}."
+                "${workflow_name}: --${name} has been replaced; use ${replacement}."
             )
         }
     }

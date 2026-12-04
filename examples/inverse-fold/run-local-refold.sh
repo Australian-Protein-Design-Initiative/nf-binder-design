@@ -15,7 +15,7 @@ nextflow run "${PIPELINE_DIR}/main.nf" \
   --pmpnn_num_seq_per_target 2 \
   --fold_include_native true \
   --refold_with boltz \
-  --n_predictions 2 \
+  --refold_n_predictions 2 \
   --outdir results-refold \
   -profile local -resume \
   "$@"

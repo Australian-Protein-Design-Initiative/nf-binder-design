@@ -1,3 +1,5 @@
+include { foldParams } from '../common/fold_params'
+
 // Multimer RF3 input JSON for fold.nf: one {seq, chain_id, msa_path} component
 // per chain, each pointing at that chain's TaxID=-annotated a3m (rendered by
 // bin/fold/msa_taxonomy.py --tool rf3). RF3/atomworks pairs chains internally by
@@ -19,7 +21,7 @@ process GENERATE_RF3_FOLD_INPUT_COMPLEX {
     def files = (a3ms instanceof List) ? a3ms : [a3ms]
     def a3m_arg = files.collect { it.name }.join(' ')
     def template_chains = (meta.template_chains ?: []) as List
-    def templates_arg = params.templates \
+    def templates_arg = foldParams(params, 'templates') \
         ? "--templates-dir ${templates}" + (template_chains ? " --template-chains ${template_chains.join(' ')}" : '') \
         : ''
     """

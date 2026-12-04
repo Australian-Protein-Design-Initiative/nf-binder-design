@@ -688,7 +688,7 @@ nextflow_pipeline {
     }
 
     // Mixed 2-chain binder complex + 1-chain monomer: the only multimer goes through
-    // FOLD_PULLDOWN_CORE, so --refold_with af2 with --msa_method mmseqs2_colabfold is valid.
+    // FOLD_PULLDOWN_CORE, so --refold_with af2 with --refold_msa_method mmseqs2_colabfold is valid.
     test("inverse_fold mixed binder+monomer allows af2 with mmseqs2_colabfold") {
         tag "inverse_fold"
         options "-preview"
@@ -699,8 +699,8 @@ nextflow_pipeline {
                 pmpnn_design_chains = "A"
                 pmpnn_num_seq_per_target = 2
                 refold_with = "af2"
-                msa_method = "mmseqs2_colabfold"
-                use_remote_server = true
+                refold_msa_method = "mmseqs2_colabfold"
+                refold_use_remote_server = true
                 af2_db_path = false
                 outdir = "${outputDir}"
             }

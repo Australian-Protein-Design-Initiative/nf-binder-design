@@ -69,7 +69,7 @@ The `rfdiffusion` `proteinmpnn` and `af2_initial_guess` directories contain the 
 --refold_with boltz \
 --refold_filter "pae_interaction<=10;plddt_binder>=80" \
 --refold_max 100 \
---use_msa_server
+--refold_use_msa_server
 ```
 
 `--refold_filter` is a threshold gate on the AF2 initial guess scores, so designs stream through to the refold as they are scored. `--refold_max` caps how many are refolded: add `--refold_sort_by` (written with an `=`, for example `--refold_sort_by='-ipsae'`) to take the best N rather than the first N to finish.
@@ -82,7 +82,7 @@ Refold outputs land under `results/rfd/refold/` (or `results/rfd_partial/refold/
 | `refold_sample_scores.tsv` | One row per refolded sample, nothing reduced |
 | `refold_selection.tsv` | Every design with its selection verdict, rank and sort value |
 | `predictions/` | The refolded complexes and binder monomers |
-| `rmsd/aligned/` | Superimposed structures from the RMSD comparisons, with `--output_rmsd_aligned` |
+| `rmsd/aligned/` | Superimposed structures from the RMSD comparisons, with `--refold_output_rmsd_aligned` |
 
 `combined_scores.tsv` gains one set of engine-prefixed columns per engine named in `--refold_with`, alongside the AF2 initial guess scores it always carries. The ones most useful for judging a binder:
 
@@ -154,8 +154,8 @@ nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
     --refold_filter="pae_interaction<=10;plddt_binder>=80" \
     --refold_max=100 \
     --refold_sort_by='pae_interaction' \
-    --use_msa_server=true \
-    --templates='input/full/' \
+    --refold_use_msa_server=true \
+    --refold_templates='input/full/' \
     -profile slurm,m3 \
     -resume
 ```
@@ -189,12 +189,12 @@ nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
 | `--refold_filter` | Threshold gate on the AF2IG scores (e.g., `"pae_interaction<=10;plddt_binder>=80"`) |
 | `--refold_sort_by` | Rank by one metric before `--refold_max` takes the best; write it with an `=` |
 | `--refold_max` | Maximum number of designs to refold (e.g., `100`) |
-| `--use_msa_server` | Use the public ColabFold MMseqs2 server for MSA generation |
-| `--templates` | Known structures matched to the folded chains by sequence alignment |
+| `--refold_use_msa_server` | Use the public ColabFold MMseqs2 server for MSA generation |
+| `--refold_templates` | Known structures matched to the folded chains by sequence alignment |
 
 See [Refold Scoring](../subworkflows/refold.md) for the rest, including the engine-prefixed output columns.
 
-> `--refold_af2ig_filters` is the old name for `--refold_filter`. It still works and warns. The Boltz-specific MSA and template options - `--refold_use_msa_server`, `--refold_create_target_msa`, `--refold_alignment`, `--refold_target_templates` - are gone; refolding takes those choices from the fold stack (`--create_target_msa`, `--target_msa`, `--use_msa_server`, `--templates`), and a run that sets one stops with the replacement named. `--refold_target_fasta` kept its name: it refolds the selected designs against a target other than the one they were built against.
+> `--refold_af2ig_filters` is the old name for `--refold_filter`. It still works and warns. Refolding takes its MSA and template choices from the fold stack, under their `--refold_` names: `--refold_create_target_msa`, `--refold_target_msa`, `--refold_use_msa_server`, `--refold_templates`. The unprefixed spellings are not read in a design workflow, and fail the run naming the one to use. `--refold_alignment` and `--refold_target_templates` are still an error, naming `--refold_target_msa` and `--refold_templates` as their replacements. `--refold_target_fasta` kept its name: it refolds the selected designs against a target other than the one they were built against.
 
 We use `-profile slurm,m3` to use pre-defined configuration files specific to the M3 HPC cluster.  You could also use the `-c` flag to point to a custom configuration file.
 

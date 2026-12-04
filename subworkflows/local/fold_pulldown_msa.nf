@@ -18,6 +18,7 @@ include { SINGLE_SEQ_A3M as SINGLE_SEQ_A3M_TARGET } from '../../modules/local/fo
 include { SINGLE_SEQ_A3M as SINGLE_SEQ_A3M_BINDER } from '../../modules/local/fold/common/single_seq_a3m'
 include { FOLD_ASSEMBLE_AF2_MULTIMER_MSAS } from '../../modules/local/fold/af2/fold_assemble_af2_multimer_msas'
 include { foldIdsSanitize } from '../../modules/local/fold/common/fold_ids'
+include { foldParams; foldParamsNameFor } from '../../modules/local/fold/common/fold_params'
 
 def pickPrimaryA3m(meta, a3m) {
     def files = (a3m instanceof List) ? a3m : [a3m]
@@ -34,6 +35,18 @@ workflow FOLD_PULLDOWN_MSA {
     msa_method // 'jackhmmer_af2' | 'mmseqs2_colabfold'
 
     main:
+    // Read once into locals. Besides saying it once, this keeps every later use off
+    // the `params` object: on 24.04.3 a workflow body that passes bare `params` to a
+    // function inside an `if` and again inside a `def` initialiser fails to compile
+    // with "Variable `params` already defined in the process scope".
+    def create_binder_msa = foldParams(params, 'create_binder_msa')
+    def create_target_msa = foldParams(params, 'create_target_msa')
+    def target_msa = foldParams(params, 'target_msa')
+    def fold_templates = foldParams(params, 'templates')
+    def create_binder_msa_flag = foldParamsNameFor(params, 'create_binder_msa')
+    def create_target_msa_flag = foldParamsNameFor(params, 'create_target_msa')
+    def target_msa_flag = foldParamsNameFor(params, 'target_msa')
+
     // af2_mono consumes exactly the same assembled AF2 input as af2 - it differs only in
     // how features.pkl is built inside the task - so it must switch this on too. Gating on
     // 'af2' alone made `--methods af2_mono` (without af2) skip FOLD_ASSEMBLE_AF, leaving
@@ -41,7 +54,7 @@ workflow FOLD_PULLDOWN_MSA {
     def need_af2 = ('af2' in methods) || ('af2_mono' in methods)
     // ESMFold2 needs none when --esmfold2_single_sequence folds from sequence alone.
     def need_annotate = ('boltz' in methods) || ('rf3' in methods) || ('protenix' in methods) || ('af3' in methods) \
-        || ('openfold3' in methods) || ('chai1' in methods) || (('esmfold2' in methods) && !params.esmfold2_single_sequence)
+        || ('openfold3' in methods) || ('chai1' in methods) || (('esmfold2' in methods) && !foldParams(params, 'esmfold2_single_sequence'))
     def pub = "${params.fold_publish_dir ?: 'fold'}/msa"
 
     // Per-chain ids flow raw into jackhmmer/mmseqs2/publishDir paths and into
@@ -55,12 +68,12 @@ workflow FOLD_PULLDOWN_MSA {
     ch_binders = ch_binders.map { meta, fasta ->
         [meta + [id: foldIdsSanitize(meta.id), orig_id: meta.id.toString()], fasta]
     }
-    if (params.create_binder_msa && !need_annotate) {
+    if (create_binder_msa && !need_annotate) {
         // AF2/af2_mono always write chain B query-only (assemble_af2_multimer_msas.py
         // copy_or_query(..., force_query_only=True)) - no selected engine reads a
         // binder MSA, so building one is wasted jackhmmer/mmseqs2 work.
         log.warn(
-            "fold_pulldown: --create_binder_msa is set but --methods (${methods.join(',')}) " +
+            "fold_pulldown: --${create_binder_msa_flag} is set but --methods (${methods.join(',')}) " +
             "only includes AF2/af2_mono, which always fold the binder chain query-only; " +
             "binder MSA search is skipped."
         )
@@ -80,19 +93,19 @@ workflow FOLD_PULLDOWN_MSA {
     // must be that target sequence, since the engines read the rest of the file as
     // aligned to it. Searching for an MSA and supplying one are alternatives, not a
     // pair, so asking for both is an error rather than a silent preference.
-    def external_target_a3m = params.target_msa
-        ? file(params.target_msa, checkIfExists: true)
+    def external_target_a3m = target_msa
+        ? file(target_msa, checkIfExists: true)
         : null
-    if (external_target_a3m && params.create_target_msa) {
+    if (external_target_a3m && create_target_msa) {
         error(
-            '--target_msa and --create_target_msa are alternatives: one supplies the ' +
+            "--${target_msa_flag} and --${create_target_msa_flag} are alternatives: one supplies the " +
             'target MSA, the other searches for it. Set only one.'
         )
     }
 
     // Nothing reads a target MSA when every selected engine folds from sequence
     // alone (esmfold2_fast, single-sequence esmfold2), so skip the search.
-    def search_target_msa = params.create_target_msa && (need_af2 || need_annotate)
+    def search_target_msa = create_target_msa && (need_af2 || need_annotate)
 
     if (external_target_a3m) {
         // One file, so it can only describe one target. Refolding always has exactly
@@ -101,9 +114,9 @@ workflow FOLD_PULLDOWN_MSA {
         ch_targets.count().subscribe { n ->
             if (n > 1) {
                 error(
-                    "--target_msa is a single A3M, but there are ${n} targets. " +
+                    "--${target_msa_flag} is a single A3M, but there are ${n} targets. " +
                     'It can only describe one of them. Run one target at a time, or ' +
-                    'use --create_target_msa.'
+                    "use --${create_target_msa_flag}."
                 )
             }
         }
@@ -122,10 +135,10 @@ workflow FOLD_PULLDOWN_MSA {
         ch_target_a3m = AF2_MSAS_TO_A3M_TARGET.out.a3m
     }
     else if (search_target_msa && msa_method == 'mmseqs2_colabfold') {
-        def envdb = params.use_remote_server ? file("${projectDir}/assets/dummy_files/empty") : file(params.colabfold_envdb)
-        def uniref30_db = params.use_remote_server ? file("${projectDir}/assets/dummy_files/empty") : file(params.uniref30)
+        def envdb = foldParams(params, 'use_remote_server') ? file("${projectDir}/assets/dummy_files/empty") : file(params.colabfold_envdb)
+        def uniref30_db = foldParams(params, 'use_remote_server') ? file("${projectDir}/assets/dummy_files/empty") : file(params.uniref30)
         ch_tin = ch_targets.map { meta, fasta -> [meta + [n_chains: 1], fasta] }
-        MMSEQS_TARGET(ch_tin, params.use_remote_server, envdb, uniref30_db, "${pub}/mmseqs2_colabfold")
+        MMSEQS_TARGET(ch_tin, foldParams(params, 'use_remote_server'), envdb, uniref30_db, "${pub}/mmseqs2_colabfold")
         ch_target_a3m = ch_tin.join(MMSEQS_TARGET.out.a3m).map { meta, fasta, a3m ->
             [meta, fasta, pickPrimaryA3m(meta, a3m)]
         }
@@ -141,7 +154,7 @@ workflow FOLD_PULLDOWN_MSA {
     // Gated on need_annotate too: AF2/af2_mono always write chain B query-only
     // (see the --create_binder_msa warning above), so when they are the only
     // selected engines, building a binder MSA is pure wasted search cost.
-    if (params.create_binder_msa && need_annotate && msa_method == 'jackhmmer_af2') {
+    if (create_binder_msa && need_annotate && msa_method == 'jackhmmer_af2') {
         ch_bin = ch_binders.map { meta, fasta ->
             [meta + [n_chains: 1, af2_force_monomer_msa: true], fasta]
         }
@@ -149,11 +162,11 @@ workflow FOLD_PULLDOWN_MSA {
         AF2_MSAS_TO_A3M_BINDER(JACKHMMER_BINDER.out.msa)
         ch_binder_a3m = AF2_MSAS_TO_A3M_BINDER.out.a3m
     }
-    else if (params.create_binder_msa && need_annotate && msa_method == 'mmseqs2_colabfold') {
-        def envdb2 = params.use_remote_server ? file("${projectDir}/assets/dummy_files/empty") : file(params.colabfold_envdb)
-        def uniref30_db2 = params.use_remote_server ? file("${projectDir}/assets/dummy_files/empty") : file(params.uniref30)
+    else if (create_binder_msa && need_annotate && msa_method == 'mmseqs2_colabfold') {
+        def envdb2 = foldParams(params, 'use_remote_server') ? file("${projectDir}/assets/dummy_files/empty") : file(params.colabfold_envdb)
+        def uniref30_db2 = foldParams(params, 'use_remote_server') ? file("${projectDir}/assets/dummy_files/empty") : file(params.uniref30)
         ch_bin = ch_binders.map { meta, fasta -> [meta + [n_chains: 1], fasta] }
-        MMSEQS_BINDER(ch_bin, params.use_remote_server, envdb2, uniref30_db2, "${pub}/mmseqs2_colabfold")
+        MMSEQS_BINDER(ch_bin, foldParams(params, 'use_remote_server'), envdb2, uniref30_db2, "${pub}/mmseqs2_colabfold")
         ch_binder_a3m = ch_bin.join(MMSEQS_BINDER.out.a3m).map { meta, fasta, a3m ->
             [meta, fasta, pickPrimaryA3m(meta, a3m)]
         }
@@ -182,11 +195,11 @@ workflow FOLD_PULLDOWN_MSA {
             // --create_binder_msa above), engines that honour this flag (e.g.
             // Boltz --use_msa_server) should keep it query-only rather than
             // fetching a server MSA the pulldown never asked for.
-            if (!params.create_binder_msa) {
+            if (!create_binder_msa) {
                 pair_meta.query_only_chains = ['B']
             }
             // Target is chain A; the binder (B) is only templated with --binder_templates.
-            if (params.templates && !params.binder_templates) {
+            if (fold_templates && !foldParams(params, 'binder_templates')) {
                 pair_meta.template_chains = ['A']
             }
             [pair_meta, tmeta.id.toString(), bmeta.id.toString()]
@@ -279,7 +292,7 @@ workflow FOLD_PULLDOWN_MSA {
                     [pmeta, fasta, empty_msa, a3m]
                 }
         }
-        else if (params.create_target_msa && msa_method == 'jackhmmer_af2') {
+        else if (create_target_msa && msa_method == 'jackhmmer_af2') {
             // combine(by: 0) not join() - see ch_engine_pairs above; every binder
             // paired with a given target must reuse that target's MSA.
             ch_assemble_in = ch_pairs_base
@@ -289,7 +302,7 @@ workflow FOLD_PULLDOWN_MSA {
                     [pmeta, fasta, msas, empty_msa]
                 }
         }
-        else if (params.create_target_msa && msa_method == 'mmseqs2_colabfold') {
+        else if (create_target_msa && msa_method == 'mmseqs2_colabfold') {
             ch_assemble_in = ch_pairs_base
                 .map { pmeta, fasta, tid, _bid -> [tid, pmeta, fasta] }
                 .combine(ch_target_a3m_by_id, by: 0)
@@ -317,7 +330,7 @@ workflow FOLD_PULLDOWN_MSA {
     for_openfold3 = ch_for_protenix // same bundle; OpenFold3 re-renders pairing likewise, Chai-1 reads it as-is
     // See FOLD_MSA: single-sequence ESMFold2 skips the MSA stage, so it takes the
     // per-pair FASTA plus a placeholder rather than an annotated bundle.
-    for_esmfold2 = (('esmfold2' in methods) && params.esmfold2_single_sequence) \
+    for_esmfold2 = (('esmfold2' in methods) && foldParams(params, 'esmfold2_single_sequence')) \
         ? ch_pairs_base.map { pmeta, fasta, _tid, _bid -> [pmeta, fasta, file("${projectDir}/assets/dummy_files/empty")] } \
         : ch_for_protenix
     // ESMFold2-Fast has no MSA encoder, so it never takes (or triggers) an MSA.

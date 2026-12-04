@@ -4,7 +4,7 @@
 // from the shared MSA stage and templates from --templates; Chai-1's MSA and
 // template servers are never used.
 include { foldNamingFlatPrefix; foldNamingIsModelStructure } from '../common/fold_naming'
-include { foldParamsEngine } from '../common/fold_params'
+include { foldParams } from '../common/fold_params'
 
 process CHAI1 {
     label 'gpu'
@@ -50,7 +50,7 @@ process CHAI1 {
     tuple val(meta), path('output/*_summary_confidences.json'), emit: confidence_json
 
     script:
-    def n_samples = meta.fold_batch_size ?: (foldParamsEngine(params, 'chai1_batch_size') ?: 5)
+    def n_samples = meta.fold_batch_size ?: (foldParams(params, 'chai1_batch_size') ?: 5)
     def do_subsample = meta.msa_max_seq != null
     def write_msa_ids = meta.msa_depth_tag != null
     def batch_bit = meta.fold_namespaced ? "batch${meta.fold_batch}_" : ''
@@ -63,13 +63,13 @@ process CHAI1 {
         ? files.findAll { it.name.endsWith('.protenix_unpaired.a3m') }.collect { it.name } \
         : files.collect { it.name }
     def template_chains = (meta.template_chains ?: []) as List
-    def templates_arg = params.templates \
+    def templates_arg = foldParams(params, 'templates') \
         ? "--templates-dir ${templates}" + (template_chains ? " --template-chains ${template_chains.join(' ')}" : '') \
         : ''
     def opt_args = [
         meta.chai1_seed != null ? "--seed ${meta.chai1_seed}" : '',
-        params.chai1_num_trunk_recycles ? "--num-trunk-recycles ${params.chai1_num_trunk_recycles}" : '',
-        params.chai1_num_diffn_timesteps ? "--num-diffn-timesteps ${params.chai1_num_diffn_timesteps}" : '',
+        foldParams(params, 'chai1_num_trunk_recycles') ? "--num-trunk-recycles ${foldParams(params, 'chai1_num_trunk_recycles')}" : '',
+        foldParams(params, 'chai1_num_diffn_timesteps') ? "--num-diffn-timesteps ${foldParams(params, 'chai1_num_diffn_timesteps')}" : '',
     ].findAll { it }.join(' ')
     def subsample_target = a3m_names ? a3m_names[0] : ''
     """

@@ -1,25 +1,30 @@
 /*
-Parameter lookup for the fold stack's engine flags.
+Parameter lookup for the fold stack's flags.
 
-The fold stack doubles as the refolding stack for binder-design workflows, and some
-of those already declare parameters with the same names and different meanings:
-rfd3's --rf3_batch_size is MPNN designs per RF3 task, not samples per fold job. A
-workflow in that position declares the refold's copies with a refold_ prefix
-instead (see workflows/rfd4_proteina.nf).
+The fold stack doubles as the refolding stack for binder-design workflows, so every
+one of its flags is, in a design workflow, a knob on the refold at the end of the
+pipeline. Those workflows therefore declare each one refold_-prefixed and nothing
+else (conf/refold_fold_stack.config), while --method fold and --method fold_pulldown
+declare the plain names with their own values. One rule covers both: where a refold_
+copy is declared, that is the only name read; where none is, the plain name is.
 
-Where the prefixed name is declared it is the only one read, so a design-time
-parameter of the same name cannot leak into the refold - including when the
-prefixed one is left at a falsy default.
+Deciding by "is it declared" rather than "is it set" is what keeps a design-time flag
+out of the refold. Some design workflows give a plain name a different meaning -
+rfd3's --rf3_batch_size is MPNN designs per RF3 task, not samples per fold job - so a
+fallback to the plain name would leak that value into the refold.
+
+This is also why the refold's copies cannot move to conf/refold.config, which every
+entrypoint includes: --method fold would then read them instead of its own.
 */
 
-// The name in effect for an engine parameter: prefixed where that one is declared.
+// The name in effect: the refold_ copy wherever it is declared, otherwise the plain one.
 def foldParamsNameFor(Map params, String param) {
     def prefixed = "refold_${param}".toString()
     return params.containsKey(prefixed) ? prefixed : param
 }
 
-// Its value, or null when neither name is declared (no undefined-parameter warning).
-def foldParamsEngine(Map params, String param) {
+// A fold-stack flag's value, or null when neither name is declared.
+def foldParams(Map params, String param) {
     def key = foldParamsNameFor(params, param)
     return params.containsKey(key) ? params[key] : null
 }

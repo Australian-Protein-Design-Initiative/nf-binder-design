@@ -32,10 +32,12 @@ include {
 } from '../modules/local/inverse_fold/inverse_fold_utils'
 include { pmpnnParamSet } from '../modules/local/inverse_fold/proteinmpnn_utils'
 include { rfd4ifDesignChains } from '../modules/local/inverse_fold/rfd4_if_utils'
-include { refoldEngines } from '../modules/local/common/refold_select_utils'
+include { checkRefoldParamRenames; refoldEngines } from '../modules/local/common/refold_select_utils'
+include { helpSection } from '../modules/local/common/help_sections'
 include { foldIdsValidateFoldIds } from '../modules/local/fold/common/fold_ids'
 include { foldNamingTaskSamples } from '../modules/local/fold/common/fold_naming'
 include { foldValidationValidate } from '../modules/local/fold/common/fold_validation'
+include { foldParams } from '../modules/local/fold/common/fold_params'
 
 /**
  * Inspect distinct protein chain IDs in model 0 of a PDB (or .pdb.gz) at launch
@@ -86,6 +88,8 @@ workflow INVERSE_FOLD {
         inverse-folding engines and weight variants, then optionally refold
         every design and score RMSD (and DockQ in binder mode) against the
         input structure.
+
+        ${helpSection('DESIGN - inverse folding')}
 
         Engine registry (--inverse_fold_with):
             proteinmpnn   [implemented] Kuhlman-Lab/proteinmpnn (vanilla, soluble, ca, hyper, custom)
@@ -142,18 +146,38 @@ workflow INVERSE_FOLD {
             --rfd4if_num_workers              Dataloader workers [default: ${params.rfd4if_num_workers}]
             --rfd4if_extra_args               Extra Hydra key=value overrides for rfd4-generate
 
-        Optional refold (uses the shared design-workflow refold stack):
+        ${helpSection('REFOLDING - optional validation')}
+
+            Every fold-stack flag carries the refold_ prefix here and the unprefixed
+            spelling is not read (passing one fails the run with the name to use):
             --refold_with                     Comma list of refold engines (e.g. boltz,rf3,af2,esmfold2) [default: off]
             --refold_binder_chain             Override binder chain ID [default: from design spec]
             --refold_target_chain             Override target chain ID [default: remaining fixed chain]
             --refold_dockq                    Compute measured DockQ in binder mode [default: ${params.refold_dockq}]
             --fold_include_native             Also fold native sequence once per input PDB [default: ${params.fold_include_native}]
-            --n_predictions                   Refold samples per design per engine [default: ${params.n_predictions}]
-            --msa_method                      jackhmmer_af2|mmseqs2_colabfold [default: ${params.msa_method}]
-            --create_target_msa               Search target MSA once (binder mode) [default: ${params.create_target_msa}]
-            --create_binder_msa               Search binder MSA [default: ${params.create_binder_msa}]
-            --target_msa                      Precomputed target A3M (binder mode)
-            --templates                       Template structures (.pdb/.cif dir or glob)
+            --refold_n_predictions            Refold samples per design per engine [default: ${foldParams(params, 'n_predictions')}]
+            --refold_msa_method               jackhmmer_af2|mmseqs2_colabfold [default: ${foldParams(params, 'msa_method')}]
+            --refold_create_target_msa        Search target MSA once (binder mode) [default: ${foldParams(params, 'create_target_msa')}]
+            --refold_create_binder_msa        Search binder MSA [default: ${foldParams(params, 'create_binder_msa')}]
+            --refold_target_msa               Precomputed target A3M (binder mode)
+            --refold_use_msa_server           Let the engine fetch its own MSA [default: ${foldParams(params, 'use_msa_server')}]
+            --refold_use_remote_server        Query the ColabFold API rather than searching locally [default: ${foldParams(params, 'use_remote_server')}]
+            --refold_templates                Template structures (.pdb/.cif dir or glob)
+            --refold_binder_templates         Match templates to the binder chain too [default: ${foldParams(params, 'binder_templates')}]
+            --refold_output_rmsd_aligned      Keep superimposed structures from RMSD comparisons [default: ${foldParams(params, 'output_rmsd_aligned')}]
+            --refold_consensus_metric         Metric used for ranking [default: ${foldParams(params, 'consensus_metric')}]
+            --refold_fold_seed_list           Give engines that take a seed list every seed in one job [default: ${foldParams(params, 'fold_seed_list')}]
+            Plus --refold_<engine>_* engine flags (see --method rfd --help for the full list).
+
+        ${helpSection('SITE CONFIGURATION')}
+
+            Shared with --method fold, and not knobs on any one step: the AlphaFold
+            database and weights locations (--af2_db_path, --af2_data_dir,
+            --af2_*_subpath, --af3_model_dir, --af3_db_dir, --esmfold2_weights_dir),
+            ColabFold DBs (--uniref30, --colabfold_envdb), the kernel caches,
+            --af3_flash_attention, --esmfold2_kernel_backend and --boltz_num_workers.
+            See --method fold --help for those.
+
             --outdir                          Output directory [default: ${params.outdir}]
 
         Examples:
@@ -241,6 +265,7 @@ workflow INVERSE_FOLD {
 
     engines = inverseFoldEngines(params)
     variants = inverseFoldVariants(params, engines)
+    checkRefoldParamRenames(params, 'inverse_fold')
     refold_engines = refoldEngines(params, 'inverse_fold', log)
 
     if (refold_engines) {
@@ -300,7 +325,7 @@ workflow INVERSE_FOLD {
         ch_binders = INVERSE_FOLD_CORE.out.binders
         ch_target = INVERSE_FOLD_CORE.out.target
 
-        ch_pulldown_template_src = params.binder_templates
+        ch_pulldown_template_src = foldParams(params, 'binder_templates')
             ? ch_target.map { _m, f -> f }.mix(ch_binders.map { _m, f -> f })
             : ch_target.map { _m, f -> f }
 
@@ -308,7 +333,7 @@ workflow INVERSE_FOLD {
             ch_target,
             ch_binders,
             refold_engines,
-            params.msa_method,
+            foldParams(params, 'msa_method'),
             ch_pulldown_template_src,
         )
 
@@ -334,13 +359,13 @@ workflow INVERSE_FOLD {
         FOLD_COMPLEX(
             ch_whole,
             refold_engines,
-            params.msa_method,
+            foldParams(params, 'msa_method'),
             'whole',
-            !params.create_binder_msa,
+            !foldParams(params, 'create_binder_msa'),
         )
 
         ch_whole_models = FOLD_COMPLEX.out.predictions.flatMap { meta, files ->
-            foldNamingTaskSamples(meta, files, params.af2_no_relax).collect { s ->
+            foldNamingTaskSamples(meta, files, foldParams(params, 'af2_no_relax')).collect { s ->
                 tuple(
                     [
                         id         : meta.id.toString(),

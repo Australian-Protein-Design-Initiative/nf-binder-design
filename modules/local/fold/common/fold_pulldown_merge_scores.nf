@@ -1,3 +1,5 @@
+include { foldParams } from '../../../../modules/local/fold/common/fold_params'
+
 process FOLD_PULLDOWN_MERGE_SCORES {
     tag "fold_pulldown_scores"
 
@@ -20,9 +22,9 @@ process FOLD_PULLDOWN_MERGE_SCORES {
         --pairs '${pairs_tsv}' \
         --scores-out fold_pulldown_scores.tsv \
         --summary-out fold_pulldown_summary.tsv \
-        --consensus-metric '${params.consensus_metric}' \
-        --z-stat '${params.z_stat}' \
-        --z-scope '${params.z_scope}' \
-        --min-pool '${params.min_pool}'
+        --consensus-metric '${foldParams(params, 'consensus_metric')}' \
+        --z-stat '${foldParams(params, 'z_stat')}' \
+        --z-scope '${foldParams(params, 'z_scope')}' \
+        --min-pool '${foldParams(params, 'min_pool')}'
     """
 }

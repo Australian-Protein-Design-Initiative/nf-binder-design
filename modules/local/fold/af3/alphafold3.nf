@@ -8,7 +8,7 @@
 // pointed at it with --model_dir. AF3 reads af3.bin.zst directly.
 include { af3InputRunDataPipeline } from '../common/af3_input'
 include { foldNamingAf3Name; foldNamingFlatPrefix; foldNamingIsModelStructure } from '../common/fold_naming'
-include { foldParamsEngine } from '../common/fold_params'
+include { foldParams } from '../common/fold_params'
 
 process ALPHAFOLD3 {
     label 'gpu'
@@ -59,7 +59,7 @@ process ALPHAFOLD3 {
     tuple val(meta), path('output/**/*_summary_confidences.json'), emit: confidence_json
 
     script:
-    def n_samples = meta.fold_batch_size ?: (foldParamsEngine(params, 'af3_batch_size') ?: 5)
+    def n_samples = meta.fold_batch_size ?: (foldParams(params, 'af3_batch_size') ?: 5)
     def do_subsample = meta.msa_max_seq != null
     def write_msa_ids = meta.msa_depth_tag != null
     def batch_bit = meta.fold_namespaced ? "batch${meta.fold_batch}_" : ''
@@ -157,7 +157,7 @@ process ALPHAFOLD3 {
         --run_data_pipeline=${run_data_pipeline} \\
         ${db_dir_arg} \\
         --num_diffusion_samples=${n_samples} \\
-        --num_recycles=${params.af3_num_recycles} \\
+        --num_recycles=${foldParams(params, 'af3_num_recycles')} \\
         --flash_attention_implementation=\${flash_attention} \\
         ${jax_cache_arg} \\
         ${task.ext.args ?: ''}

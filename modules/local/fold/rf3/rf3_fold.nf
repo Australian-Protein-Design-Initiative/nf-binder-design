@@ -5,7 +5,7 @@
 // GENERATE_RF3_FOLD_INPUT built (monomer in Phase 1; multimer is Phase 2),
 // with no postprocessing beyond what `rf3 fold` itself emits.
 include { foldNamingFlatPrefix; foldNamingIsModelStructure } from '../common/fold_naming'
-include { foldParamsEngine } from '../common/fold_params'
+include { foldParams } from '../common/fold_params'
 
 process RF3_FOLD {
     label 'gpu'
@@ -64,9 +64,9 @@ process RF3_FOLD {
     path("*_ids.txt"), emit: msa_ids, optional: true
 
     script:
-    // Engine flags via foldParamsEngine, so a workflow that refolds can namespace them
+    // Engine flags via foldParams, so a workflow that refolds can namespace them
     // away from its own same-named design-time parameters (see modules/local/fold/common/fold_params.nf).
-    def rf3_batch_size = foldParamsEngine(params, 'rf3_batch_size')
+    def rf3_batch_size = foldParams(params, 'rf3_batch_size')
     // Per-job sample count from BOLTZ-style fan-out meta (fold.nf), else the
     // fold --rf3_batch_size / legacy default of 5 when neither n_predictions
     // nor batch size drove a meta override.
@@ -74,7 +74,7 @@ process RF3_FOLD {
     // Seed from meta when fold fans a pinned --rf3_seed across batches
     // (seed, seed+1, ...); else params; unset -> omit (RF3 draws its own,
     // task hash stays stable for -resume).
-    def seed = meta.rf3_seed != null ? meta.rf3_seed : foldParamsEngine(params, 'rf3_seed')
+    def seed = meta.rf3_seed != null ? meta.rf3_seed : foldParams(params, 'rf3_seed')
     def seed_arg = seed ? "seed=${seed}" : ''
     def do_subsample = meta.msa_max_seq != null
     def write_msa_ids = meta.msa_depth_tag != null
@@ -148,12 +148,12 @@ process RF3_FOLD {
     rf3 fold \\
         inputs=${rf3_input_json} \\
         out_dir=output \\
-        ckpt_path=${foldParamsEngine(params, 'rf3_ckpt_path')} \\
-        num_steps=${foldParamsEngine(params, 'rf3_num_steps')} \\
-        n_recycles=${foldParamsEngine(params, 'rf3_n_recycles')} \\
+        ckpt_path=${foldParams(params, 'rf3_ckpt_path')} \\
+        num_steps=${foldParams(params, 'rf3_num_steps')} \\
+        n_recycles=${foldParams(params, 'rf3_n_recycles')} \\
         diffusion_batch_size=${diffusion_batch_size} \\
         ${seed_arg} \\
-        early_stopping_plddt_threshold=${foldParamsEngine(params, 'rf3_early_stopping_plddt_threshold')} \\
+        early_stopping_plddt_threshold=${foldParams(params, 'rf3_early_stopping_plddt_threshold')} \\
         annotate_b_factor_with_plddt=true \\
         one_model_per_file=true \\
         ${task.ext.args ?: ''}

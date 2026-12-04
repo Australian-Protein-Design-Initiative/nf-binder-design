@@ -18,6 +18,6 @@ nextflow run ${PIPELINE_DIR}/main.nf \
   --refold_filter="pae_interaction<=10;plddt_binder>=80" \
   --af2ig_recycle=3 \
   --refold_max=100 \
-  --use_msa_server \
+  --refold_use_msa_server \
   -profile local \
   -resume

@@ -13,7 +13,7 @@ include { FOLD_CREATE_BOLTZ_YAML_COMPLEX } from '../../modules/local/fold/boltz/
 include { BOLTZ } from '../../modules/local/common/boltz'
 include { FOLD_PARSE_BOLTZ_CONFIDENCE } from '../../modules/local/fold/boltz/fold_parse_boltz_confidence'
 include { foldNamingFlatPrefix } from '../../modules/local/fold/common/fold_naming'
-include { foldParamsEngine } from '../../modules/local/fold/common/fold_params'
+include { foldParams } from '../../modules/local/fold/common/fold_params'
 include { msaSubsampleCountA3mSequences; msaSubsampleDepthJobs; msaSubsampleDepthTag; msaSubsampleIsEnabled; msaSubsampleStableSeed } from '../../modules/local/fold/common/msa_subsample'
 
 // Split --n_predictions across jobs of at most batch_size samples each.
@@ -61,17 +61,17 @@ workflow BOLTZ_FOLD {
     // empty-placeholder file.
     // default_batch = 5: with --n_predictions unset, emit 5 samples like RF3 /
     // Protenix (Boltz's own native default is 1; we lift it for cross-engine parity).
-    // Via foldParamsEngine so a refolding workflow can namespace these away from its own
+    // Via foldParams so a refolding workflow can namespace these away from its own
     // same-named design-time parameters (see modules/local/fold/common/fold_params.nf).
-    def batches = foldPredictionBatches(foldParamsEngine(params, 'boltz_batch_size'), 5, params.n_predictions)
-    def boltz_seed = foldParamsEngine(params, 'boltz_seed')
+    def batches = foldPredictionBatches(foldParams(params, 'boltz_batch_size'), 5, foldParams(params, 'n_predictions'))
+    def boltz_seed = foldParams(params, 'boltz_seed')
     def base_seed = boltz_seed ? (boltz_seed as int) : null
 
     ch_boltz_input = ch_yaml.flatMap { meta, yaml, msa ->
-        def n_seq = msaSubsampleIsEnabled(params.msa_subsample) \
+        def n_seq = msaSubsampleIsEnabled(foldParams(params, 'msa_subsample')) \
             ? msaSubsampleCountA3mSequences(msa) : null
         def depth_jobs = msaSubsampleDepthJobs(
-            params.msa_subsample, params.msa_subsample_include_full, n_seq
+            foldParams(params, 'msa_subsample'), foldParams(params, 'msa_subsample_include_full'), n_seq
         )
         def namespaced = batches.size() > 1 || depth_jobs.size() > 1
         def jobs = []
@@ -94,7 +94,7 @@ workflow BOLTZ_FOLD {
                         msa_depth_tag: msaSubsampleDepthTag(depth[0], depth[1]),
                     ]
                 }
-                else if (msaSubsampleIsEnabled(params.msa_subsample)) {
+                else if (msaSubsampleIsEnabled(foldParams(params, 'msa_subsample'))) {
                     m = m + [msa_depth_tag: 'full']
                 }
                 jobs << [m, yaml, file("${projectDir}/assets/dummy_files/empty_target_msa"), msa]

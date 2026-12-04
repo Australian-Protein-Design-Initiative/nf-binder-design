@@ -1,5 +1,7 @@
 include { foldNamingAf2Prefix; foldNamingIsModelStructure } from '../common/fold_naming'
 
+include { foldParams } from '../common/fold_params'
+
 process ALPHAFOLD2 {
     label 'gpu'
 
@@ -32,9 +34,9 @@ process ALPHAFOLD2 {
             // The result pickles dominate the published footprint (~90 MB x 5
             // per prediction). Everything the scoring needs except
             // ptm/iptm/ranking_confidence is in the published JSON.
-            if (!(params.af2_publish_pkl instanceof Boolean
-                    ? params.af2_publish_pkl
-                    : params.af2_publish_pkl.toString().toBoolean())
+            if (!(foldParams(params, 'af2_publish_pkl') instanceof Boolean
+                    ? foldParams(params, 'af2_publish_pkl')
+                    : foldParams(params, 'af2_publish_pkl').toString().toBoolean())
                 && rel ==~ /.*\/result_model_.*\.pkl/) {
                 return null
             }
@@ -62,9 +64,9 @@ process ALPHAFOLD2 {
         mode: 'copy',
         saveAs: { filename ->
             def bn = filename.toString().replaceFirst(/^.*\//, '')
-            def no_relax = params.af2_no_relax instanceof Boolean \
-                ? params.af2_no_relax \
-                : params.af2_no_relax.toString().toBoolean()
+            def no_relax = foldParams(params, 'af2_no_relax') instanceof Boolean \
+                ? foldParams(params, 'af2_no_relax') \
+                : foldParams(params, 'af2_no_relax').toString().toBoolean()
             def opts = [keep_best: meta.af2_keep_models == 'best', no_relax: no_relax]
             if (!foldNamingIsModelStructure(meta.af2_tool ?: 'af2', bn, opts)) { return null }
             return "${foldNamingAf2Prefix(meta)}${bn}"
@@ -106,10 +108,10 @@ process ALPHAFOLD2 {
     // is deliberately NOT multimer here, and it takes the monomer DB flags (pdb70 /
     // hhsearch) rather than the multimer ones (pdb_seqres + uniprot / hmmsearch).
     def chainbreak = meta.af2_complex_mode == 'chainbreak'
-    def is_multimer = !chainbreak && ((meta.n_chains ?: 1) > 1 || params.af2_model_preset == 'multimer')
+    def is_multimer = !chainbreak && ((meta.n_chains ?: 1) > 1 || foldParams(params, 'af2_model_preset') == 'multimer')
     def model_preset = is_multimer \
         ? 'multimer' \
-        : (chainbreak ? params.af2_monomer_model_preset : params.af2_model_preset)
+        : (chainbreak ? foldParams(params, 'af2_monomer_model_preset') : foldParams(params, 'af2_model_preset'))
     def db_flags_list = [
         "--data_dir=${data_dir}",
         "--uniref90_database_path=${d}/uniref90/uniref90.fasta",
@@ -131,8 +133,8 @@ process ALPHAFOLD2 {
     db_flags_list += [
         "--template_mmcif_dir=${d}/pdb_mmcif/mmcif_files",
         "--obsolete_pdbs_path=${d}/pdb_mmcif/obsolete.dat",
-        "--max_template_date=${params.af2_max_template_date}",
-        "--db_preset=${params.af2_db_preset}",
+        "--max_template_date=${foldParams(params, 'af2_max_template_date')}",
+        "--db_preset=${foldParams(params, 'af2_db_preset')}",
         "--model_preset=${model_preset}",
     ]
     def db_flags = db_flags_list.join(' ')
@@ -146,14 +148,14 @@ process ALPHAFOLD2 {
     // seed per run and the command stays stable for -resume.
     def random_seed_flag = meta.af2_seed != null ? "--random_seed=${meta.af2_seed}" : ''
     // --models_to_relax follows --af2_keep_models (best|all) unless --af2_no_relax.
-    def no_relax = params.af2_no_relax instanceof Boolean \
-        ? params.af2_no_relax \
-        : params.af2_no_relax.toString().toBoolean()
-    def models_to_relax = no_relax ? 'none' : params.af2_keep_models
+    def no_relax = foldParams(params, 'af2_no_relax') instanceof Boolean \
+        ? foldParams(params, 'af2_no_relax') \
+        : foldParams(params, 'af2_no_relax').toString().toBoolean()
+    def models_to_relax = no_relax ? 'none' : foldParams(params, 'af2_keep_models')
     def models_to_relax_flag = "--models_to_relax=${models_to_relax}"
     def use_gpu_relax_flag = "--use_gpu_relax=${no_relax ? 'false' : 'true'}"
     def num_multimer_predictions_flag = is_multimer
-        ? "--num_multimer_predictions_per_model=${params.af2_num_predictions_per_model}"
+        ? "--num_multimer_predictions_per_model=${foldParams(params, 'af2_num_predictions_per_model')}"
         : ''
     // Shallow --msa_subsample jobs: rebuild features.pkl from subsampled a3m
     // (empty templates). Full / non-subsample: reuse staged features.pkl.
@@ -187,13 +189,13 @@ process ALPHAFOLD2 {
     python ${projectDir}/bin/fold/af2_monomer_features_from_msas.py \\
         --fasta ${fasta} \\
         --msas-dir "out/${meta.id}" \\
-        --chain-break-offset ${params.af2_chain_break_offset} \\
+        --chain-break-offset ${foldParams(params, 'af2_chain_break_offset')} \\
         --layout-out chain_layout.json
 """
     // Assembled in Groovy, like the chain-break stanzas, so runs without
     // --templates keep their rendered script (and -resume cache) unchanged.
     def template_chains = (meta.template_chains ?: []) as List
-    def add_templates = !params.templates ? '' : """
+    def add_templates = !foldParams(params, 'templates') ? '' : """
     python ${projectDir}/bin/fold/af2_add_templates.py \\
         --features "out/${meta.id}/features.pkl" \\
         --fasta ${fasta} \\

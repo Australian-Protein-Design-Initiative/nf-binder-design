@@ -53,6 +53,8 @@ include { REFOLD_SCORES_WIDE } from '../../modules/local/refold/refold_scores_wi
 include { REFOLD_SAMPLE_SCORES } from '../../modules/local/refold/refold_sample_scores'
 include { foldNamingTaskSamples } from '../../modules/local/fold/common/fold_naming'
 
+include { foldParams } from '../../modules/local/fold/common/fold_params'
+
 workflow REFOLD {
 
     take:
@@ -126,7 +128,7 @@ workflow REFOLD {
         msa_method,
         // Query FASTAs for --templates matching; binders only with --binder_templates,
         // as in --method fold_pulldown.
-        params.binder_templates
+        foldParams(params, 'binder_templates')
             ? REFOLD_PREPARE_INPUTS.out.targets.mix(REFOLD_PREPARE_INPUTS.out.binders)
             : REFOLD_PREPARE_INPUTS.out.targets,
     )
@@ -189,7 +191,7 @@ workflow REFOLD {
 
         ch_monomer_models = FOLD_BINDER_MONOMER.out.predictions
             .flatMap { meta, files ->
-                foldNamingTaskSamples(meta, files, params.af2_no_relax).collect { s ->
+                foldNamingTaskSamples(meta, files, foldParams(params, 'af2_no_relax')).collect { s ->
                     tuple(
                         [
                             id: meta.id,

@@ -14,7 +14,7 @@ include { GENERATE_PROTENIX_INPUT_COMPLEX } from '../../modules/local/fold/prote
 include { PROTENIX_FOLD as PROTENIX_FOLD_PROCESS } from '../../modules/local/fold/protenix/protenix_fold'
 include { FOLD_PARSE_CONFIDENCE } from '../../modules/local/fold/common/fold_parse_confidence'
 include { foldNamingFlatPrefix; foldNamingProtenixSeedBit } from '../../modules/local/fold/common/fold_naming'
-include { foldParamsEngine } from '../../modules/local/fold/common/fold_params'
+include { foldParams } from '../../modules/local/fold/common/fold_params'
 include { foldSeedsCollapse } from '../../modules/local/fold/common/fold_seeds'
 include { msaSubsampleCountA3mSequences; msaSubsampleDepthJobs; msaSubsampleDepthTag; msaSubsampleIsEnabled; msaSubsampleStableSeed } from '../../modules/local/fold/common/msa_subsample'
 
@@ -51,13 +51,13 @@ workflow PROTENIX_FOLD {
     GENERATE_PROTENIX_INPUT_COMPLEX(ch_multi, ch_templates)
     ch_with_json = GENERATE_PROTENIX_INPUT.out.with_json.mix(GENERATE_PROTENIX_INPUT_COMPLEX.out.with_json)
 
-    // Via foldParamsEngine so a refolding workflow can namespace these away from its own
-    // same-named design-time parameters (see modules/local/fold/common/fold_params.nf).
-    def batches = foldPredictionBatches(foldParamsEngine(params, 'protenix_batch_size'), 5, params.n_predictions)
+    // Via foldParams so --refold_protenix_* overrides these in a design workflow, with
+    // the plain names still accepted (see modules/local/fold/common/fold_params.nf).
+    def batches = foldPredictionBatches(foldParams(params, 'protenix_batch_size'), 5, foldParams(params, 'n_predictions'))
 
     // --protenix_seeds may be a comma list; the first value is the base the per-batch
     // fan-out counts from, as for the other engines.
-    def protenix_seeds = foldParamsEngine(params, 'protenix_seeds')
+    def protenix_seeds = foldParams(params, 'protenix_seeds')
     def base_seed = protenix_seeds \
         ? (protenix_seeds.toString().split(',')[0].trim() as int) : null
 
@@ -65,16 +65,16 @@ workflow PROTENIX_FOLD {
     // one-job-per-seed fan-out collapses into a single job (modules/local/fold/common/fold_seeds.nf).
     // This is only safe because the seed is put back into the published and scored
     // names above - Protenix itself separates seeds by directory alone.
-    def seed_list = foldSeedsCollapse('protenix', batches, base_seed, params.fold_seed_list)
+    def seed_list = foldSeedsCollapse('protenix', batches, base_seed, foldParams(params, 'fold_seed_list'))
     if (seed_list) {
         batches = [batches[0]]
     }
 
     ch_batched = ch_with_json.flatMap { meta, fasta, a3m, json, protenix_templates ->
-        def n_seq = msaSubsampleIsEnabled(params.msa_subsample) \
+        def n_seq = msaSubsampleIsEnabled(foldParams(params, 'msa_subsample')) \
             ? msaSubsampleCountA3mSequences(a3m) : null
         def depth_jobs = msaSubsampleDepthJobs(
-            params.msa_subsample, params.msa_subsample_include_full, n_seq
+            foldParams(params, 'msa_subsample'), foldParams(params, 'msa_subsample_include_full'), n_seq
         )
         def namespaced = batches.size() > 1 || depth_jobs.size() > 1
         def jobs = []
@@ -97,7 +97,7 @@ workflow PROTENIX_FOLD {
                         msa_depth_tag: msaSubsampleDepthTag(depth[0], depth[1]),
                     ]
                 }
-                else if (msaSubsampleIsEnabled(params.msa_subsample)) {
+                else if (msaSubsampleIsEnabled(foldParams(params, 'msa_subsample'))) {
                     m = m + [msa_depth_tag: 'full']
                 }
                 jobs << [m, fasta, a3m, json, protenix_templates]

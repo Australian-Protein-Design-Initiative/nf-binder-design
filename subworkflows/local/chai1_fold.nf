@@ -12,7 +12,7 @@ stable; with a base seed, batch i gets base+i.
 include { CHAI1 as CHAI1_PROCESS } from '../../modules/local/fold/chai1/chai1'
 include { FOLD_PARSE_CONFIDENCE } from '../../modules/local/fold/common/fold_parse_confidence'
 include { foldNamingFlatPrefix } from '../../modules/local/fold/common/fold_naming'
-include { foldParamsEngine } from '../../modules/local/fold/common/fold_params'
+include { foldParams } from '../../modules/local/fold/common/fold_params'
 include { msaSubsampleCountA3mSequences; msaSubsampleDepthJobs; msaSubsampleDepthTag; msaSubsampleIsEnabled; msaSubsampleStableSeed } from '../../modules/local/fold/common/msa_subsample'
 
 // See boltz_fold.nf - same --n_predictions / --*_batch_size split semantics.
@@ -42,19 +42,19 @@ workflow CHAI1_FOLD {
     publish_label
 
     main:
-    // Via foldParamsEngine so a refolding workflow can namespace these away from its own
+    // Via foldParams so a refolding workflow can namespace these away from its own
     // same-named design-time parameters (see modules/local/fold/common/fold_params.nf).
-    def batches = foldPredictionBatches(foldParamsEngine(params, 'chai1_batch_size'), 5, params.n_predictions)
-    def chai1_seeds = foldParamsEngine(params, 'chai1_seeds')
+    def batches = foldPredictionBatches(foldParams(params, 'chai1_batch_size'), 5, foldParams(params, 'n_predictions'))
+    def chai1_seeds = foldParams(params, 'chai1_seeds')
     def base_seed = chai1_seeds ? (chai1_seeds.toString().split(',')[0].trim() as int) : null
 
     ch_batched = ch_for_chai1.flatMap { meta, fasta, a3ms ->
         def is_mono = (meta.n_chains ?: 1) == 1
         def main_a3m = a3ms instanceof List ? a3ms[0] : a3ms
-        def n_seq = (is_mono && msaSubsampleIsEnabled(params.msa_subsample)) \
+        def n_seq = (is_mono && msaSubsampleIsEnabled(foldParams(params, 'msa_subsample'))) \
             ? msaSubsampleCountA3mSequences(main_a3m) : null
         def depth_jobs = msaSubsampleDepthJobs(
-            params.msa_subsample, params.msa_subsample_include_full, n_seq
+            foldParams(params, 'msa_subsample'), foldParams(params, 'msa_subsample_include_full'), n_seq
         )
         def namespaced = batches.size() > 1 || depth_jobs.size() > 1
         def jobs = []
@@ -75,7 +75,7 @@ workflow CHAI1_FOLD {
                         msa_depth_tag: msaSubsampleDepthTag(depth[0], depth[1]),
                     ]
                 }
-                else if (msaSubsampleIsEnabled(params.msa_subsample)) {
+                else if (msaSubsampleIsEnabled(foldParams(params, 'msa_subsample'))) {
                     m = m + [msa_depth_tag: 'full']
                 }
                 jobs << [m, fasta, a3ms]

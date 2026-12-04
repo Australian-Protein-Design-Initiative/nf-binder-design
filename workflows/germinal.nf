@@ -38,7 +38,9 @@ include {
     refoldIdColumn
     refoldSelection
 } from '../modules/local/common/refold_select_utils'
+include { helpSection } from '../modules/local/common/help_sections'
 include { foldValidationValidate } from '../modules/local/fold/common/fold_validation'
+include { foldParams } from '../modules/local/fold/common/fold_params'
 
 def resolveGerminalPdbDir(config_path) {
     if (params.germinal_pdb_dir) {
@@ -62,6 +64,8 @@ workflow GERMINAL {
         GERMINAL NEXTFLOW WRAPPER
         ==================================================================
 
+        ${helpSection('DESIGN - generating binders')}
+
         Required arguments:
             --germinal_config              Germinal Hydra config YAML (combined or partial)
 
@@ -76,12 +80,22 @@ workflow GERMINAL {
             --germinal_max_hallucinated_trajectories
                                            Max hallucinated trajectories per batch [default: ${params.germinal_max_hallucinated_trajectories}]
 
+        ${helpSection('REFOLDING - secondary validation')}
+
+        ${refoldHelpText(params)}
+
+        ${helpSection('SITE CONFIGURATION')}
+
+            Shared with --method fold, and not knobs on any one step: the AlphaFold
+            database and weights locations (--af2_db_path, --af2_data_dir,
+            --af2_*_subpath, --af3_model_dir, --af3_db_dir, --esmfold2_weights_dir),
+            ColabFold DBs (--uniref30, --colabfold_envdb), the kernel caches,
+            --af3_flash_attention, --esmfold2_kernel_backend and --boltz_num_workers.
+            See --method fold --help for those.
             --require_gpu                  Fail if no GPU detected [default: ${params.require_gpu}]
             --gpu_devices                  GPU devices for allocation [default: ${params.gpu_devices}]
             --gpu_slots_per_device         Concurrent tasks allowed per GPU [default: ${params.gpu_slots_per_device}]
             --gpu_lock_timeout             Seconds a task waits for a free GPU [default: ${params.gpu_lock_timeout}]
-
-        ${refoldHelpText(params)}
 
         """.stripIndent()
         exit 1
@@ -185,7 +199,7 @@ workflow GERMINAL {
             params.refold_target_chain ?: 'A',
             refold_selection,
             refold_engines,
-            params.msa_method,
+            foldParams(params, 'msa_method'),
         )
         ch_refold_scores = REFOLD.out.scores
     }

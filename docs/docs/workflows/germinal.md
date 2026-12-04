@@ -206,7 +206,7 @@ nextflow run main.nf --method germinal \
     --germinal_config config.yaml \
     --refold_with boltz,protenix \
     --refold_max 50 \
-    --use_msa_server
+    --refold_use_msa_server
 ```
 
 This is the shared [refold scoring](../subworkflows/refold.md) step, so it takes

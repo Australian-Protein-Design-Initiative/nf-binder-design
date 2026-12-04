@@ -16,9 +16,9 @@ nextflow run "${PIPELINE_DIR}/main.nf" \
   --pmpnn_num_seq_per_target 8 \
   --fold_include_native true \
   --refold_with boltz \
-  --msa_method mmseqs2_colabfold \
-  --use_remote_server true \
-  --n_predictions 3 \
+  --refold_msa_method mmseqs2_colabfold \
+  --refold_use_remote_server true \
+  --refold_n_predictions 3 \
   --outdir results \
   -profile slurm,m3 -resume \
   "$@"

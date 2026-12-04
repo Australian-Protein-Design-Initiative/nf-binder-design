@@ -129,12 +129,13 @@ Three fold-stack parameters configure target inputs:
 
 | Parameter | Description |
 |-----------|-------------|
-| `--templates` | Template structures matched to folded chains by sequence. Providing a full-length target structure enables prediction engines to model regions omitted during initial design. Only the target chain is templated unless `--binder_templates` is set. |
-| `--target_msa` | Precomputed A3M alignment for the target. The first record must match the target sequence. Mutually exclusive with `--create_target_msa`. |
-| `--create_target_msa` | Generates a target MSA using `--msa_method` alongside `--use_msa_server`, `--colabfold_envdb`, or `--uniref30`. |
+| `--refold_templates` | Template structures matched to folded chains by sequence. Providing a full-length target structure enables prediction engines to model regions omitted during initial design. Only the target chain is templated unless `--refold_binder_templates` is set. |
+| `--refold_target_msa` | Precomputed A3M alignment for the target. The first record must match the target sequence. Mutually exclusive with `--refold_create_target_msa`. |
+| `--refold_create_target_msa` | Generates a target MSA using `--refold_msa_method` alongside `--refold_use_msa_server`, `--colabfold_envdb`, or `--uniref30`. |
 
-These parameters omit the `--refold_` prefix because fold stack operations during
-design workflows pertain exclusively to refolding.
+In a design workflow the fold stack only ever runs for the refold, so these carry the
+`--refold_` prefix and the plain fold-stack names (`--templates`, `--target_msa`,
+`--create_target_msa`) are not read there.
 
 !!! warning "Full-complex RMSD columns require equal sequence lengths"
     When `--refold_target_fasta` provides a target longer than the design structure,
@@ -188,11 +189,11 @@ custom post-processing.
 | `--refold_monomer_single_sequence` | `true` | Predicts binder monomer structures from sequence alone without MSA generation |
 | `--refold_interface_scoring` | `true` | Calculates BindCraft interface metrics on refolded complexes |
 | `--refold_dockq` | `true` | Calculates DockQ, its components, interface lDDT and a clash count for the target-aligned binder comparison |
-| `--output_rmsd_aligned` | `false` | Saves superimposed coordinate files from RMSD comparisons |
-| `--n_predictions` | `5` | Generated structures per design per engine |
+| `--refold_output_rmsd_aligned` | `false` | Saves superimposed coordinate files from RMSD comparisons |
+| `--refold_n_predictions` | `5` | Structures per design per engine, as that many independent seeds of one sample each. Engines that accept a seed list (`esmfold2`, `openfold3`, `protenix`) run them in a single job rather than one per seed. AF2 is the exception: it emits its 5 trained models per run, so `--refold_af2_keep_models` decides how many runs |
 
 With `--refold_structure_stat selected`, RMSD and interface metrics are extracted from
-the top-ranked sample (ranked by `--consensus_metric`, default ipSAE) rather than
+the top-ranked sample (ranked by `--refold_consensus_metric`, default ipSAE) rather than
 aggregated across samples independently. Because structural metrics describe a specific
 molecular conformation, taking independent minimums across different metrics would produce
 inconsistent composite values. Setting `min`, `mean`, `max`, or `first` applies that
@@ -202,16 +203,72 @@ statistical operator across all structural columns.
 
 Refolding uses the same underlying prediction pipeline as `--method fold` and
 `--method fold_pulldown`. Alignment and template configurations derive from standard
-fold stack parameters: `--msa_method`, `--create_target_msa`, `--target_msa`,
-`--use_msa_server`, `--templates`, `--colabfold_envdb`, and `--uniref30`. Prediction
-engine flags (`--af2_*`, `--boltz_*`, `--protenix_*`, `--af3_*`, `--openfold3_*`,
-`--chai1_*`, `--esmfold2_*`) apply as documented under `--method fold`.
+fold stack parameters. In a design workflow the fold stack only ever runs for the
+refold, so every one of those flags carries a `--refold_` prefix there, and the
+unprefixed spelling is **not read**:
 
-RosettaFold3 requires specific refold parameter prefixes to distinguish them from
-generation-time parameters in `--method rfd3`: `--refold_rf3_ckpt_path`,
-`--refold_rf3_num_steps`, `--refold_rf3_n_recycles`, `--refold_rf3_batch_size`,
-`--refold_rf3_early_stopping_plddt_threshold`, and `--refold_rf3_seed`. When declared,
-the fold stack reads these prefixed parameters.
+| Design workflows | `--method fold` / `--method fold_pulldown` |
+|------------------|--------------------------------------------|
+| `--refold_n_predictions` | `--n_predictions` |
+| `--refold_msa_method` | `--msa_method` |
+| `--refold_create_target_msa` | `--create_target_msa` |
+| `--refold_create_binder_msa` | `--create_binder_msa` |
+| `--refold_target_msa` | `--target_msa` |
+| `--refold_use_msa_server` | `--use_msa_server` |
+| `--refold_templates` | `--templates` |
+| `--refold_msa_subsample` | `--msa_subsample` |
+| `--refold_msa_subsample_include_full` | `--msa_subsample_include_full` |
+| `--refold_consensus_metric` | `--consensus_metric` |
+| `--refold_z_stat` | `--z_stat` |
+| `--refold_z_scope` | `--z_scope` |
+| `--refold_min_pool` | `--min_pool` |
+| `--refold_output_rmsd_aligned` | `--output_rmsd_aligned` |
+| `--refold_af2_*` (`model_preset`, `db_preset`, `max_template_date`, `random_seed`, `num_predictions_per_model`, `keep_models`, `no_relax`, `publish_pkl`, `monomer_model_preset`, `chain_break_offset`) | `--af2_*` |
+| `--refold_protenix_*` (`seeds`, `cycle`, `step`, `batch_size`, `model_name`, `use_msa`, `need_atom_confidence`) | `--protenix_*` |
+| `--refold_boltz_*` (`batch_size`, `seed`, `recycling`, `sampling_steps`) | `--boltz_*` |
+| `--refold_rf3_*` (`ckpt_path`, `num_steps`, `n_recycles`, `batch_size`, `early_stopping_plddt_threshold`, `seed`) | `--rf3_*` |
+| `--refold_esmfold2_*` (`batch_size`, `seeds`, `single_sequence`, `num_loops`, `num_sampling_steps`, `msa_max_depth`) | `--esmfold2_*` |
+| `--refold_chai1_*` (`batch_size`, `seeds`, `num_trunk_recycles`, `num_diffn_timesteps`) | `--chai1_*` |
+| `--refold_openfold3_batch_size`, `--refold_openfold3_seeds` | `--openfold3_*` |
+| `--refold_af3_*` (`batch_size`, `seeds`, `num_recycles`, `paired_msa`, `templates`, `run_data_pipeline`) | `--af3_*` |
+| `--refold_binder_templates`, `--refold_template_min_identity`, `--refold_template_min_coverage`, `--refold_template_min_aligned`, `--refold_template_max_per_chain` | `--binder_templates`, `--template_*` |
+| `--refold_boltz_template_force`, `--refold_boltz_template_threshold` | `--boltz_template_*` |
+| `--refold_use_remote_server` | `--use_remote_server` |
+| `--refold_fold_seed_list` | `--fold_seed_list` |
+
+One rule decides which name is read: where a `--refold_` copy is declared, that is the
+**only** one read, so a design-time flag of the same name cannot leak into the refold -
+`--rf3_batch_size` in `--method rfd3` is MPNN designs per RF3 task, not samples per fold
+job. Where no `--refold_` copy is declared, as under `--method fold` and
+`--method fold_pulldown`, the plain name is read.
+
+!!! warning "Breaking change"
+
+    The unprefixed spellings used to work in a design workflow, some as aliases and
+    some as the only name. They no longer do. Passing one - `--n_predictions`,
+    `--af2_keep_models`, `--protenix_batch_size`, `--templates`, `--af3_paired_msa`
+    and the rest - now fails the run with the `--refold_` name to use instead, rather
+    than being silently ignored.
+
+    `--refold_fold_seed_list` reads awkwardly. The prefix is mechanical, `refold_` in
+    front of the plain name, which is what keeps the lookup a single rule with no
+    special cases.
+
+Three groups deliberately stay unprefixed:
+
+- **Model, database and cache locations** (`--af2_db_path`, `--af2_data_dir`, the five
+  `--af2_*_subpath` flags, `--af3_model_dir`, `--af3_db_dir`, `--af3_jax_cache_dir`,
+  `--esmfold2_weights_dir`, `--openfold3_kernel_cache_dir`, `--uniref30`,
+  `--colabfold_envdb`), and the hardware workarounds `--af3_flash_attention`,
+  `--esmfold2_kernel_backend` and `--boltz_num_workers`. These say what this machine is,
+  not what to predict. Site configuration shared with `--method fold`.
+- **FoldSeek** (`--do_foldseek`, `--foldseek_*`). FoldSeek runs as its own step in the
+  design workflows, on the design outputs rather than on refolded structures, so a
+  `--refold_` prefix would claim a relationship that does not exist.
+- **EnGens** (`--skip_engens`, `--engens_*`). Reachable through the fold stack during a
+  refold, but off by default in design workflows and otherwise identical to its
+  `--method fold` behaviour.
+
 
 ## Renamed and deprecated parameters
 
@@ -227,14 +284,12 @@ Deprecated parameters accepted with a warning:
 | `--refold_oracles` | `--refold_with` |
 | `--refold_oracles_max` | `--refold_max` |
 
-Removed parameters (alignment and template options now use fold stack parameters directly):
+Removed parameters, still spelled differently from the flag that replaced them:
 
 | Removed | Replacement |
 |---------|-------------|
-| `--refold_create_target_msa` | `--create_target_msa` |
-| `--refold_use_msa_server` | `--use_msa_server` |
-| `--refold_target_templates` | `--templates` |
-| `--refold_alignment` | `--target_msa` |
+| `--refold_target_templates` | `--refold_templates` |
+| `--refold_alignment` | `--refold_target_msa` |
 
 `--refold_target_fasta` remains under its own name because target sequence substitution
 is unique to refolding (see [Target sequence configuration](#target-sequence-configuration)).

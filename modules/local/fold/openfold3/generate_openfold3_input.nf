@@ -1,3 +1,5 @@
+include { foldParams } from '../common/fold_params'
+
 // Monomer OpenFold3 query JSON for fold.nf: one protein chain whose MSA dir holds
 // the shared a3m as colabfold_main.a3m. Seeds live in the per-task runner YAML,
 // so this runs once per input rather than once per batch.
@@ -15,7 +17,7 @@ process GENERATE_OPENFOLD3_INPUT {
 
     script:
     def template_chains = (meta.template_chains ?: []) as List
-    def templates_arg = params.templates \
+    def templates_arg = foldParams(params, 'templates') \
         ? "--templates-dir ${templates}" + (template_chains ? " --template-chains ${template_chains.join(' ')}" : '') \
         : ''
     """

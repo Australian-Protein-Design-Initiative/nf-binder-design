@@ -1,0 +1,160 @@
+nextflow_function {
+
+    name "Test Function checkRefoldParamRenames"
+    script "modules/local/common/refold_select_utils.nf"
+
+    tag "refold"
+    tag "refold_param_renames"
+
+    test("the refold_ fold-stack flags are the right spelling, and not an error") {
+        function "checkRefoldParamRenames"
+        when {
+            function {
+                """
+                input[0] = [refold_create_target_msa: true, refold_use_msa_server: true]
+                input[1] = 'rfd3'
+                """
+            }
+        }
+        then {
+            assert function.success
+        }
+    }
+
+    // A design workflow declares none of the unprefixed fold-stack names, so the key
+    // is present only when the run set it - and setting it would otherwise do nothing.
+
+    test("an unprefixed fold-stack flag stops the run, naming the refold_ spelling") {
+        function "checkRefoldParamRenames"
+        when {
+            function {
+                """
+                input[0] = [n_predictions: 3]
+                input[1] = 'rfd3'
+                """
+            }
+        }
+        then {
+            assert function.failed
+            assert function.stdout.any { it.contains('--refold_n_predictions') } \
+                || function.errorReport.contains('--refold_n_predictions')
+        }
+    }
+
+    test("several unprefixed flags are all named at once") {
+        function "checkRefoldParamRenames"
+        when {
+            function {
+                """
+                input[0] = [af2_keep_models: 'best', protenix_batch_size: 2, consensus_metric: 'ipsae']
+                input[1] = 'rfd3'
+                """
+            }
+        }
+        then {
+            assert function.failed
+            def report = function.errorReport ?: function.stdout.join('\n')
+            assert report.contains('--refold_af2_keep_models')
+            assert report.contains('--refold_protenix_batch_size')
+            assert report.contains('--refold_consensus_metric')
+        }
+    }
+
+    test("moved engine batch/seed/boltz flags and rf3_seed are caught") {
+        function "checkRefoldParamRenames"
+        when {
+            function {
+                """
+                input[0] = [
+                    boltz_batch_size: 3,
+                    boltz_recycling: 5,
+                    boltz_sampling_steps: 50,
+                    af3_batch_size: 2,
+                    esmfold2_seeds: 7,
+                    rf3_seed: 99,
+                ]
+                input[1] = 'rfd3'
+                """
+            }
+        }
+        then {
+            assert function.failed
+            def report = function.errorReport ?: function.stdout.join('\n')
+            assert report.contains('--refold_boltz_batch_size')
+            assert report.contains('--refold_boltz_recycling')
+            assert report.contains('--refold_boltz_sampling_steps')
+            assert report.contains('--refold_af3_batch_size')
+            assert report.contains('--refold_esmfold2_seeds')
+            assert report.contains('--refold_rf3_seed')
+        }
+    }
+
+    // The database locations, FoldSeek and EnGens stay unprefixed deliberately.
+
+    test("the deliberately unprefixed flags are not caught") {
+        function "checkRefoldParamRenames"
+        when {
+            function {
+                """
+                input[0] = [af2_db_path: '/db', af2_data_dir: '/app', do_foldseek: true, skip_engens: false]
+                input[1] = 'rfd3'
+                """
+            }
+        }
+        then {
+            assert function.success
+        }
+    }
+
+    test("nothing set is not an error") {
+        function "checkRefoldParamRenames"
+        when {
+            function {
+                """
+                input[0] = [:]
+                input[1] = 'rfd3'
+                """
+            }
+        }
+        then {
+            assert function.success
+        }
+    }
+
+    // These two are still removed: they are spelled differently from the alias that
+    // replaced each, so there is nothing to fold them into.
+
+    test("--refold_target_templates stops the run, naming --refold_templates") {
+        function "checkRefoldParamRenames"
+        when {
+            function {
+                """
+                input[0] = [refold_target_templates: 'full/']
+                input[1] = 'rfd3'
+                """
+            }
+        }
+        then {
+            assert function.failed
+            assert function.stdout.any { it.contains('--refold_templates') } \
+                || function.errorReport.contains('--refold_templates')
+        }
+    }
+
+    test("--refold_alignment stops the run, naming --refold_target_msa") {
+        function "checkRefoldParamRenames"
+        when {
+            function {
+                """
+                input[0] = [refold_alignment: 'target.a3m']
+                input[1] = 'rfd3'
+                """
+            }
+        }
+        then {
+            assert function.failed
+            assert function.stdout.any { it.contains('--refold_target_msa') } \
+                || function.errorReport.contains('--refold_target_msa')
+        }
+    }
+}

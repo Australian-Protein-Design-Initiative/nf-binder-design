@@ -37,6 +37,7 @@ include { AF2_STAGE_COLABFOLD_MULTIMER_MSAS } from '../../modules/local/fold/af2
 include { SINGLE_SEQ_A3M } from '../../modules/local/fold/common/single_seq_a3m'
 include { foldValidationValidMethods } from '../../modules/local/fold/common/fold_validation'
 include { msaSubsampleIsEnabled } from '../../modules/local/fold/common/msa_subsample'
+include { foldParams } from '../../modules/local/fold/common/fold_params'
 
 workflow FOLD_MSA {
     take:
@@ -52,11 +53,11 @@ workflow FOLD_MSA {
     // a3m needed for Boltz/RF3/Protenix/AF3/OpenFold3/Chai-1/ESMFold2, and for AF2 when
     // --msa_subsample is on (shallow jobs rebuild features.pkl from a subsampled a3m).
     // ESMFold2 wants none when --esmfold2_single_sequence folds it from sequence alone.
-    def esmfold2_no_msa = ('esmfold2' in methods) && params.esmfold2_single_sequence
-    def need_esmfold2_msa = ('esmfold2' in methods) && !params.esmfold2_single_sequence
+    def esmfold2_no_msa = ('esmfold2' in methods) && foldParams(params, 'esmfold2_single_sequence')
+    def need_esmfold2_msa = ('esmfold2' in methods) && !foldParams(params, 'esmfold2_single_sequence')
     def need_a3m = ('boltz' in methods) || ('rf3' in methods) || ('protenix' in methods) || ('af3' in methods) \
         || ('openfold3' in methods) || ('chai1' in methods) || need_esmfold2_msa \
-        || (need_af2_msas && msaSubsampleIsEnabled(params.msa_subsample))
+        || (need_af2_msas && msaSubsampleIsEnabled(foldParams(params, 'msa_subsample')))
     // Boltz/RF3/Protenix/AF3/OpenFold3/Chai-1/ESMFold2 need per-chain paired MSAs on the multimer path.
     def need_paired = ('boltz' in methods) || ('rf3' in methods) || ('protenix' in methods) || ('af3' in methods) \
         || ('openfold3' in methods) || ('chai1' in methods) || need_esmfold2_msa
@@ -108,11 +109,11 @@ workflow FOLD_MSA {
     else if (msa_method == 'mmseqs2_colabfold') {
         // See the historical comment block below for why the DBs are passed as
         // dummy files in remote-server mode.
-        def envdb = params.use_remote_server ? file("${projectDir}/assets/dummy_files/empty") : file(params.colabfold_envdb)
-        def uniref30_db = params.use_remote_server ? file("${projectDir}/assets/dummy_files/empty") : file(params.uniref30)
+        def envdb = foldParams(params, 'use_remote_server') ? file("${projectDir}/assets/dummy_files/empty") : file(params.colabfold_envdb)
+        def uniref30_db = foldParams(params, 'use_remote_server') ? file("${projectDir}/assets/dummy_files/empty") : file(params.uniref30)
         MMSEQS_COLABFOLDSEARCH(
             ch_mono,
-            params.use_remote_server,
+            foldParams(params, 'use_remote_server'),
             envdb,
             uniref30_db,
             "${params.fold_publish_dir ?: 'fold'}/msa/mmseqs2_colabfold",
@@ -191,11 +192,11 @@ workflow FOLD_MSA {
             ch_chain_a3m = AF2_MSAS_TO_A3M_PERCHAIN.out.a3m // tuple(chain_meta, chain_fasta, a3m)
         }
         else if (msa_method == 'mmseqs2_colabfold') {
-            def envdb2 = params.use_remote_server ? file("${projectDir}/assets/dummy_files/empty") : file(params.colabfold_envdb)
-            def uniref30_db2 = params.use_remote_server ? file("${projectDir}/assets/dummy_files/empty") : file(params.uniref30)
+            def envdb2 = foldParams(params, 'use_remote_server') ? file("${projectDir}/assets/dummy_files/empty") : file(params.colabfold_envdb)
+            def uniref30_db2 = foldParams(params, 'use_remote_server') ? file("${projectDir}/assets/dummy_files/empty") : file(params.uniref30)
             MMSEQS_COLABFOLDSEARCH_PERCHAIN(
                 ch_chain,
-                params.use_remote_server,
+                foldParams(params, 'use_remote_server'),
                 envdb2,
                 uniref30_db2,
                 "${params.fold_publish_dir ?: 'fold'}/msa/mmseqs2_colabfold",

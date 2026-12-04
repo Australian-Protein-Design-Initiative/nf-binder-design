@@ -8,6 +8,8 @@
 // would swap chains in a pulldown whenever the binder id sorts first.
 include { af3InputModeArgs; af3InputPairedMsa } from '../common/af3_input'
 
+include { foldParams } from '../common/fold_params'
+
 process GENERATE_AF3_INPUT_COMPLEX {
     tag "${meta.id}${meta.fold_batch ? " batch${meta.fold_batch}" : ''}"
 
@@ -25,7 +27,7 @@ process GENERATE_AF3_INPUT_COMPLEX {
     def unpaired = files.findAll { it.name.endsWith('.protenix_unpaired.a3m') }
     def unpaired_arg = unpaired.collect { it.name }.join(' ')
     def template_chains = (meta.template_chains ?: []) as List
-    def templates_arg = params.templates \
+    def templates_arg = foldParams(params, 'templates') \
         ? "--templates-dir ${templates}" + (template_chains ? " --template-chains ${template_chains.join(' ')}" : '') \
         : ''
     def paired_arg = unpaired.collect { it.name.replaceFirst(/\.protenix_unpaired\.a3m$/, '.af3_paired.a3m') }.join(' ')

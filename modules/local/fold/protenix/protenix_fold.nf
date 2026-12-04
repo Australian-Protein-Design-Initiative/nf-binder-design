@@ -5,7 +5,7 @@
 // built from upstream commit 85767b8, which includes the JSON template support
 // (c5b7446) that --templates needs.
 include { foldNamingFlatPrefix; foldNamingIsModelStructure; foldNamingProtenixSeedBit } from '../common/fold_naming'
-include { foldParamsEngine } from '../common/fold_params'
+include { foldParams } from '../common/fold_params'
 
 process PROTENIX_FOLD {
     label 'gpu'
@@ -69,10 +69,10 @@ process PROTENIX_FOLD {
     script:
     // Per-job sample count from fold fan-out meta, else --protenix_batch_size /
     // default 5 when neither n_predictions nor batch size set a meta override.
-    def sample = meta.fold_batch_size ?: (foldParamsEngine(params, 'protenix_batch_size') ?: 5)
+    def sample = meta.fold_batch_size ?: (foldParams(params, 'protenix_batch_size') ?: 5)
     // Seed from meta when fold fans a pinned --protenix_seeds across batches;
     // else params; unset -> omit (protenix default, -resume-stable).
-    def seeds = meta.protenix_seeds != null ? meta.protenix_seeds : foldParamsEngine(params, 'protenix_seeds')
+    def seeds = meta.protenix_seeds != null ? meta.protenix_seeds : foldParams(params, 'protenix_seeds')
     def seeds_arg = seeds ? "--seeds ${seeds}" : ''
     def do_subsample = meta.msa_max_seq != null
     def write_msa_ids = meta.msa_depth_tag != null
@@ -150,12 +150,12 @@ process PROTENIX_FOLD {
         --input ${protenix_input_json} \\
         --out_dir output \\
         ${seeds_arg} \\
-        --cycle ${params.protenix_cycle} \\
-        --step ${params.protenix_step} \\
+        --cycle ${foldParams(params, 'protenix_cycle')} \\
+        --step ${foldParams(params, 'protenix_step')} \\
         --sample ${sample} \\
-        --model_name ${params.protenix_model_name} \\
-        --use_msa ${params.protenix_use_msa} \\
-        --need_atom_confidence ${params.protenix_need_atom_confidence} \\
+        --model_name ${foldParams(params, 'protenix_model_name')} \\
+        --use_msa ${foldParams(params, 'protenix_use_msa')} \\
+        --need_atom_confidence ${foldParams(params, 'protenix_need_atom_confidence')} \\
         --use_template \${use_template} \\
         ${task.ext.args ?: ''}
     """

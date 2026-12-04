@@ -1,3 +1,5 @@
+include { foldParams } from '../../../../modules/local/fold/common/fold_params'
+
 process ALPHAFOLD2_JACKHMMER_MSA {
     tag "${meta.id}"
 
@@ -44,13 +46,13 @@ process ALPHAFOLD2_JACKHMMER_MSA {
     // -resume stays valid.
     def d = params.af2_db_path
     def data_dir = params.af2_data_dir ?: d
-    def is_multimer = ((meta.n_chains ?: 1) > 1 || params.af2_model_preset == 'multimer') \
+    def is_multimer = ((meta.n_chains ?: 1) > 1 || foldParams(params, 'af2_model_preset') == 'multimer') \
         && !meta.af2_force_monomer_msa
     // When forcing a monomer MSA under a multimer-default preset (fold_pulldown
     // target jackhmmer), fall back to monomer_ptm so DB flags and preset agree.
     def model_preset = is_multimer \
         ? 'multimer' \
-        : (meta.af2_force_monomer_msa ? 'monomer_ptm' : params.af2_model_preset)
+        : (meta.af2_force_monomer_msa ? 'monomer_ptm' : foldParams(params, 'af2_model_preset'))
     def db_flags_list = [
         "--data_dir=${data_dir}",
         "--uniref90_database_path=${d}/uniref90/uniref90.fasta",
@@ -70,8 +72,8 @@ process ALPHAFOLD2_JACKHMMER_MSA {
     db_flags_list += [
         "--template_mmcif_dir=${d}/pdb_mmcif/mmcif_files",
         "--obsolete_pdbs_path=${d}/pdb_mmcif/obsolete.dat",
-        "--max_template_date=${params.af2_max_template_date}",
-        "--db_preset=${params.af2_db_preset}",
+        "--max_template_date=${foldParams(params, 'af2_max_template_date')}",
+        "--db_preset=${foldParams(params, 'af2_db_preset')}",
         "--model_preset=${model_preset}",
     ]
     def db_flags = db_flags_list.join(' ')

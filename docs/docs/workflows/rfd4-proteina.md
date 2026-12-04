@@ -279,7 +279,7 @@ See [Refold Scoring](../subworkflows/refold.md) for shared options:
 ```bash
   --refold_with boltz,chai1,openfold3 \
   --refold_max 50 \
-  --use_msa_server
+  --refold_use_msa_server
 ```
 
 Candidate selection uses `--refold_filter`, `--refold_sort_by`, and `--refold_max`. Filters and
@@ -316,26 +316,28 @@ Supported engines include `af2`, `af2_mono`, `boltz`, `rf3`, `protenix`, `af3`, 
 
 #### Sample generation and aggregation
 
-By default, refolding runs `--n_predictions 5` structures per design per engine across 5 separate
-single-sample jobs with distinct seeds (42, 43, ...), instead of one job with 5 samples. Engines that
+By default, refolding runs `--refold_n_predictions 5` structures per design per engine as 5
+independent seeds (42, 43, ...) of one sample each, instead of one job of 5 samples. Engines that
+accept a seed list (`esmfold2`, `openfold3`, `protenix`) run those seeds in a single job rather
+than one job per seed, so they pay one model load; the seeds are still independent. Engines that
 batch samples internally share trunk computation across samples, meaning multiple samples from one seed
 differ only in diffusion noise, whereas multiple seeds evaluate independent trajectories. Running
 separate seeds incurs additional model loading overhead (roughly 45 seconds per load for Boltz on a GB10).
 
-Control per-engine batching behaviour via `--refold_<engine>_batch_size` (and `--protenix_batch_size`).
-For example, `--n_predictions 6 --refold_boltz_batch_size 3` runs 2 seeds with 3 samples each.
+Control per-engine batching behaviour via `--refold_<engine>_batch_size` (and `--refold_protenix_batch_size`).
+For example, `--refold_n_predictions 6 --refold_boltz_batch_size 3` runs 2 seeds with 3 samples each.
 
 Engines that support multi-seed execution within a single task (`esmfold2`, `esmfold2_fast`, `openfold3`,
-`protenix`, and `af3` via `--af3_seeds`) execute all seeds in one invocation to minimize loading
+`protenix`, and `af3` via `--refold_af3_seeds`) execute all seeds in one invocation to minimize loading
 overhead. Boltz and RF3 execute one task per seed. Disable grouping across all engines with
-`--fold_seed_list false`.
+`--refold_fold_seed_list false`.
 
 Metrics in `combined_scores.tsv` are aggregated across samples:
 
 | Group | Aggregation method | Description |
 |-------|--------------------|-------------|
 | Confidence (`_max`, `_mean`, `n`) | Direct summary aggregates | `iptm_max` reports maximum sample score; `iptm_mean` reports average |
-| Structural and interface metrics | `--refold_structure_stat` (default: `selected`) | Extracted from the top-ranked sample based on `--consensus_metric` (default: ipSAE) |
+| Structural and interface metrics | `--refold_structure_stat` (default: `selected`) | Extracted from the top-ranked sample based on `--refold_consensus_metric` (default: ipSAE) |
 
 Structural and interface values are taken from a single representative sample so that reported
 metrics correspond to a physically consistent coordinate set. Selecting on the same metric used for
@@ -351,16 +353,19 @@ Unaggregated per-sample values are written to `refold_sample_scores.tsv`. Set
 | `--refold_filter` | none | Filter expression applied to the inline `rfd4_*` metrics and any `--rfd4_filters` scores |
 | `--refold_sort_by` | none | Metric used to rank candidates before applying `--refold_max` |
 | `--refold_max` | all | Maximum designs to refold |
-| `--n_predictions` | `5` | Generated structures per design per engine |
-| `--fold_seed_list` | `true` | Passes full seed list to engines supporting multi-seed invocation |
+| `--refold_n_predictions` | `5` | Generated structures per design per engine |
+| `--refold_fold_seed_list` | `true` | Passes full seed list to engines supporting multi-seed invocation |
 | `--refold_metrics` | iptm/ipsae/plddt/ptm/pae | Summary metrics included in `combined_scores.tsv` |
 | `--refold_structure_stat` | `selected` | Structural metric aggregation method |
 | `--refold_binder_monomer` | `true` | Generates isolated binder predictions |
 | `--refold_monomer_single_sequence` | `true` | Folds isolated binders without MSA generation |
 | `--refold_interface_scoring` | `true` | Calculates BindCraft interface metrics on refolded complexes |
 
-Fold stack options match those in `--method fold` and `--method fold_pulldown` (`--n_predictions`,
-`--msa_method`, `--create_target_msa`, `--use_msa_server`, `--templates`).
+Fold stack options match those in `--method fold` and `--method fold_pulldown`, with the
+`--refold_` prefix required here (`--refold_n_predictions`, `--refold_msa_method`,
+`--refold_create_target_msa`, `--refold_use_msa_server`, `--refold_templates`, etc.).
+Unprefixed spellings are not read in design workflows and fail the run naming the `--refold_`
+flag to use.
 
 RosettaFold3 parameters for refolding use dedicated prefixes to avoid collision with generation-time
 parameters: `--refold_rf3_ckpt_path`, `--refold_rf3_num_steps`, `--refold_rf3_n_recycles`,

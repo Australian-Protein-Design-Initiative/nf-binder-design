@@ -14,12 +14,14 @@ include { foldNamingAf2Prefix; foldNamingFlatPrefix; foldNamingProtenixSeedBit }
 
 // Filter a prediction emit (often a nested directory dump) down to the
 // structure files that fold.nf also publishes into fold/predictions/.
+include { foldParams } from '../../modules/local/fold/common/fold_params'
+
 def engensStructurePaths(files) {
     def list = (files instanceof List) ? files.flatten() : [files]
-    def no_relax = params.af2_no_relax instanceof Boolean \
-        ? params.af2_no_relax \
-        : params.af2_no_relax.toString().toBoolean()
-    def keep_best = params.af2_keep_models == 'best'
+    def no_relax = foldParams(params, 'af2_no_relax') instanceof Boolean \
+        ? foldParams(params, 'af2_no_relax') \
+        : foldParams(params, 'af2_no_relax').toString().toBoolean()
+    def keep_best = foldParams(params, 'af2_keep_models') == 'best'
     return list.findAll { f ->
         def bn = f.getName().toString()
         if (!(bn ==~ /.*\.(cif|pdb)$/) || (bn ==~ /.*empty\.(cif|pdb)$/)) {

@@ -1,5 +1,5 @@
 include { foldNamingFlatPrefix; foldNamingIsModelStructure } from '../fold/common/fold_naming'
-include { foldParamsEngine } from '../fold/common/fold_params'
+include { foldParams } from '../fold/common/fold_params'
 
 process BOLTZ {
     label 'gpu'
@@ -70,7 +70,7 @@ process BOLTZ {
     path("*_ids.txt"), emit: msa_ids, optional: true
 
     script:
-    def use_msa_server_flag = params.use_msa_server ? '--use_msa_server' : ''
+    def use_msa_server_flag = foldParams(params, 'use_msa_server') ? '--use_msa_server' : ''
     def args = task.ext.args ?: ''
     // Dataloader workers. A duplicate --num_workers in ext.args would not win, so this is a
     // parameter: on some platforms the workers deadlock and the run sits at 0% GPU forever.
@@ -82,16 +82,18 @@ process BOLTZ {
     // profile-merge quirk). Per-job sample count and seed come from meta when
     // BOLTZ_FOLD fans --n_predictions across --boltz_batch_size jobs; params
     // remain unset for callers that do not fan out (no flag added - a no-op).
-    def diffusion_samples = meta.fold_batch_size ?: foldParamsEngine(params, 'boltz_batch_size')
-    def seed = meta.boltz_seed != null ? meta.boltz_seed : foldParamsEngine(params, 'boltz_seed')
+    def diffusion_samples = meta.fold_batch_size ?: foldParams(params, 'boltz_batch_size')
+    def seed = meta.boltz_seed != null ? meta.boltz_seed : foldParams(params, 'boltz_seed')
     def fmt = output_format.toString().toLowerCase()
     def out_fmt = (fmt in ['cif', 'mmcif']) ? 'cif' : 'pdb'
     // Boltz CLI value for mmCIF is 'mmcif' (files are still written as .cif).
     def out_fmt_cli = out_fmt == 'cif' ? 'mmcif' : 'pdb'
+    def boltz_recycling = foldParams(params, 'boltz_recycling')
+    def boltz_sampling_steps = foldParams(params, 'boltz_sampling_steps')
     def boltz_flags = [
-        params.boltz_recycling ? "--recycling_steps ${params.boltz_recycling}" : '',
+        boltz_recycling ? "--recycling_steps ${boltz_recycling}" : '',
         diffusion_samples ? "--diffusion_samples ${diffusion_samples}" : '',
-        params.boltz_sampling_steps ? "--sampling_steps ${params.boltz_sampling_steps}" : '',
+        boltz_sampling_steps ? "--sampling_steps ${boltz_sampling_steps}" : '',
         seed ? "--seed ${seed}" : '',
     ].findAll { it }.join(' ')
     def do_subsample = meta.msa_max_seq != null

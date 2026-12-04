@@ -25,7 +25,6 @@ include { FOLD_PULLDOWN_REPORTING } from '../modules/local/common/fold_pulldown_
 include { foldIdsExtractFastaIds; foldIdsValidatePulldownIds } from '../modules/local/fold/common/fold_ids'
 include { foldValidationParseMethods; foldValidationValidate } from '../modules/local/fold/common/fold_validation'
 include { msaSubsampleIsEnabled } from '../modules/local/fold/common/msa_subsample'
-
 workflow FOLD_PULLDOWN {
 
     main:

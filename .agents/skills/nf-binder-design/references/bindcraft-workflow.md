@@ -118,7 +118,7 @@ results/
 --refold_filter 'i_pTM>=0.7'
 --refold_sort_by='-i_pTM'
 --refold_max 50
---use_msa_server
+--refold_use_msa_server
 ```
 
 | Parameter | Description | Default |

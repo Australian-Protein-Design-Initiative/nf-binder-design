@@ -24,13 +24,13 @@ nextflow run ${PIPELINE_DIR}/main.nf \
   --refold_with 'boltz' \
   --refold_sort_by='pair_pae_min' \
   --refold_max=2 \
-  --create_target_msa \
-  --use_msa_server \
-  --templates='input/full/' \
+  --refold_create_target_msa \
+  --refold_use_msa_server \
+  --refold_templates='input/full/' \
   --do_foldseek \
   --foldseek_database=CATH50 \
   --foldseek_databases_path="$(pwd)/../databases/foldseek" \
-  --output_rmsd_aligned \
+  --refold_output_rmsd_aligned \
   -profile local \
   -resume
 

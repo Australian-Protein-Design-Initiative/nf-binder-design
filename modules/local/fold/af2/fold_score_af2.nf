@@ -3,6 +3,8 @@
 // TSV rows (via bin/fold/parse_fold_confidence.py). One process per AF2 run; rows for
 // all kept models go to stdout, collected into af2_fold_scores.tsv by the
 // ALPHAFOLD2 subworkflow. CPU-only (ipSAE is numpy); runs on the local executor.
+include { foldParams } from '../../../../modules/local/fold/common/fold_params'
+
 process FOLD_SCORE_AF2 {
     tag "${meta.af2_tool ?: 'af2'} ${meta.id} run${meta.af2_run}"
 
@@ -18,8 +20,8 @@ process FOLD_SCORE_AF2 {
 
     script:
     def keep = meta.af2_keep_models ?: 'all'
-    def no_relax = (params.af2_no_relax instanceof Boolean ? params.af2_no_relax
-        : params.af2_no_relax.toString().toBoolean()) ? '--no-relax' : ''
+    def no_relax = (foldParams(params, 'af2_no_relax') instanceof Boolean ? foldParams(params, 'af2_no_relax')
+        : foldParams(params, 'af2_no_relax').toString().toBoolean()) ? '--no-relax' : ''
     """
     python3 ${projectDir}/bin/fold/score_af2_run.py \
         --run-dir . \

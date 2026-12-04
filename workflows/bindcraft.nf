@@ -51,7 +51,9 @@ include {
     refoldStripModelSuffix
     refoldSelection
 } from '../modules/local/common/refold_select_utils'
+include { helpSection } from '../modules/local/common/help_sections'
 include { foldValidationValidate } from '../modules/local/fold/common/fold_validation'
+include { foldParams } from '../modules/local/fold/common/fold_params'
 
 // Function to validate hotspot_res parameter format
 def parseHotspotResidues(hotspot_res) {
@@ -199,6 +201,8 @@ workflow BINDCRAFT {
         BINDCRAFT NEXTFLOW WRAPPER
         ==================================================================
 
+        ${helpSection('DESIGN - generating binders')}
+
         Required arguments:
             --input_pdb                        Input PDB file, a directory of PDB files, or a quoted glob (e.g. 'input/*.pdb').
                                                --bindcraft_n_traj trajectories are run per input PDB.
@@ -223,12 +227,11 @@ workflow BINDCRAFT {
             --bindcraft_compress_pdb
                                       Compress batch output *.pdb with gzip [default: ${params.bindcraft_compress_pdb}]
 
-            --require_gpu           Fail tasks that go too slow without a GPU if no GPU is detected [default: ${params.require_gpu}]
-            --gpu_devices           GPU devices to use (comma-separated list or 'all') [default: ${params.gpu_devices}]
-            --gpu_slots_per_device  Concurrent tasks allowed per GPU [default: ${params.gpu_slots_per_device}]
-            --gpu_lock_timeout      Seconds a task waits for a free GPU [default: ${params.gpu_lock_timeout}]
+        ${helpSection('REFOLDING - secondary validation')}
 
         ${refoldHelpText(params)}
+
+        ${helpSection('STRUCTURAL NOVELTY - database similarity')}
 
         FoldSeek (optional, enabled with --do_foldseek):
             --do_foldseek                 Enable FoldSeek structural similarity search on accepted designs
@@ -251,6 +254,20 @@ workflow BINDCRAFT {
             --foldseek_include_html_output  Include HTML report [default: false]
             --foldseek_cath_names_path    Path to local cath-names.txt (auto-downloaded if unset)
                                           CATH annotation is automatic when database name starts with "CATH"
+
+        ${helpSection('SITE CONFIGURATION')}
+
+            Shared with --method fold, and not knobs on any one step: the AlphaFold
+            database and weights locations (--af2_db_path, --af2_data_dir,
+            --af2_*_subpath, --af3_model_dir, --af3_db_dir, --esmfold2_weights_dir),
+            ColabFold DBs (--uniref30, --colabfold_envdb), the kernel caches,
+            --af3_flash_attention, --esmfold2_kernel_backend and --boltz_num_workers.
+            See --method fold --help for those.
+
+            --require_gpu           Fail tasks that go too slow without a GPU if no GPU is detected [default: ${params.require_gpu}]
+            --gpu_devices           GPU devices to use (comma-separated list or 'all') [default: ${params.gpu_devices}]
+            --gpu_slots_per_device  Concurrent tasks allowed per GPU [default: ${params.gpu_slots_per_device}]
+            --gpu_lock_timeout      Seconds a task waits for a free GPU [default: ${params.gpu_lock_timeout}]
 
         """.stripIndent()
         exit 1
@@ -487,7 +504,7 @@ workflow BINDCRAFT {
             params.refold_target_chain ?: 'A',
             refold_selection,
             refold_engines,
-            params.msa_method,
+            foldParams(params, 'msa_method'),
         )
         ch_refold_scores = REFOLD.out.scores
     }

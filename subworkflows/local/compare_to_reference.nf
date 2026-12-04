@@ -20,6 +20,8 @@ Two things make one join serve both:
 include { REFOLD_COMPARE_COMPLEX } from '../../modules/local/refold/refold_compare_complex'
 include { foldNamingTaskSamples } from '../../modules/local/fold/common/fold_naming'
 
+include { foldParams } from '../../modules/local/fold/common/fold_params'
+
 workflow COMPARE_TO_REFERENCE {
 
     take:
@@ -41,7 +43,7 @@ workflow COMPARE_TO_REFERENCE {
     // the engine's own sample label separates samples within one.
     ch_complex_models = ch_predictions
         .flatMap { meta, files ->
-            foldNamingTaskSamples(meta, files, params.af2_no_relax).collect { s ->
+            foldNamingTaskSamples(meta, files, foldParams(params, 'af2_no_relax')).collect { s ->
                 tuple(
                     [
                         id: meta.binder,

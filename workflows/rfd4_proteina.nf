@@ -95,11 +95,13 @@ include {
     refoldHelpText
     refoldSelection
 } from '../modules/local/common/refold_select_utils'
+include { helpSection } from '../modules/local/common/help_sections'
 // Needs the refold / fold-stack params declared above.
 include { REFOLD } from '../subworkflows/local/refold'
 include { FOLDSEEK_SEARCH } from '../subworkflows/local/foldseek_search'
 include { FOLDSEEK_PREPARE_QUERIES } from '../modules/local/foldseek/foldseek_prepare_queries'
 include { foldValidationValidate } from '../modules/local/fold/common/fold_validation'
+include { foldParams } from '../modules/local/fold/common/fold_params'
 
 workflow RFD4_PROTEINA {
 
@@ -109,8 +111,6 @@ workflow RFD4_PROTEINA {
         throw new Exception('--rfd4_config and --input_pdb are mutually exclusive. Use --rfd4_config (input paths are read from the spec) or --input_pdb with --contigs.')
     }
 
-    checkRefoldParamRenames(params, 'rfd4_proteina')
-
     // Show help message
     if (params.input_pdb == false && params.rfd4_config == false) {
         log.info(
@@ -118,6 +118,8 @@ workflow RFD4_PROTEINA {
         ==================================================================
         PROTEIN BINDER DESIGN PIPELINE - RFD4-Proteina
         ==================================================================
+
+        ${helpSection('DESIGN - generating binders')}
 
         Required (one of):
             --rfd4_config         Path to an RFD4-Proteina condition spec (YAML or JSON)
@@ -182,7 +184,11 @@ workflow RFD4_PROTEINA {
             --rfd4_target_chain   Target chain id in the generated complex [default: derived from --contigs or --rfd4_config, else A]
             --rfd4_binder_chain   Binder chain id in the generated complex [default: derived from --contigs or --rfd4_config, else B]
 
+        ${helpSection('REFOLDING - secondary validation')}
+
         ${refoldHelpText(params)}
+
+        ${helpSection('STRUCTURAL NOVELTY - database similarity')}
 
         FoldSeek structural search (optional, enabled with --do_foldseek):
             --do_foldseek                 Enable FoldSeek search on the same designs selected for full refolding
@@ -196,7 +202,15 @@ workflow RFD4_PROTEINA {
             --foldseek_include_html_output  Include HTML report [default: ${params.foldseek_include_html_output}]
             --foldseek_cath_names_path    Path to local cath-names.txt (auto-downloaded if unset)
 
-        Other options:
+        ${helpSection('SITE CONFIGURATION')}
+
+            Shared with --method fold, and not knobs on any one step: the AlphaFold
+            database and weights locations (--af2_db_path, --af2_data_dir,
+            --af2_*_subpath, --af3_model_dir, --af3_db_dir, --esmfold2_weights_dir),
+            ColabFold DBs (--uniref30, --colabfold_envdb), the kernel caches,
+            --af3_flash_attention, --esmfold2_kernel_backend and --boltz_num_workers.
+            See --method fold --help for those.
+
             --require_gpu           Fail tasks without a GPU [default: ${params.require_gpu}]
             --gpu_devices           GPU devices to use (comma-separated or 'all') [default: ${params.gpu_devices}]
             --gpu_slots_per_device  Concurrent tasks allowed per GPU [default: ${params.gpu_slots_per_device}]
@@ -207,6 +221,7 @@ workflow RFD4_PROTEINA {
         exit(1)
     }
 
+    checkRefoldParamRenames(params, 'rfd4_proteina')
     refold_engines = refoldEngines(params, 'rfd4_proteina', log)
     refold_selection = refoldSelection(params, 'rfd4_proteina', log)
 
@@ -394,7 +409,7 @@ workflow RFD4_PROTEINA {
             rfd4TargetChain,
             refold_selection,
             refold_engines,
-            params.msa_method,
+            foldParams(params, 'msa_method'),
         )
         ch_refold_scores = REFOLD.out.scores
     }

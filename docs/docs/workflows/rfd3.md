@@ -288,7 +288,7 @@ The workflow supports an optional **refold** step: independent validation of Ros
   Cap on how many designs are refolded. With `--refold_sort_by`, the best N; without it, the first N to be scored. A cap cannot stream, so it makes the refold wait for every design to be scored.
 
 - **`--colabfold_envdb`** / **`--uniref30`**  
-  Paths to ColabFold environmental and UniRef30 databases. Required when creating MSAs locally for RF3 (**`--rf3_create_target_msa`**) or for the refold (**`--create_target_msa`**) without an external MSA server.
+  Paths to ColabFold environmental and UniRef30 databases. Required when creating MSAs locally for RF3 (**`--rf3_create_target_msa`**) or for the refold (**`--refold_create_target_msa`**) without an external MSA server.
 
 !!! warning "Write `--refold_sort_by` with an `=`"
     Use `--refold_sort_by='pair_pae_min'` or `--refold_sort_by='-plddt'`. Without the `=`, Nextflow reads a leading `-` as the start of one of its own options.
@@ -296,7 +296,7 @@ The workflow supports an optional **refold** step: independent validation of Ros
 !!! warning "Behaviour change: `--refold_max` no longer implies a ranking"
     `--full_refold_filter_sort` used to default to `pair_pae_min`, so a capped refold took the best designs by that metric. Its replacement `--refold_sort_by` defaults to unset, so `--refold_max` on its own now takes the **first N designs to finish**, in whatever order that is. The run warns when a cap is set without a ranking. Add `--refold_sort_by='pair_pae_min'` to keep the old selection.
 
-The refold takes its MSA and template choices from the fold stack (`--create_target_msa`, `--target_msa`, `--use_msa_server`, `--msa_method`, `--templates`). The old refold-specific copies - `--refold_create_target_msa`, `--refold_use_msa_server`, `--refold_alignment`, `--refold_target_templates` - are gone, and a run that sets one stops with the replacement named. `--refold_target_fasta` is still there under its own name: it refolds the selected designs against a target other than the one they were built against, which is how a design made against a truncated construct is checked against the full-length protein. See [Target sequence configuration](../subworkflows/refold.md#target-sequence-configuration). The whole `--full_refold_*` family has been renamed to `--refold_*`.
+The refold takes its MSA and template choices from the fold stack, under their `--refold_` names here - `--refold_create_target_msa`, `--refold_target_msa`, `--refold_use_msa_server`, `--refold_msa_method`, `--refold_templates` - because in a design workflow the fold stack only ever runs for the refold. The unprefixed spellings (`--create_target_msa`, `--target_msa`, ...) are not read, and fail the run naming the one to use. Two older spellings remain an error: `--refold_alignment` is `--refold_target_msa` and `--refold_target_templates` is `--refold_templates`. `--refold_target_fasta` is still there under its own name: it refolds the selected designs against a target other than the one they were built against, which is how a design made against a truncated construct is checked against the full-length protein. See [Target sequence configuration](../subworkflows/refold.md#target-sequence-configuration). The whole `--full_refold_*` family has been renamed to `--refold_*`.
 
 #### RMSD (design vs refold)
 

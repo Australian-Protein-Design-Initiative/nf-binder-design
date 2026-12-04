@@ -6,6 +6,7 @@ engine input generators can always take it as a path input.
 */
 
 include { MATCH_FOLD_TEMPLATES } from '../../modules/local/fold/common/match_fold_templates'
+include { foldParams; foldParamsNameFor } from '../../modules/local/fold/common/fold_params'
 
 def templateFiles(spec) {
     def given = file(spec.toString())
@@ -20,10 +21,17 @@ workflow FOLD_TEMPLATES {
     ch_query_fastas // FASTA path(s) whose records may be templated
 
     main:
-    if (params.templates) {
-        def files = templateFiles(params.templates)
+    // Read once into a local: on 24.04.3 a workflow body that passes bare `params` to a
+    // function inside an `if` and again inside a `def` initialiser fails to compile with
+    // "Variable `params` already defined in the process scope".
+    // Not named `templates`: that is this workflow's emit name, and a local of the same
+    // name in the body shadows it ("Missing workflow output parameter: templates").
+    def templates_spec = foldParams(params, 'templates')
+    def templates_flag = foldParamsNameFor(params, 'templates')
+    if (templates_spec) {
+        def files = templateFiles(templates_spec)
         if (!files) {
-            error("--templates ${params.templates}: no .pdb / .cif files found")
+            error("--${templates_flag} ${templates_spec}: no .pdb / .cif files found")
         }
         MATCH_FOLD_TEMPLATES(files, ch_query_fastas.collect())
         ch_templates = MATCH_FOLD_TEMPLATES.out.templates

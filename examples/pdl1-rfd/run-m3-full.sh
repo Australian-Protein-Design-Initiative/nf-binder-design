@@ -10,7 +10,8 @@
 # run AlphaFold2 initial guess with 3 recycles
 
 # We refold designs (using Boltz-2):
-#  --refold_af2ig_filters="pae_interaction<=10;plddt_binder>=80"
+#  --refold_with='boltz'
+#  --refold_filter="pae_interaction<=10;plddt_binder>=80"
 # only for designs with AF2 initial guess scores: pae_interaction <= 10 and binder pLDDT >= 80
 # We refold a maximum of 100 designs:
 #  --refold_max=100
@@ -19,11 +20,11 @@
 # Rather than refold using the truncated target (PDL1.pdb) we use the full target sequence:
 #  --refold_target_fasta='input/full/3BIK_B.fasta'
 # and use full length target template(s) to improve the target prediction:
-#  --refold_target_templates='input/full/'
+#  --refold_templates='input/full/'
 
 # We can optionally run FoldSeek structural search on designs:
 #  --do_foldseek
-# If --foldseek_af2ig_filters is not set, it falls back to --refold_af2ig_filters:
+# If --foldseek_af2ig_filters is not set, it falls back to --refold_filter:
 #  --foldseek_af2ig_filters="pae_interaction<=15"   # override with broader filters if desired
 
 set -euo pipefail
@@ -44,13 +45,14 @@ nextflow run ${PIPELINE_DIR}/main.nf \
   --pmpnn_seqs_per_struct=2 \
   --pmpnn_relax_cycles=3 \
   --rfd_filters="rg<=20" \
-  --refold_af2ig_filters="pae_interaction<=10;plddt_binder>=80" \
+  --refold_with='boltz' \
+  --refold_filter="pae_interaction<=10;plddt_binder>=80" \
   --af2ig_recycle=3 \
   --refold_max=100 \
   --refold_use_msa_server=true \
   --refold_target_fasta='input/full/3BIK_B.fasta' \
-  --refold_target_templates='input/full/' \
-  --output_rmsd_aligned=true \
+  --refold_templates='input/full/' \
+  --refold_output_rmsd_aligned=true \
   -profile slurm,m3 \
   -resume
 

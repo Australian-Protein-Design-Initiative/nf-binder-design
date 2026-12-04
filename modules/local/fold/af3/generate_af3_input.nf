@@ -3,6 +3,8 @@
 // because the per-batch seed lives in the JSON (AF3 has no --seed CLI flag).
 include { af3InputModeArgs } from '../common/af3_input'
 
+include { foldParams } from '../common/fold_params'
+
 process GENERATE_AF3_INPUT {
     tag "${meta.id}${meta.fold_batch ? " batch${meta.fold_batch}" : ''}"
 
@@ -17,7 +19,7 @@ process GENERATE_AF3_INPUT {
 
     script:
     def template_chains = (meta.template_chains ?: []) as List
-    def templates_arg = params.templates \
+    def templates_arg = foldParams(params, 'templates') \
         ? "--templates-dir ${templates}" + (template_chains ? " --template-chains ${template_chains.join(' ')}" : '') \
         : ''
     // Germinal parity: see generate_af3_input_complex.nf for why these two modes exist.

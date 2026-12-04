@@ -20,8 +20,8 @@ nextflow run ${PIPELINE_DIR}/main.nf \
   --refold_filter 'rfd4_ppi_pass>=1' \
   --refold_sort_by='-rfd4_oracle_ppi_overall_iptm' \
   --refold_max=2 \
-  --n_predictions=1 \
-  --use_msa_server \
-  --consensus_metric=ipsae \
+  --refold_n_predictions=1 \
+  --refold_use_msa_server \
+  --refold_consensus_metric=ipsae \
   -profile local \
   -resume

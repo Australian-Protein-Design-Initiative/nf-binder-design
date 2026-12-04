@@ -1,0 +1,151 @@
+nextflow_function {
+
+    name "fold_validation refold_ lookups"
+    script "modules/local/fold/common/fold_validation.nf"
+    function "foldValidationValidate"
+
+    // One rule: where a refold_ copy is declared, that is the only name read. These
+    // tests are what fails if a flag is checked on a name the run never set, or if
+    // a design-time value leaks into the refold's validation.
+
+    // The plain-name half of the rule is covered in fold_params.nf.test rather than
+    // here: a params block cannot express it, because these tests load the design
+    // workflows' conf/refold_fold_stack.config and so always have the refold_ copy
+    // declared. That is exactly the behaviour being checked.
+
+    test("the refold_ copy is checked, and named, where it is declared") {
+        when {
+            params {
+                refold_protenix_batch_size = 0
+            }
+            function {
+                """
+                input[0] = params
+                input[1] = ['protenix']
+                input[2] = [checkColabfoldDbs: false]
+                """
+            }
+        }
+        then {
+            assert function.success
+            def errors = function.result[0]
+            assert errors.any { it.contains('--refold_protenix_batch_size must be >= 1') }
+        }
+    }
+
+    test("a declared refold_ copy shuts out the plain name entirely") {
+        when {
+            params {
+                protenix_batch_size = 0
+                refold_protenix_batch_size = 1
+            }
+            function {
+                """
+                input[0] = params
+                input[1] = ['protenix']
+                input[2] = [checkColabfoldDbs: false]
+                """
+            }
+        }
+        then {
+            assert function.success
+            def errors = function.result[0]
+            assert !errors.any { it.contains('protenix_batch_size') }
+        }
+    }
+
+    test("af2_keep_models errors name the refold_ copy where it is declared") {
+        when {
+            params {
+                af2_keep_models = 'best'
+                refold_af2_keep_models = 'nonsense'
+            }
+            function {
+                """
+                input[0] = params
+                input[1] = ['af2']
+                input[2] = [checkColabfoldDbs: false]
+                """
+            }
+        }
+        then {
+            assert function.success
+            def errors = function.result[0]
+            assert errors.any { it.contains("--refold_af2_keep_models must be 'all' or 'best'") }
+        }
+    }
+
+    test("af3 literal-seed warning reads refold_af3_batch_size and names refold_af3_seeds") {
+        when {
+            params {
+                af3_model_dir = "${projectDir}/tests/data/refold"
+                refold_af3_seeds = '1,2,3'
+                refold_af3_batch_size = 2
+                refold_n_predictions = 5
+            }
+            function {
+                """
+                input[0] = params
+                input[1] = ['af3']
+                input[2] = [checkColabfoldDbs: false]
+                """
+            }
+        }
+        then {
+            assert function.success
+            def warnings = function.result[1]
+            assert warnings.any {
+                it.contains('--refold_af3_seeds') \
+                    && it.contains('--refold_n_predictions') \
+                    && it.contains('3 seed(s) x 2 diffusion samples = 6')
+            }
+        }
+    }
+
+    test("mmseqs2_colabfold missing DB error names refold_use_remote_server") {
+        when {
+            params {
+                refold_msa_method = 'mmseqs2_colabfold'
+                refold_use_remote_server = false
+            }
+            function {
+                """
+                input[0] = params
+                input[1] = ['boltz']
+                input[2] = [checkColabfoldDbs: true]
+                """
+            }
+        }
+        then {
+            assert function.success
+            def errors = function.result[0]
+            assert errors.any {
+                it.contains('--refold_msa_method') && it.contains('--refold_use_remote_server true')
+            }
+        }
+    }
+
+    test("af3 data pipeline errors name refold_af3_templates and refold_af3_run_data_pipeline") {
+        when {
+            params {
+                af3_model_dir = "${projectDir}/tests/data/refold"
+                refold_af3_templates = 'search'
+                refold_af3_run_data_pipeline = false
+            }
+            function {
+                """
+                input[0] = params
+                input[1] = ['af3']
+                input[2] = [checkColabfoldDbs: false]
+                """
+            }
+        }
+        then {
+            assert function.success
+            def errors = function.result[0]
+            assert errors.any {
+                it.contains('--refold_af3_templates search') && it.contains('--refold_af3_run_data_pipeline true')
+            }
+        }
+    }
+}
