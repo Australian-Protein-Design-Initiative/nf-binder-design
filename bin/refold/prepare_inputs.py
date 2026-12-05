@@ -74,24 +74,31 @@ def _design_id(path: Path) -> str:
 
 
 def collect_sequences(
-    structures: List[Path], binder_chain: str, target_chains: List[str]
+    structures: List[Path], binder_chains: List[str], target_chains: List[str]
 ) -> Dict[str, Dict[str, object]]:
-    """Return {design_id: {"binder": seq, "targets": {chain: seq}}} per readable design.
+    """Return {design_id: {"binders": {chain: seq}, "targets": {chain: seq}}} per design.
 
     pdb_to_fasta reads amino-acid residues only, so a requested target chain holding
     a nucleic acid, glycan, ligand or ion simply has no entry here. That is reported
     once by target_polymer_chains() rather than per design.
+
+    Every requested binder chain must be present. A design missing one is a design of
+    a different shape from the rest, and the refold writes one record per binder chain
+    per design: letting it through would shift every later chain letter by one.
     """
     mod = _load_pdb_to_fasta()
     out: Dict[str, Dict[str, object]] = {}
-    wanted = [binder_chain] + list(target_chains)
+    wanted = list(binder_chains) + list(target_chains)
     for path in structures:
         chains = mod.get_chain_sequences(str(path), wanted)
         design_id = _design_id(path)
-        binder = chains.get(binder_chain)
-        if not binder:
-            logging.warning("%s: no chain %s, skipping", path.name, binder_chain)
+        missing = [c for c in binder_chains if not chains.get(c)]
+        if missing:
+            logging.warning(
+                "%s: no binder chain %s, skipping", path.name, ",".join(missing)
+            )
             continue
+        binders = {c: chains[c] for c in binder_chains}
         targets = {c: chains[c] for c in target_chains if chains.get(c)}
         if not targets:
             logging.warning(
@@ -100,7 +107,7 @@ def collect_sequences(
                 ",".join(target_chains),
             )
             continue
-        out[design_id] = {"binder": binder, "targets": targets}
+        out[design_id] = {"binders": binders, "targets": targets}
     return out
 
 
@@ -237,7 +244,11 @@ def main() -> int:
         nargs="+",
         help="Design complexes (.pdb/.cif, optionally gzipped), or directories of them",
     )
-    parser.add_argument("--binder-chain", required=True, help="Binder chain id in the design")
+    parser.add_argument(
+        "--binder-chain",
+        required=True,
+        help="Binder chain id(s) in the design, comma-separated for a multi-chain binder",
+    )
     parser.add_argument(
         "--target-chain",
         required=True,
@@ -254,6 +265,18 @@ def main() -> int:
     )
     parser.add_argument("--targets-out", default="targets.fasta")
     parser.add_argument("--binders-out", default="binders.fasta")
+    parser.add_argument(
+        "--binder-fasta-dir",
+        default="binder_fastas",
+        help="Directory for the per-design binder FASTAs, one file per design holding "
+        "its binder chains in --binder-chain order",
+    )
+    parser.add_argument(
+        "--binder-chains-out",
+        default="binder_chains.tsv",
+        help="record_id -> design_id, design_chain for the binder FASTA, so the "
+        "refold can group a multi-chain design's records back together",
+    )
     parser.add_argument(
         "--target-chains-out",
         default="target_chains.tsv",
@@ -286,13 +309,19 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 
     binder_chains = [c for c in args.binder_chain.split(",") if c]
-    if len(binder_chains) != 1:
+    if not binder_chains:
+        raise SystemExit("--binder-chain is empty")
+    duplicate = [c for c in binder_chains if binder_chains.count(c) > 1]
+    if duplicate:
         raise SystemExit(
-            f"--binder-chain {args.binder_chain}: refolding takes exactly one binder "
-            "chain. Multi-chain designs are not supported yet "
-            "(plans/refold-whole-target-structure.md phase 4)."
+            f"--binder-chain {args.binder_chain}: chain {duplicate[0]} is named twice"
         )
-    binder_chain = binder_chains[0]
+    overlap = [c for c in binder_chains if c in args.target_chain.split(",")]
+    if overlap:
+        raise SystemExit(
+            f"--binder-chain and --target-chain both name chain {overlap[0]}: a chain "
+            "is either designed or held fixed, and folding it twice would duplicate it."
+        )
     target_chains = [c for c in args.target_chain.split(",") if c]
     if not target_chains:
         raise SystemExit("--target-chain is empty")
@@ -303,11 +332,11 @@ def main() -> int:
         logging.error("no structures found in %s", args.structures)
         return 1
 
-    sequences = collect_sequences(structures, binder_chain, target_chains)
+    sequences = collect_sequences(structures, binder_chains, target_chains)
     if not sequences:
         logging.error(
-            "no design had chain %s and at least one of the target chains %s",
-            binder_chain,
+            "no design had binder chain(s) %s and at least one of the target chains %s",
+            ",".join(binder_chains),
             ",".join(target_chains),
         )
         return 1
@@ -356,10 +385,41 @@ def main() -> int:
         else [f"{args.target_id}_{c}" for c in polymer_chains]
     )
     write_fasta(Path(args.targets_out), list(zip(names, target_seqs)))
-    write_fasta(
-        Path(args.binders_out),
-        [(design_id, sequences[design_id]["binder"]) for design_id in sorted(sequences)],
-    )
+    # One record per binder chain per design, designs in id order and chains in
+    # --binder-chain order: the pair FASTA is written target chains first then these,
+    # and every engine assigns chain letters positionally from that order. A
+    # single-chain binder keeps the bare design id as its record name, so the
+    # two-chain refold that every existing run does writes the same FASTA as before.
+    binder_records = []
+    binder_rows = []
+    for design_id in sorted(sequences):
+        for chain in binder_chains:
+            name = design_id if len(binder_chains) == 1 else f"{design_id}_{chain}"
+            binder_records.append((name, sequences[design_id]["binders"][chain]))
+            binder_rows.append((name, design_id, chain))
+    write_fasta(Path(args.binders_out), binder_records)
+    # One FASTA per design as well as the combined one: a multi-chain binder is an
+    # assembly, and the refold folds it as such. Written here rather than split out of
+    # the combined file downstream because this is where the chain order is known -
+    # record order in a FASTA is the only thing that decides chain lettering, and
+    # recovering it from record names would mean parsing ids back apart.
+    per_design = Path(args.binder_fasta_dir)
+    per_design.mkdir(parents=True, exist_ok=True)
+    for design_id in sorted(sequences):
+        write_fasta(
+            per_design / f"{design_id}.fasta",
+            [
+                (
+                    design_id if len(binder_chains) == 1 else f"{design_id}_{chain}",
+                    sequences[design_id]["binders"][chain],
+                )
+                for chain in binder_chains
+            ],
+        )
+    with open(args.binder_chains_out, "w") as handle:
+        handle.write("record_id\tdesign_id\tdesign_chain\n")
+        for name, design_id, chain in binder_rows:
+            handle.write(f"{name}\t{design_id}\t{chain}\n")
     with open(args.dropped_chains_out, "w") as handle:
         for chain in dropped_chains:
             handle.write(f"{chain}\n")
@@ -368,8 +428,10 @@ def main() -> int:
         for name, chain in zip(names, polymer_chains):
             handle.write(f"{name}\t{chain}\n")
     logging.info(
-        "wrote %d binder records against 1 target of %d chain(s): %s",
+        "wrote %d designs x %d binder chain(s) (%s) against 1 target of %d chain(s): %s",
         len(sequences),
+        len(binder_chains),
+        ",".join(binder_chains),
         len(polymer_chains),
         ",".join(polymer_chains),
     )
