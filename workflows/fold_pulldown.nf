@@ -266,6 +266,9 @@ workflow FOLD_PULLDOWN {
         params.binder_templates \
             ? ch_targets_fasta.mix(ch_binders_fasta)
             : ch_targets_fasta,
+        // --method fold_pulldown folds the FASTAs it is given; there is no designed
+        // assembly to read non-polymer entities or bonds out of.
+        Channel.value(file("${projectDir}/assets/dummy_files/no_fold_spec.json")),
     )
 
     // --complex_structures: compare every predicted complex back to the complex its

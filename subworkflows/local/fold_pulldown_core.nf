@@ -30,6 +30,7 @@ workflow FOLD_PULLDOWN_CORE {
     methods         // List<String>
     msa_method      // 'jackhmmer_af2' | 'mmseqs2_colabfold'
     ch_template_src // channel of paths to search for templates (may be empty)
+    ch_spec         // value: AF3 JSON to overlay, or the no_fold_spec.json placeholder
 
     main:
 
@@ -56,6 +57,7 @@ workflow FOLD_PULLDOWN_CORE {
         FOLD_TEMPLATES.out.templates,
         methods,
         '',
+        ch_spec,
     )
 
     FOLD_PULLDOWN_MERGE_SCORES(FOLD_PREDICT.out.scores, ch_pairs_tsv)

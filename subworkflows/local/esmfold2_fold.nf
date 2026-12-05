@@ -44,6 +44,7 @@ workflow ESMFOLD2_FOLD {
     take:
     ch_for_esmfold2 // monomer: tuple(meta, fasta, a3m); multimer: tuple(meta, fasta, [paired...+unpaired...])
     tool            // 'esmfold2' | 'esmfold2_fast'
+    ch_spec         // value: REFOLD_SPEC's AF3 JSON, or the no_fold_spec.json placeholder
     // publish_label keeps two fold runs that share an output directory apart: the refold
     // folds the complexes and then the binder monomers, and both write their per-engine
     // score table to the same storeDir. Without a label the second overwrites the first,
@@ -125,12 +126,12 @@ workflow ESMFOLD2_FOLD {
     }
 
     if (is_fast) {
-        ESMFOLD2_FAST_PROCESS(ch_batched)
+        ESMFOLD2_FAST_PROCESS(ch_batched, ch_spec)
         ch_predictions = ESMFOLD2_FAST_PROCESS.out.predictions
         ch_confidence_json = ESMFOLD2_FAST_PROCESS.out.confidence_json
     }
     else {
-        ESMFOLD2_PROCESS(ch_batched)
+        ESMFOLD2_PROCESS(ch_batched, ch_spec)
         ch_predictions = ESMFOLD2_PROCESS.out.predictions
         ch_confidence_json = ESMFOLD2_PROCESS.out.confidence_json
     }

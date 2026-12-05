@@ -56,6 +56,16 @@ include { foldNamingTaskSamples } from '../../modules/local/fold/common/fold_nam
 
 include { foldParams } from '../../modules/local/fold/common/fold_params'
 
+// The FOLD_PREDICT engines that read REFOLD_SPEC's folding spec, and so fold the
+// target's non-polymer entities and the bonds holding them on. Everything else gets
+// the polymer chains alone, which is what makes a glycan chain "unsupported" for it.
+// openfold3 is deliberately absent: its input format rejects a multi-CCD entity
+// outright (NotImplementedError), so it has to keep failing the capability check
+// rather than fold a glycan it cannot represent.
+def foldSpecEngines() {
+    return ['esmfold2', 'esmfold2_fast']
+}
+
 workflow REFOLD {
 
     take:
@@ -118,6 +128,13 @@ workflow REFOLD {
         ch_bonds_from,
     )
 
+    // A value channel, two ways: .first() so the one spec broadcasts to every fold task
+    // rather than being consumed by the first, and .ifEmpty so a run whose designs are
+    // PDBs - where REFOLD_SPEC never executes - still folds, with nothing to overlay.
+    ch_fold_spec = REFOLD_SPEC.out.spec
+        .ifEmpty(file("${projectDir}/assets/dummy_files/no_fold_spec.json"))
+        .first()
+
     REFOLD_PREPARE_INPUTS(
         ch_refold_inputs.map { structures, _ids -> structures },
         ch_refold_inputs.map { _structures, ids -> ids },
@@ -125,6 +142,7 @@ workflow REFOLD {
         target_chains,
         params.refold_target_id,
         ch_target_fasta,
+        engines.findAll { !(it in foldSpecEngines()) },
     )
 
     // The design chains that actually made it into targets.fasta, in record order.
@@ -174,6 +192,11 @@ workflow REFOLD {
         foldParams(params, 'binder_templates')
             ? REFOLD_PREPARE_INPUTS.out.targets.mix(REFOLD_PREPARE_INPUTS.out.binders)
             : REFOLD_PREPARE_INPUTS.out.targets,
+        // The designed assembly's non-polymer entities, bonds and modifications, for
+        // the engines that can fold them. The spec is in the design's chain lettering
+        // and the pair FASTA in positional lettering; bin/fold/fold_spec.py joins the
+        // two by sequence. Engines that cannot carry any of it ignore the file.
+        ch_fold_spec,
     )
 
     // Model expansion, the prediction-to-design join and the comparison itself are

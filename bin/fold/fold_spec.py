@@ -1,0 +1,213 @@
+#!/usr/bin/env python
+# /// script
+# requires-python = ">=3.10"
+# ///
+
+"""
+Overlay an AlphaFold3 input spec onto a fold input built from a pair FASTA.
+
+`REFOLD_SPEC` writes the whole designed assembly as an AF3 JSON: every polymer
+chain, every non-polymer entity (glycans, ligands, ions) and the covalent bonds
+between them. The refold itself folds from a pair FASTA, which carries protein
+sequences and nothing else. This module is the join: it reads the spec's
+non-polymer entities, modifications and bonds and expresses them in the fold
+input's own chain lettering, so an engine that can carry them gets them.
+
+**The remap is a chain-letter relabel, nothing more.** The spec's residue
+positions are 1-based into each chain's own sequence, and `bin/pdb_to_fasta.py`
+reads the same residues from the same coordinates in the same order, so a
+position means the same thing on both sides. Only the letters differ: the spec is
+in the design's lettering, the fold input is in positional lettering.
+
+Chains are matched **by sequence**, not by position. That is what makes the
+mapping checkable rather than assumed - a wrong guess shows up as an unmatched
+chain instead of a bond on the wrong protein. `X` matches anything on either
+side, since a modified or unknown residue is `X` in one file and the parent
+letter in the other.
+
+The spec is built from ONE design, so its binder chain matches no other design's
+binder and drops out; the fold input supplies the binder. Bonds that touch a
+dropped chain are dropped with it and reported - a binder's own disulphide is a
+property of that design, not of the run, and cannot be carried to a sibling with
+a different sequence.
+"""
+
+from __future__ import annotations
+
+import logging
+import string
+from dataclasses import dataclass, field
+from typing import Dict, Iterator, List, Optional, Sequence, Tuple
+
+log = logging.getLogger(__name__)
+
+CHAIN_IDS = string.ascii_uppercase
+POLYMER_KEYS = ("protein", "rna", "dna")
+
+
+@dataclass
+class NonPolymerEntity:
+    """One non-polymer chain, in the fold input's lettering."""
+
+    chain_id: str
+    spec_chain_id: str
+    ccd_codes: Optional[List[str]] = None
+    smiles: Optional[str] = None
+
+
+@dataclass
+class SpecBond:
+    """A covalent bond, in the fold input's lettering. Positions are 1-based."""
+
+    chain_id1: str
+    res1: int
+    atom1: str
+    chain_id2: str
+    res2: int
+    atom2: str
+
+
+@dataclass
+class Overlay:
+    chain_map: Dict[str, str] = field(default_factory=dict)
+    entities: List[NonPolymerEntity] = field(default_factory=list)
+    bonds: List[SpecBond] = field(default_factory=list)
+    # fold chain id -> [(1-based position, CCD code)]
+    modifications: Dict[str, List[Tuple[int, str]]] = field(default_factory=dict)
+    dropped_bonds: List[list] = field(default_factory=list)
+    unmatched_spec_chains: List[str] = field(default_factory=list)
+    unmatched_run_chains: List[str] = field(default_factory=list)
+
+    def __bool__(self) -> bool:
+        return bool(self.entities or self.bonds or self.modifications)
+
+
+def _entity_ids(entity: dict) -> List[str]:
+    ids = entity.get("id")
+    return [ids] if isinstance(ids, str) else list(ids or [])
+
+
+def iter_spec_chains(spec: dict) -> Iterator[Tuple[str, str, dict]]:
+    """(kind, chain_id, entity) per chain, expanding entities that list several ids."""
+    for item in spec.get("sequences", []) or []:
+        for kind, entity in item.items():
+            for chain_id in _entity_ids(entity):
+                yield kind, chain_id, entity
+
+
+def sequences_match(a: str, b: str) -> bool:
+    """Same length and same residues, with `X` on either side matching anything."""
+    return len(a) == len(b) and all(x == y or "X" in (x, y) for x, y in zip(a, b))
+
+
+def build_overlay(
+    spec: dict,
+    run_sequences: Sequence[str],
+    chain_ids: Sequence[str] = CHAIN_IDS,
+) -> Overlay:
+    """Express `spec`'s entities and bonds in the lettering of a fold input.
+
+    `run_sequences` are the fold input's protein chains in record order; they take
+    `chain_ids` by position, and the non-polymer entities take the ids after them.
+    """
+    polymers = [(cid, ent) for kind, cid, ent in iter_spec_chains(spec) if kind in POLYMER_KEYS]
+    nonpolymers = [(cid, ent) for kind, cid, ent in iter_spec_chains(spec) if kind == "ligand"]
+
+    needed = len(run_sequences) + len(nonpolymers)
+    if needed > len(chain_ids):
+        raise ValueError(
+            f"{len(run_sequences)} protein chain(s) plus {len(nonpolymers)} non-polymer "
+            f"entity(ies) is {needed} chains, more than the {len(chain_ids)} available"
+        )
+
+    overlay = Overlay()
+    matched: Dict[str, dict] = {}
+    for run_id, sequence in zip(chain_ids, run_sequences):
+        for spec_id, entity in polymers:
+            if spec_id in matched:
+                continue
+            if sequences_match(str(entity.get("sequence", "")), sequence):
+                overlay.chain_map[spec_id] = run_id
+                matched[spec_id] = entity
+                break
+        else:
+            overlay.unmatched_run_chains.append(run_id)
+    overlay.unmatched_spec_chains = [cid for cid, _ in polymers if cid not in matched]
+
+    for offset, (spec_id, entity) in enumerate(nonpolymers):
+        chain_id = chain_ids[len(run_sequences) + offset]
+        overlay.chain_map[spec_id] = chain_id
+        overlay.entities.append(
+            NonPolymerEntity(
+                chain_id=chain_id,
+                spec_chain_id=spec_id,
+                ccd_codes=list(entity["ccdCodes"]) if entity.get("ccdCodes") else None,
+                smiles=entity.get("smiles"),
+            )
+        )
+
+    for spec_id, entity in matched.items():
+        mods = entity.get("modifications") or []
+        if mods:
+            # AF3 names these per polymer type: ptmPosition/ptmType on a protein,
+            # basePosition/modificationType on a nucleic acid.
+            overlay.modifications[overlay.chain_map[spec_id]] = [
+                (
+                    int(m.get("ptmPosition", m.get("basePosition"))),
+                    str(m.get("ptmType", m.get("modificationType"))),
+                )
+                for m in mods
+            ]
+
+    for bond in spec.get("bondedAtomPairs", []) or []:
+        (c1, r1, a1), (c2, r2, a2) = bond
+        if c1 not in overlay.chain_map or c2 not in overlay.chain_map:
+            overlay.dropped_bonds.append(bond)
+            continue
+        overlay.bonds.append(
+            SpecBond(overlay.chain_map[c1], int(r1), str(a1),
+                     overlay.chain_map[c2], int(r2), str(a2))
+        )
+
+    _report(overlay, polymers, matched)
+    return overlay
+
+
+def _report(overlay: Overlay, polymers, matched) -> None:
+    for spec_id, run_id in sorted(overlay.chain_map.items()):
+        log.info("spec chain %s -> fold chain %s", spec_id, run_id)
+    if overlay.unmatched_spec_chains:
+        log.info(
+            "spec chain(s) %s match no chain in this fold input and are left out - "
+            "normally the binder of the design the spec was built from",
+            ",".join(overlay.unmatched_spec_chains),
+        )
+    if overlay.dropped_bonds:
+        log.warning(
+            "%d bond(s) dropped: they touch a chain that is not in this fold input. %s",
+            len(overlay.dropped_bonds),
+            "; ".join(
+                f"{b[0][0]}:{b[0][1]}:{b[0][2]}-{b[1][0]}:{b[1][1]}:{b[1][2]}"
+                for b in overlay.dropped_bonds
+            ),
+        )
+    # Identical sequences make the match ambiguous: either copy satisfies it, and
+    # which one gets the glycan is then decided by spec order rather than by
+    # anything in the data.
+    bonded = {b.chain_id1 for b in overlay.bonds} | {b.chain_id2 for b in overlay.bonds}
+    seqs = [str(e.get("sequence", "")) for cid, e in polymers if cid in matched]
+    ambiguous = sorted(
+        {
+            overlay.chain_map[cid]
+            for cid, e in polymers
+            if cid in matched
+            and seqs.count(str(e.get("sequence", ""))) > 1
+            and overlay.chain_map[cid] in bonded
+        }
+    )
+    if ambiguous:
+        log.warning(
+            "chain(s) %s carry a bond and share their sequence with another chain, so "
+            "which copy got which bond is decided by the order they appear in the spec",
+            ",".join(ambiguous),
+        )

@@ -50,6 +50,8 @@ workflow FOLD {
         FOLD_TEMPLATES.out.templates,
         methods,
         publish_label,
+        // No assembly to overlay: --method fold folds the chains it is given.
+        Channel.value(file("${projectDir}/assets/dummy_files/no_fold_spec.json")),
     )
 
     emit:

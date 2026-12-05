@@ -443,6 +443,28 @@ nextflow_pipeline {
         }
     }
 
+    // The refold hands REFOLD_SPEC's AF3 JSON down to the engines that can overlay its
+    // non-polymer entities and bonds, which esmfold2 is and boltz is not. Both the
+    // spec-carrying and the placeholder path have to build.
+    test("rfd4_proteina method compiles with an esmfold2 refold carrying the spec") {
+        options "-preview"
+        when {
+            params {
+                method = "rfd4_proteina"
+                input_pdb = "${projectDir}/tests/data/rfd/glp1_peptide.pdb"
+                contigs = "A1-30, /0, 10-20"
+                hotspot_res = "A10"
+                rfd4_n_designs = 2
+                refold_with = "esmfold2"
+                refold_binder_monomer = true
+                outdir = "${outputDir}"
+            }
+        }
+        then {
+            assert workflow.success
+        }
+    }
+
     // The rfd4_proteina refold selects on the inline RFD4-Proteina metrics joined to the
     // structural scores --rfd4_filters writes, so build the DAG with both in play.
     test("rfd4_proteina method compiles with a refold filtered on inline metrics") {

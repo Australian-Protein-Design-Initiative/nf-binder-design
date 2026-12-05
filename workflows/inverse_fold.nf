@@ -335,6 +335,7 @@ workflow INVERSE_FOLD {
             refold_engines,
             foldParams(params, 'msa_method'),
             ch_pulldown_template_src,
+            Channel.value(file("${projectDir}/assets/dummy_files/no_fold_spec.json")),
         )
 
         ch_binder_refs = ch_binders.map { meta, _fasta ->
