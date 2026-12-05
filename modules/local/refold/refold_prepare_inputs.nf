@@ -6,8 +6,10 @@
 // chain and target_chains.tsv says which design chain each record came from, since a
 // non-polymer chain (a glycan) has no sequence, which is an error unless
 // --refold_drop_unsupported_entities says to refold without it; dropped_chains.txt then
-// names what went missing. Downstream comparisons superimpose on the chains in
-// target_chains.tsv, not on the ones that were asked for.
+// names what went missing. An engine that reads REFOLD_SPEC's folding spec folds that
+// chain anyway, so it counts as missing only for the engines that do not. Downstream
+// comparisons superimpose on the chains in target_chains.tsv, not on the ones that
+// were asked for.
 //
 // With --refold_target_fasta the target comes from that file instead, which is how a
 // design made against a truncated construct is refolded against the full-length
@@ -35,6 +37,10 @@ process REFOLD_PREPARE_INPUTS {
     // The target to fold against, when it is not the one in the designs. The
     // empty placeholder means "read it back out of the designs", as before.
     path target_fasta
+    // The selected engines that do NOT read REFOLD_SPEC's folding spec, so a chain
+    // with no FASTA sequence really is absent from what they fold. Empty means every
+    // engine in this run carries it, and then nothing is dropped.
+    val entities_missing_from
 
     output:
     path 'targets.fasta', emit: targets
@@ -62,6 +68,7 @@ process REFOLD_PREPARE_INPUTS {
     def b_list = (binder_chains instanceof List) ? binder_chains : [binder_chains.toString()]
     def t_list = (target_chains instanceof List) ? target_chains : [target_chains.toString()]
     def target_fasta_arg = target_fasta.name == 'no_refold_target.fasta' ? '' : "--target-fasta '${target_fasta}'"
+    def missing_list = (entities_missing_from instanceof List) ? entities_missing_from : [entities_missing_from.toString()]
     """
     set -euo pipefail
 
@@ -77,6 +84,7 @@ process REFOLD_PREPARE_INPUTS {
         --binders-out binders.fasta \\
         --target-chains-out target_chains.tsv \\
         --dropped-chains-out dropped_chains.txt \\
-        --on-unsupported '${params.refold_drop_unsupported_entities ? 'drop' : 'error'}'
+        --on-unsupported '${params.refold_drop_unsupported_entities ? 'drop' : 'error'}' \\
+        --entities-missing-from '${missing_list.findAll { it }.join(',')}'
     """
 }

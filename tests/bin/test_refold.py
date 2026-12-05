@@ -140,6 +140,35 @@ def test_a_non_polymer_target_chain_can_be_dropped_on_request(
     assert "target chain(s) E have no amino-acid sequence" in caplog.text
 
 
+def test_a_non_polymer_chain_every_engine_folds_is_not_dropped(
+    multichain_designs: Path, caplog
+):
+    # esmfold2 reads the folding spec, so chain E is absent from targets.fasta but
+    # present in the prediction. Erroring here, or stamping the score rows with it,
+    # would both describe a loss that did not happen.
+    sequences = prepare.collect_sequences(
+        sorted(multichain_designs.glob("*.pdb")), "B", ["A", "C", "E"]
+    )
+    with caplog.at_level("INFO"):
+        kept, dropped = prepare.target_polymer_chains(
+            sequences, ["A", "C", "E"], "error", []
+        )
+    assert kept == ["A", "C"]
+    assert dropped == []
+    assert "folds them from the spec" in caplog.text
+
+
+def test_a_non_polymer_chain_one_engine_cannot_fold_still_stops_the_run(
+    multichain_designs: Path,
+):
+    sequences = prepare.collect_sequences(
+        sorted(multichain_designs.glob("*.pdb")), "B", ["A", "C", "E"]
+    )
+    with pytest.raises(SystemExit) as excinfo:
+        prepare.target_polymer_chains(sequences, ["A", "C", "E"], "error", ["boltz"])
+    assert "with boltz" in str(excinfo.value)
+
+
 def test_a_multi_chain_binder_is_refused(designs: Path, monkeypatch):
     # Phase 4 work; refusing beats folding only the first binder chain.
     monkeypatch.setattr(
