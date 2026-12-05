@@ -86,23 +86,23 @@ def multichain_designs(tmp_path: Path) -> Path:
 
 
 def test_binder_record_per_design_named_after_the_file(designs: Path, tmp_path: Path):
-    sequences = prepare.collect_sequences(sorted(designs.glob("*.pdb")), "B", ["A"])
+    sequences = prepare.collect_sequences(sorted(designs.glob("*.pdb")), ["B"], ["A"])
     assert set(sequences) == {"rfd4_x_0", "rfd4_x_1"}
-    assert sequences["rfd4_x_0"]["binder"] == "AG"
-    assert sequences["rfd4_x_1"]["binder"] == "SA"
+    assert sequences["rfd4_x_0"]["binders"] == {"B": "AG"}
+    assert sequences["rfd4_x_1"]["binders"] == {"B": "SA"}
 
 
 def test_target_is_shared_across_designs(designs: Path):
-    sequences = prepare.collect_sequences(sorted(designs.glob("*.pdb")), "B", ["A"])
+    sequences = prepare.collect_sequences(sorted(designs.glob("*.pdb")), ["B"], ["A"])
     assert {v["targets"]["A"] for v in sequences.values()} == {"AG"}
     assert prepare.consensus_targets(sequences, ["A"]) == {"A": "AG"}
 
 
 def test_consensus_target_takes_the_majority_and_warns(caplog):
     sequences = {
-        "a": {"binder": "A", "targets": {"A": "AG"}},
-        "b": {"binder": "A", "targets": {"A": "AG"}},
-        "c": {"binder": "A", "targets": {"A": "AGS"}},
+        "a": {"binders": {"B": "A"}, "targets": {"A": "AG"}},
+        "b": {"binders": {"B": "A"}, "targets": {"A": "AG"}},
+        "c": {"binders": {"B": "A"}, "targets": {"A": "AGS"}},
     }
     assert prepare.consensus_targets(sequences, ["A"]) == {"A": "AG"}
     assert "disagree on the sequence of target chain A" in caplog.text
@@ -110,17 +110,17 @@ def test_consensus_target_takes_the_majority_and_warns(caplog):
 
 def test_every_target_chain_is_read(multichain_designs: Path):
     sequences = prepare.collect_sequences(
-        sorted(multichain_designs.glob("*.pdb")), "B", ["A", "C"]
+        sorted(multichain_designs.glob("*.pdb")), ["B"], ["A", "C"]
     )
     assert sequences["rfd4_m_0"]["targets"] == {"A": "AG", "C": "SSA"}
-    assert sequences["rfd4_m_0"]["binder"] == "AG"
+    assert sequences["rfd4_m_0"]["binders"] == {"B": "AG"}
 
 
 def test_a_non_polymer_target_chain_stops_the_run(multichain_designs: Path):
     # The glycan chain E has no polymer residues, so a FASTA cannot carry it, and
     # refolding without it would score a complex the binder was not designed against.
     sequences = prepare.collect_sequences(
-        sorted(multichain_designs.glob("*.pdb")), "B", ["A", "C", "E"]
+        sorted(multichain_designs.glob("*.pdb")), ["B"], ["A", "C", "E"]
     )
     with pytest.raises(SystemExit) as excinfo:
         prepare.target_polymer_chains(sequences, ["A", "C", "E"])
@@ -132,7 +132,7 @@ def test_a_non_polymer_target_chain_can_be_dropped_on_request(
     multichain_designs: Path, caplog
 ):
     sequences = prepare.collect_sequences(
-        sorted(multichain_designs.glob("*.pdb")), "B", ["A", "C", "E"]
+        sorted(multichain_designs.glob("*.pdb")), ["B"], ["A", "C", "E"]
     )
     kept, dropped = prepare.target_polymer_chains(sequences, ["A", "C", "E"], "drop")
     assert kept == ["A", "C"]
@@ -147,7 +147,7 @@ def test_a_non_polymer_chain_every_engine_folds_is_not_dropped(
     # present in the prediction. Erroring here, or stamping the score rows with it,
     # would both describe a loss that did not happen.
     sequences = prepare.collect_sequences(
-        sorted(multichain_designs.glob("*.pdb")), "B", ["A", "C", "E"]
+        sorted(multichain_designs.glob("*.pdb")), ["B"], ["A", "C", "E"]
     )
     with caplog.at_level("INFO"):
         kept, dropped = prepare.target_polymer_chains(
@@ -162,20 +162,28 @@ def test_a_non_polymer_chain_one_engine_cannot_fold_still_stops_the_run(
     multichain_designs: Path,
 ):
     sequences = prepare.collect_sequences(
-        sorted(multichain_designs.glob("*.pdb")), "B", ["A", "C", "E"]
+        sorted(multichain_designs.glob("*.pdb")), ["B"], ["A", "C", "E"]
     )
     with pytest.raises(SystemExit) as excinfo:
         prepare.target_polymer_chains(sequences, ["A", "C", "E"], "error", ["boltz"])
     assert "with boltz" in str(excinfo.value)
 
 
-def test_a_multi_chain_binder_is_refused(designs: Path, monkeypatch):
-    # Phase 4 work; refusing beats folding only the first binder chain.
+def test_a_chain_cannot_be_both_binder_and_target(designs: Path, monkeypatch):
     monkeypatch.setattr(
         "sys.argv",
-        ["x", str(designs), "--binder-chain", "B,C", "--target-chain", "A"],
+        ["x", str(designs), "--binder-chain", "A,B", "--target-chain", "A"],
     )
-    with pytest.raises(SystemExit, match="exactly one binder chain"):
+    with pytest.raises(SystemExit, match="both name chain A"):
+        prepare.main()
+
+
+def test_a_binder_chain_named_twice_is_refused(designs: Path, monkeypatch):
+    monkeypatch.setattr(
+        "sys.argv",
+        ["x", str(designs), "--binder-chain", "B,B", "--target-chain", "A"],
+    )
+    with pytest.raises(SystemExit, match="named twice"):
         prepare.main()
 
 
@@ -190,8 +198,8 @@ def test_a_design_missing_the_binder_chain_is_skipped(tmp_path: Path, caplog):
     only_target.write_text(
         "ATOM      1  CA  ALA A  18      32.394 -38.055 -22.849  1.00 37.28           C\nEND\n"
     )
-    assert prepare.collect_sequences([only_target], "B", ["A"]) == {}
-    assert "no chain B" in caplog.text
+    assert prepare.collect_sequences([only_target], ["B"], ["A"]) == {}
+    assert "no binder chain B" in caplog.text
 
 
 SUMMARY_ROWS = [
@@ -259,6 +267,8 @@ def test_empty_summary_still_writes_a_header(tmp_path: Path, monkeypatch):
 def test_end_to_end_writes_both_fastas(designs: Path, tmp_path: Path, monkeypatch):
     targets = tmp_path / "targets.fasta"
     binders = tmp_path / "binders.fasta"
+    # chdir so the outputs that default to a relative path land here, not in the repo.
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
         "sys.argv",
         [
@@ -305,6 +315,8 @@ def test_a_single_chain_external_target_fasta_still_works(
     supplied = tmp_path / "full_length.fasta"
     supplied.write_text(">whole\nGGAGGG\n")
     targets = tmp_path / "t.fasta"
+    # chdir so the outputs that default to a relative path land here, not in the repo.
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
         "sys.argv",
         [
@@ -671,3 +683,92 @@ def test_selected_without_a_selection_falls_back_to_the_first_sample():
     by_design, columns = {}, []
     to_wide.add_long_rows(by_design, columns, rows, "selected", {})
     assert by_design["d0"]["boltz_complex_rmsd_all"] == "2"
+
+
+def test_a_two_chain_binder_gets_a_record_per_chain(
+    multichain_designs: Path, tmp_path: Path, monkeypatch
+):
+    """Chains B and C are both designed; chain A is the target.
+
+    Record order is what gives every chain its letter in the folded complex, so the
+    binder records must come out in --binder-chain order, design by design.
+    """
+    targets = tmp_path / "targets.fasta"
+    binders = tmp_path / "binders.fasta"
+    binder_chains = tmp_path / "binder_chains.tsv"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "x", str(multichain_designs),
+            "--binder-chain", "B,C", "--target-chain", "A",
+            "--targets-out", str(targets), "--binders-out", str(binders),
+            "--binder-chains-out", str(binder_chains),
+        ],
+    )
+    assert prepare.main() == 0
+    assert targets.read_text() == ">target\nAG\n"
+    # Chain B is the per-design sequence, chain C is "SSA" in both designs.
+    assert binders.read_text() == (
+        ">rfd4_m_0_B\nAG\n>rfd4_m_0_C\nSSA\n"
+        ">rfd4_m_1_B\nSA\n>rfd4_m_1_C\nSSA\n"
+    )
+    assert binder_chains.read_text() == (
+        "record_id\tdesign_id\tdesign_chain\n"
+        "rfd4_m_0_B\trfd4_m_0\tB\n"
+        "rfd4_m_0_C\trfd4_m_0\tC\n"
+        "rfd4_m_1_B\trfd4_m_1\tB\n"
+        "rfd4_m_1_C\trfd4_m_1\tC\n"
+    )
+
+
+def test_each_design_gets_its_own_binder_fasta(
+    multichain_designs: Path, tmp_path: Path, monkeypatch
+):
+    """The per-design FASTA is what the refold folds as one binder assembly.
+
+    Its record order is the design's chain order; the combined binders.fasta cannot
+    be split back on record names without parsing them apart.
+    """
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "x", str(multichain_designs),
+            "--binder-chain", "B,C", "--target-chain", "A",
+            "--binder-fasta-dir", str(tmp_path / "per_design"),
+        ],
+    )
+    assert prepare.main() == 0
+    per_design = tmp_path / "per_design"
+    assert sorted(f.name for f in per_design.glob("*.fasta")) == [
+        "rfd4_m_0.fasta",
+        "rfd4_m_1.fasta",
+    ]
+    assert (per_design / "rfd4_m_0.fasta").read_text() == ">rfd4_m_0_B\nAG\n>rfd4_m_0_C\nSSA\n"
+
+
+def test_a_single_chain_binder_keeps_the_bare_design_id(
+    designs: Path, tmp_path: Path, monkeypatch
+):
+    """The shape every current design has must be byte-identical to before."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "x", str(designs),
+            "--binder-chain", "B", "--target-chain", "A",
+            "--binder-fasta-dir", str(tmp_path / "per_design"),
+        ],
+    )
+    assert prepare.main() == 0
+    assert (tmp_path / "per_design" / "rfd4_x_0.fasta").read_text() == ">rfd4_x_0\nAG\n"
+
+
+def test_a_design_missing_one_of_several_binder_chains_is_skipped(
+    designs: Path, caplog
+):
+    # Chain C is absent from these two-chain designs, so neither is the shape asked
+    # for; letting one through would shift every later chain letter by one.
+    assert prepare.collect_sequences(sorted(designs.glob("*.pdb")), ["B", "C"], ["A"]) == {}
+    assert "no binder chain C" in caplog.text

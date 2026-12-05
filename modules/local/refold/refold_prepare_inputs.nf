@@ -2,6 +2,10 @@
 // as the targets.fasta / binders.fasta pair FOLD_PULLDOWN_CORE takes. One task for
 // the whole set, so the target is read once and every design is checked against it.
 //
+// The binder may be several chains too: binders.fasta then gets one record per binder
+// chain per design, and binder_chains.tsv maps each record back to its design and the
+// chain it came from, which is how the refold groups a design's records together again.
+//
 // The target may be several chains: targets.fasta gets one record per target polymer
 // chain and target_chains.tsv says which design chain each record came from, since a
 // non-polymer chain (a glycan) has no sequence, which is an error unless
@@ -46,6 +50,9 @@ process REFOLD_PREPARE_INPUTS {
     path 'targets.fasta', emit: targets
     path 'binders.fasta', emit: binders
     path 'target_chains.tsv', emit: target_chains
+    path 'binder_chains.tsv', emit: binder_chains
+    // One FASTA per design, holding that design's binder chain(s) in design order.
+    path 'binder_fastas/*.fasta', emit: binder_fastas
     path 'dropped_chains.txt', emit: dropped_chains
 
     script:
@@ -83,6 +90,8 @@ process REFOLD_PREPARE_INPUTS {
         --targets-out targets.fasta \\
         --binders-out binders.fasta \\
         --target-chains-out target_chains.tsv \\
+        --binder-chains-out binder_chains.tsv \\
+        --binder-fasta-dir binder_fastas \\
         --dropped-chains-out dropped_chains.txt \\
         --on-unsupported '${params.refold_drop_unsupported_entities ? 'drop' : 'error'}' \\
         --entities-missing-from '${missing_list.findAll { it }.join(',')}'
