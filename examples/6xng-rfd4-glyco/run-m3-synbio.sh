@@ -55,5 +55,6 @@ nextflow run "${REPO}/main.nf" \
   --rfd4_seed 3000 \
   --rfd4_metrics_tags 'ppi_refolding,hotspot_conditioning' \
   --refold_with esmfold2 \
+  --refold_sort_by='-rfd4_oracle_ppi_overall_iptm' \
   --refold_max 2 \
   -resume
