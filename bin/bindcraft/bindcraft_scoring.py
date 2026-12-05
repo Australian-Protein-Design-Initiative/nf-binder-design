@@ -240,18 +240,34 @@ def score_interface(pdb_file, binder_chain="A", target_chains_str=""):
     interface_dG_SASA_ratio = (
         interfacescore.dG_dSASA_ratio * 100
     )  # ratio of dG/dSASA (normalised energy for interface area size)
-    buns_filter = XmlObjects.static_get_filter(
-        '<BuriedUnsatHbonds report_all_heavy_atom_unsats="true" scorefxn="scorefxn" ignore_surface_res="false" use_ddG_style="true" dalphaball_sasa="1" probe_radius="1.1" burial_cutoff_apo="0.2" confidence="0" />'
-    )
-    interface_delta_unsat_hbonds = buns_filter.report_sm(pose)
+    # ponytail: Rosetta's ddG-style BuriedUnsatHbonds asserts pose.num_chains() < 4, so
+    # a binder refolded against a target assembly of three or more chains gets no
+    # interface-delta buried-unsat count. Reported as None rather than rerun with
+    # use_ddG_style off, which counts buried unsats over the whole pose - a different
+    # quantity under the same column name. Upgrade path: score it on a sub-pose holding
+    # the binder plus only the target chains it actually contacts.
+    if pose.num_chains() < 4:
+        buns_filter = XmlObjects.static_get_filter(
+            '<BuriedUnsatHbonds report_all_heavy_atom_unsats="true" scorefxn="scorefxn" ignore_surface_res="false" use_ddG_style="true" dalphaball_sasa="1" probe_radius="1.1" burial_cutoff_apo="0.2" confidence="0" />'
+        )
+        interface_delta_unsat_hbonds = buns_filter.report_sm(pose)
+    else:
+        logging.warning(
+            "pose has %d chains: leaving interface_delta_unsat_hbonds empty, since "
+            "Rosetta computes the interface-delta count for fewer than 4 chains only",
+            pose.num_chains(),
+        )
+        interface_delta_unsat_hbonds = None
 
     if interface_nres != 0:
         interface_hbond_percentage = (
             interface_interface_hbonds / interface_nres
         ) * 100  # Hbonds per interface size percentage
         interface_bunsch_percentage = (
-            interface_delta_unsat_hbonds / interface_nres
-        ) * 100  # Unsaturated H-bonds per percentage
+            None
+            if interface_delta_unsat_hbonds is None
+            else (interface_delta_unsat_hbonds / interface_nres) * 100
+        )  # Unsaturated H-bonds per percentage
     else:
         interface_hbond_percentage = None
         interface_bunsch_percentage = None
