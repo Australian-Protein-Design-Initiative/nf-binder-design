@@ -177,10 +177,26 @@ workflow REFOLD {
             ]
         }
 
-    ch_binders = REFOLD_PREPARE_INPUTS.out.binders
-        .splitFasta(record: [id: true, seqString: true])
-        .map { record -> [id: record.id, seq: record.seqString] }
-        .merge(REFOLD_PREPARE_INPUTS.out.binders.splitFasta(file: true))
+    // One entry per DESIGN, not per record: a multi-chain designed binder writes one
+    // record per chain and all of them are chains of the same binder assembly. Each
+    // design's own FASTA carries its chains in design order, which is the only thing
+    // that decides their chain lettering in the folded complex.
+    ch_binders = REFOLD_PREPARE_INPUTS.out.binder_fastas
+        .flatten()
+        .map { fasta ->
+            def records = fasta.splitFasta(record: [id: true, seqString: true])
+            [
+                [
+                    id: fasta.baseName,
+                    seqs: records.collect { r -> r.seqString },
+                    chain_names: records.collect { r -> r.id.toString() },
+                    // Kept so anything still reading meta.seq sees what it always did
+                    // for the single-chain binder every current design has.
+                    seq: records[0].seqString,
+                ],
+                fasta,
+            ]
+        }
 
     FOLD_PULLDOWN_CORE(
         ch_targets,
@@ -251,7 +267,10 @@ workflow REFOLD {
     ch_monomer_rmsd = Channel.empty()
     if (params.refold_binder_monomer) {
         FOLD_BINDER_MONOMER(
-            ch_binders.map { meta, fasta -> tuple(meta + [n_chains: 1], fasta) },
+            // n_chains from the assembly: a single-chain binder folds as a monomer, as
+            // it always has, and a multi-chain designed binder folds as the complex it
+            // is - on its own, without the target. FOLD_MSA routes on this.
+            ch_binders.map { meta, fasta -> tuple(meta + [n_chains: meta.seqs.size()], fasta) },
             engines,
             msa_method,
             'monomer',
