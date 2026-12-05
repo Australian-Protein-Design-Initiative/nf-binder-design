@@ -295,6 +295,13 @@ def main() -> int:
              "other choices apply one statistic to every structural column, which "
              "suits RMSD and does not suit the interface metrics.",
     )
+    parser.add_argument(
+        "--dropped-chains-file",
+        metavar="PATH",
+        help="dropped_chains.txt from the refold's input preparation. Its contents go "
+             "into a refold_dropped_chains column on every row, so a refold that left "
+             "a glycan or ligand out is never mistaken for a complete one.",
+    )
     args = parser.parse_args()
 
     metrics = [m.strip() for m in args.metrics.split(",") if m.strip()]
@@ -331,6 +338,16 @@ def main() -> int:
                 by_design[design][column] = value
                 if column not in columns:
                     columns.append(column)
+
+    dropped = ""
+    if args.dropped_chains_file:
+        dropped = ",".join(
+            line.strip() for line in open(args.dropped_chains_file) if line.strip()
+        )
+    if dropped:
+        columns.append("refold_dropped_chains")
+        for row in by_design.values():
+            row["refold_dropped_chains"] = dropped
 
     ordered = ["id"] + sorted(c for c in columns if c not in PAIR_COLUMNS)
     ordered += [c for c in PAIR_COLUMNS if c in columns]

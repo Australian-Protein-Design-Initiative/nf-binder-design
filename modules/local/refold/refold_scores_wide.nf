@@ -21,6 +21,9 @@ process REFOLD_SCORES_WIDE {
     path interface_tsvs, stageAs: 'interface/*'
     path sample_scores_tsv
     val metrics
+    // Named target chains that held no sequence, so a refold missing a glycan or a
+    // ligand carries that fact in its own column rather than only in the log.
+    path dropped_chains
 
     output:
     path 'refold_scores.tsv', emit: scores
@@ -44,6 +47,7 @@ process REFOLD_SCORES_WIDE {
         --samples '${sample_scores_tsv}' \\
         --rank-metric '${foldParams(params, 'consensus_metric')}' \\
         --structure-stat '${params.refold_structure_stat}' \\
+        --dropped-chains-file '${dropped_chains}' \\
         -o refold_scores.tsv
     """
 }

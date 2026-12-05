@@ -18,10 +18,12 @@ by the design id.
 
 --target-chain takes a comma-separated list, so a design made against a multi-chain
 target refolds against all of it. A requested chain with no amino-acid residues - a
-nucleic acid, glycan, ligand or ion, which a FASTA of protein cannot express - is
-reported and left out, and target_chains.tsv records which chains made it in, in record
-order, so the comparison downstream superimposes on the chains that were actually
-folded rather than on the ones that were asked for.
+nucleic acid, glycan, ligand or ion, which a FASTA of protein cannot express - is an
+error unless --on-unsupported drop says to go on without it, in which case it is named
+in dropped_chains.txt so the score rows can be stamped with it. target_chains.tsv
+records which chains made it in, in record order, so the comparison downstream
+superimposes on the chains that were actually folded rather than on the ones that were
+asked for.
 
 --target-fasta replaces that read-back target with sequences given on the command
 line, which is how a design made against a truncated construct is refolded against
@@ -103,20 +105,31 @@ def collect_sequences(
 
 
 def target_polymer_chains(
-    sequences: Dict[str, Dict[str, object]], target_chains: List[str]
-) -> List[str]:
-    """The requested target chains that any design gave a polymer sequence for, in order.
+    sequences: Dict[str, Dict[str, object]], target_chains: List[str], on_unsupported: str = "error"
+) -> tuple:
+    """(kept chains, dropped chains) among the requested target chains, in order.
 
-    A chain that never yields one is a nucleic acid or a non-polymer entity (an
-    N-glycan, say). A protein FASTA cannot express it, so it is dropped here -
-    loudly, because dropping it silently
-    is exactly the failure this work exists to remove. Carrying such entities through
-    needs the folding spec; see plans/refold-whole-target-structure.md phase 3.
+    A chain that never yields an amino-acid sequence is a nucleic acid or a
+    non-polymer entity (an N-glycan, say). A protein FASTA cannot express it, so
+    refolding without it scores a complex the binder was not designed against. That
+    is the failure this work exists to remove, so it is an error by default and
+    proceeding without the entity has to be asked for. Carrying such entities through
+    instead needs the folding spec; see plans/refold-whole-target-structure.md phase 3.
     """
     present = [
         c for c in target_chains if any(c in v["targets"] for v in sequences.values())
     ]
     missing = [c for c in target_chains if c not in present]
+    if missing and on_unsupported == "error":
+        raise SystemExit(
+            f"ERROR: target chain(s) {','.join(missing)} have no amino-acid sequence. A "
+            "nucleic acid, glycan, ligand or ion cannot be carried in a protein FASTA, so "
+            "the refolded complex would be missing it and the interface scores would "
+            "describe a complex the binder was not designed against. Pass "
+            "--refold_drop_unsupported_entities to refold without them anyway; the score "
+            "rows are stamped with what was dropped. Re-run with -resume: the designs are "
+            "already in the work directory."
+        )
     if missing:
         logging.warning(
             "target chain(s) %s have no amino-acid sequence and are left out of the "
@@ -124,7 +137,7 @@ def target_polymer_chains(
             "FASTA, so the refolded complex will not contain it.",
             ",".join(missing),
         )
-    return present
+    return present, missing
 
 
 def consensus_targets(
@@ -226,6 +239,20 @@ def main() -> int:
         default="target_chains.tsv",
         help="Design chain id for each targets.fasta record, in record order",
     )
+    parser.add_argument(
+        "--dropped-chains-out",
+        default="dropped_chains.txt",
+        help="Requested target chains left out for want of a sequence, one per line. "
+        "Always written, empty when nothing was dropped, so the score rows downstream "
+        "can be stamped with it.",
+    )
+    parser.add_argument(
+        "--on-unsupported",
+        choices=("error", "drop"),
+        default="error",
+        help="What to do with a requested target chain that holds no amino-acid "
+        "sequence [default: error]",
+    )
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
@@ -257,7 +284,9 @@ def main() -> int:
         )
         return 1
 
-    polymer_chains = target_polymer_chains(sequences, target_chains)
+    polymer_chains, dropped_chains = target_polymer_chains(
+        sequences, target_chains, args.on_unsupported
+    )
     design_targets = consensus_targets(sequences, polymer_chains)
 
     if args.target_fasta:
@@ -298,6 +327,9 @@ def main() -> int:
         Path(args.binders_out),
         [(design_id, sequences[design_id]["binder"]) for design_id in sorted(sequences)],
     )
+    with open(args.dropped_chains_out, "w") as handle:
+        for chain in dropped_chains:
+            handle.write(f"{chain}\n")
     with open(args.target_chains_out, "w") as handle:
         handle.write("record_id\tdesign_chain\n")
         for name, chain in zip(names, polymer_chains):
