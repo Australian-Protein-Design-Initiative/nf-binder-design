@@ -153,6 +153,19 @@ from `targets.fasta` and present in the prediction, so there is no error and no
 `refold_dropped_chains` column. In a mixed run (`--refold_with esmfold2,boltz`) the
 engines that cannot carry it decide, and the column reflects what they lost.
 
+### Scoring the binder's interface, not the target's
+
+`<tool>_iptm_max` is the whole complex's ipTM, an average over every inter-chain pair.
+On a multi-chain target that is mostly the target agreeing with itself: a 6XNG refold
+reported 0.81 while the binder's own pairs with the three target chains were 0.09, 0.13
+and 0.15, and the target's internal pairs were 0.95 to 0.98.
+
+`<tool>_iptm_binder_max` is the binder's own best pair, reported beside it. The engines
+that give a per-pair matrix (`esmfold2`, `esmfold2_fast`, `chai1`, `af3`, `openfold3`)
+fill it; `af2` and `rf3` do not report one, so it is empty for them, and for that reason
+it is not a `--refold_consensus_metric` choice. `<tool>_ipsae_max` is already the
+binder's best pair rather than the whole complex's.
+
 ### The folding spec
 
 What the FASTA cannot say is written out instead, as an AlphaFold3 input JSON at
