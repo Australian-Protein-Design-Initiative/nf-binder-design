@@ -47,7 +47,15 @@ from typing import Dict, List, Optional, Tuple
 # on how confidently its target folds. Refold scoring carries them into
 # combined_scores.tsv, where they stand in for the columns the Boltz-only refold path
 # used to produce (plddt, pair_pae_min and friends).
-EXTRA_METRICS = ("plddt", "ptm", "pae", "ranking_score", "pdockq", "pdockq2", "lis")
+#
+# iptm_binder is the exception that proves the rule: it does describe the interface,
+# and would be a better consensus metric than iptm on a multi-chain target. It is here
+# rather than standardised because the engines that report no per-pair matrix (AF2,
+# RF3) leave it empty, and a consensus metric that some engines cannot supply would
+# rank their designs against nothing.
+EXTRA_METRICS = (
+    "plddt", "ptm", "pae", "ranking_score", "pdockq", "pdockq2", "lis", "iptm_binder",
+)
 
 
 def _f(v: str) -> Optional[float]:
