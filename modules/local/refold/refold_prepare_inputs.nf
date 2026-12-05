@@ -4,8 +4,10 @@
 //
 // The target may be several chains: targets.fasta gets one record per target polymer
 // chain and target_chains.tsv says which design chain each record came from, since a
-// non-polymer chain (a glycan) has no sequence and is left out. Downstream comparisons
-// superimpose on the chains in that file, not on the ones that were asked for.
+// non-polymer chain (a glycan) has no sequence, which is an error unless
+// --refold_drop_unsupported_entities says to refold without it; dropped_chains.txt then
+// names what went missing. Downstream comparisons superimpose on the chains in
+// target_chains.tsv, not on the ones that were asked for.
 //
 // With --refold_target_fasta the target comes from that file instead, which is how a
 // design made against a truncated construct is refolded against the full-length
@@ -38,6 +40,7 @@ process REFOLD_PREPARE_INPUTS {
     path 'targets.fasta', emit: targets
     path 'binders.fasta', emit: binders
     path 'target_chains.tsv', emit: target_chains
+    path 'dropped_chains.txt', emit: dropped_chains
 
     script:
     // A one-element input arrives as a single Path and a single String, not as lists.
@@ -72,6 +75,8 @@ process REFOLD_PREPARE_INPUTS {
         ${target_fasta_arg} \\
         --targets-out targets.fasta \\
         --binders-out binders.fasta \\
-        --target-chains-out target_chains.tsv
+        --target-chains-out target_chains.tsv \\
+        --dropped-chains-out dropped_chains.txt \\
+        --on-unsupported '${params.refold_drop_unsupported_entities ? 'drop' : 'error'}'
     """
 }

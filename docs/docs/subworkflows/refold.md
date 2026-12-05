@@ -123,11 +123,28 @@ Target chains are paired with each other in the MSA (the same treatment
 `--refold_create_binder_msa` is set, since a de novo binder has no homologs worth
 finding.
 
-A chain holding a non-polymer entity - an N-glycan, a ligand, an ion - has no
-sequence, so it cannot be carried in a FASTA. Such chains are named in a warning and
-left out of the refold rather than dropped silently, and the comparison superimposes
-on the chains that were actually folded. Including them needs the folding spec work
-(see `plans/refold-whole-target-structure.md`).
+### Entities a FASTA cannot carry
+
+A chain holding a non-polymer entity - an N-glycan, a ligand, an ion - or a nucleic
+acid has no protein sequence, so it cannot go into the refold's FASTA. Naming such a
+chain in `--refold_target_chain` stops the run:
+
+```
+ERROR: target chain(s) E,F,G have no amino-acid sequence. ...
+```
+
+Refolding without those entities measures a different complex from the one the binder
+was designed against, which is why it has to be asked for:
+
+```bash
+--refold_drop_unsupported_entities
+```
+
+With it set, the chains left out are listed in `refold/input/dropped_chains.txt` and
+stamped into a `refold_dropped_chains` column on every row of `refold_scores.tsv`, so
+a partial refold cannot be mistaken for a complete one later. The comparison then
+superimposes on the chains that were actually folded. Carrying the entities through
+instead needs the folding spec work (see `plans/refold-whole-target-structure.md`).
 
 ## Target sequence configuration
 

@@ -9,14 +9,20 @@
 #
 # Before the assembly work, REFOLD folded the binder against chain A alone and
 # reported interface scores for a complex that was never designed, with no warning.
-# It should now refold against A, C and D together, and say in the log that the
-# glycan chains E, F and G were left out because a FASTA cannot carry them.
+# It now refolds against A, C and D together.
+#
+# The glycan chains E, F and G still cannot go into a FASTA, so without
+# --refold_drop_unsupported_entities the run stops rather than quietly refolding a
+# deglycosylated target. This run opts in, and every score row is stamped with what
+# went missing.
 #
 # What to check in results/:
 #   refold/input/targets.fasta        three records, not one
 #   refold/input/target_chains.tsv    A, C, D in record order
+#   refold/input/dropped_chains.txt   E, F, G
 #   refold/predictions/               four chains per prediction, not two
-#   refold/refold_scores.tsv          ipsae from a binder-vs-target pair
+#   refold/refold_scores.tsv          ipsae from a binder-vs-target pair, and a
+#                                     refold_dropped_chains column reading E,F,G
 #
 # Deliberately small: 8 designs where the production run does 100, and a refold
 # ceiling of 2. This is a correctness run, not a campaign.
@@ -55,6 +61,7 @@ nextflow run "${REPO}/main.nf" \
   --rfd4_seed 3000 \
   --rfd4_metrics_tags 'ppi_refolding,hotspot_conditioning' \
   --refold_with esmfold2 \
+  --refold_drop_unsupported_entities \
   --refold_sort_by='-rfd4_oracle_ppi_overall_iptm' \
   --refold_max 2 \
   -resume

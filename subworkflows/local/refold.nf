@@ -296,6 +296,7 @@ workflow REFOLD {
         ch_interface_collected,
         REFOLD_SAMPLE_SCORES.out.scores,
         params.refold_metrics,
+        REFOLD_PREPARE_INPUTS.out.dropped_chains,
     )
 
     emit:
