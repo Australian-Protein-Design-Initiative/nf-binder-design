@@ -166,6 +166,13 @@ fill it; `af2` and `rf3` do not report one, so it is empty for them, and for tha
 it is not a `--refold_consensus_metric` choice. `<tool>_ipsae_max` is already the
 binder's best pair rather than the whole complex's.
 
+Because of that, `<tool>_ipsae_max` reads exactly 0 for a binder with no confident
+interface against any target chain: ipsae.py scores a pair with no residues inside the
+PAE cutoff as 0, and the binder's best such pair is still 0. That is the honest number.
+Before the pair was chosen by binder chain, the same prediction reported the target's
+own best internal interface instead, so a binder that had not docked at all could score
+0.85.
+
 ### The folding spec
 
 What the FASTA cannot say is written out instead, as an AlphaFold3 input JSON at
