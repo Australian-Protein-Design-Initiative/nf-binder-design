@@ -15,8 +15,9 @@ from typing import List, Optional, Dict, Tuple
 import MDAnalysis as mda
 from MDAnalysis.lib.distances import self_distance_array
 import numpy as np
-from Bio import PDB
-from Bio.PDB.Polypeptide import protein_letters_3to1, is_aa
+# Shared with the rest of bin/ so the residue handling (modified residues,
+# gzip, CIF) stays in one place; bin/ is the script's own directory.
+from pdb_to_fasta import get_chain_sequences
 
 
 def calculate_rg(all_atoms: mda.AtomGroup) -> float:
@@ -63,41 +64,6 @@ def find_chains(universe: mda.Universe) -> List[str]:
 def count_residues(atoms: mda.AtomGroup) -> int:
     """Count the number of residues in an atom group."""
     return len(atoms.residues)
-
-def get_chain_sequences(pdb_file: str, chain_ids: Optional[List[str]] = None) -> Dict[str, str]:
-    """Extract one-letter amino acid sequences for specified chains in a PDB file."""
-    parser = PDB.PDBParser(QUIET=True)
-    structure = parser.get_structure("structure", pdb_file)
-    
-    sequences = {}
-    
-    # Process each chain in the structure
-    for chain in structure.get_chains():
-        chain_id = chain.id.strip()
-        if not chain_id:
-            continue
-            
-        # Skip if specific chains requested and this one isn't in the list
-        if chain_ids and chain_id not in chain_ids:
-            continue
-            
-        # Extract amino acid sequence
-        sequence = ""
-        for residue in chain:
-            if is_aa(residue):
-                try:
-                    # Use the protein_letters_3to1 dictionary instead of three_to_one function
-                    res_name = residue.get_resname().upper()
-                    one_letter = protein_letters_3to1.get(res_name, "X")
-                    sequence += one_letter
-                except (KeyError, AttributeError):
-                    # Skip non-standard amino acids
-                    sequence += "X"
-        
-        if sequence:
-            sequences[chain_id] = sequence
-            
-    return sequences
 
 def process_structures(pdb_files: List[str], chain: Optional[str] = None) -> List[tuple]:
     results = []

@@ -17,9 +17,9 @@ target assembly with whichever oracles were selected, and the pairs come back ke
 by the design id.
 
 --target-chain takes a comma-separated list, so a design made against a multi-chain
-target refolds against all of it. A requested chain with no polymer residues - a
-glycan or other non-polymer entity, which a FASTA cannot express - is reported and
-left out, and target_chains.tsv records which chains did make it in, in record
+target refolds against all of it. A requested chain with no amino-acid residues - a
+nucleic acid, glycan, ligand or ion, which a FASTA of protein cannot express - is
+reported and left out, and target_chains.tsv records which chains made it in, in record
 order, so the comparison downstream superimposes on the chains that were actually
 folded rather than on the ones that were asked for.
 
@@ -76,8 +76,8 @@ def collect_sequences(
 ) -> Dict[str, Dict[str, object]]:
     """Return {design_id: {"binder": seq, "targets": {chain: seq}}} per readable design.
 
-    pdb_to_fasta reads polymer residues only, so a requested target chain holding a
-    glycan or other non-polymer entity simply has no entry here. That is reported
+    pdb_to_fasta reads amino-acid residues only, so a requested target chain holding
+    a nucleic acid, glycan, ligand or ion simply has no entry here. That is reported
     once by target_polymer_chains() rather than per design.
     """
     mod = _load_pdb_to_fasta()
@@ -93,7 +93,7 @@ def collect_sequences(
         targets = {c: chains[c] for c in target_chains if chains.get(c)}
         if not targets:
             logging.warning(
-                "%s: none of the target chains %s held a polymer sequence, skipping",
+                "%s: none of the target chains %s held an amino-acid sequence, skipping",
                 path.name,
                 ",".join(target_chains),
             )
@@ -107,8 +107,9 @@ def target_polymer_chains(
 ) -> List[str]:
     """The requested target chains that any design gave a polymer sequence for, in order.
 
-    A chain that never yields one is a non-polymer entity (an N-glycan, say). FASTA
-    cannot express it, so it is dropped here - loudly, because dropping it silently
+    A chain that never yields one is a nucleic acid or a non-polymer entity (an
+    N-glycan, say). A protein FASTA cannot express it, so it is dropped here -
+    loudly, because dropping it silently
     is exactly the failure this work exists to remove. Carrying such entities through
     needs the folding spec; see plans/refold-whole-target-structure.md phase 3.
     """
@@ -118,9 +119,9 @@ def target_polymer_chains(
     missing = [c for c in target_chains if c not in present]
     if missing:
         logging.warning(
-            "target chain(s) %s have no polymer sequence and are left out of the refold. "
-            "A non-polymer entity (glycan, ligand, ion) cannot be carried in a FASTA, so "
-            "the refolded complex will not contain it.",
+            "target chain(s) %s have no amino-acid sequence and are left out of the "
+            "refold. A nucleic acid, glycan, ligand or ion cannot be carried in a protein "
+            "FASTA, so the refolded complex will not contain it.",
             ",".join(missing),
         )
     return present

@@ -125,7 +125,7 @@ def test_a_non_polymer_target_chain_is_dropped_with_a_warning(
         sorted(multichain_designs.glob("*.pdb")), "B", ["A", "C", "E"]
     )
     assert prepare.target_polymer_chains(sequences, ["A", "C", "E"]) == ["A", "C"]
-    assert "target chain(s) E have no polymer sequence" in caplog.text
+    assert "target chain(s) E have no amino-acid sequence" in caplog.text
 
 
 def test_a_multi_chain_binder_is_refused(designs: Path, monkeypatch):
