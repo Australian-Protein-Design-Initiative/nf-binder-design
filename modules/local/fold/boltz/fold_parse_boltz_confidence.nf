@@ -28,6 +28,8 @@ process FOLD_PARSE_BOLTZ_CONFIDENCE {
     // columns (not a mangled id) are what keep rows unique across
     // --n_predictions batches / --msa_subsample depth jobs; fold_pulldown's
     // summariser looks ids up in pairs.tsv, so a "${id}_batchN" id broke that.
+    // See FOLD_PARSE_CONFIDENCE for why the binder chain has to be named here.
+    def binder_chain = (meta.pred_binder_chains ?: [])[0] ?: ''
     """
     python3 ${projectDir}/bin/parse_boltz_confidence.py \
         --json "${json_file}" \
@@ -38,6 +40,7 @@ process FOLD_PARSE_BOLTZ_CONFIDENCE {
         --original-file "${original_file}" \
         --predictions-file "${predictions_file}" \
         --merge-ipsae "${ipsae_tsv}" \
+        --binder-chain "${binder_chain}" \
         --pae-npz "${pae_npz}"
     """
 }
