@@ -22,12 +22,11 @@ nextflow_process {
                 """
                 input[0] = tuple(
                     [id: 'd1', fold_tool: 'boltz', fold_batch: 0, fold_sample: 0,
-                     binder_chain: 'B', target_chain: 'A'],
+                     binder_chains: ['B'], target_chains: ['A'],
+                     pred_binder_chains: ['B'], pred_target_chains: ['A']],
                     file("\${projectDir}/tests/data/refold/design.pdb"),
                     [file("\${projectDir}/tests/data/refold/model_0.pdb")]
                 )
-                input[1] = 'B'
-                input[2] = 'A'
                 """
             }
         }
@@ -68,12 +67,11 @@ nextflow_process {
                 """
                 input[0] = tuple(
                     [id: 'd1', fold_tool: 'boltz', fold_batch: 0, fold_sample: 0,
-                     binder_chain: 'B', target_chain: 'A'],
+                     binder_chains: ['B'], target_chains: ['A'],
+                     pred_binder_chains: ['B'], pred_target_chains: ['A']],
                     file("\${projectDir}/tests/data/refold/design.pdb"),
                     [file("\${projectDir}/tests/data/refold/model_0.pdb")]
                 )
-                input[1] = 'B'
-                input[2] = 'A'
                 """
             }
         }

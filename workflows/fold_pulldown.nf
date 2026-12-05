@@ -284,7 +284,7 @@ workflow FOLD_PULLDOWN {
             .map { row -> tuple(row.complex, row.binder_id, row.binder_chain, row.target_chain) }
             .combine(ch_complex_files, by: 0)
             .map { _name, binder_id, binder_chain, target_chain, structure ->
-                tuple(binder_id, structure, binder_chain, target_chain)
+                tuple(binder_id, structure, [binder_chain], [target_chain])
             }
 
         COMPARE_TO_REFERENCE(

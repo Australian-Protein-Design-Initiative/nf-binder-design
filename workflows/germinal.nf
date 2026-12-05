@@ -197,8 +197,8 @@ workflow GERMINAL {
 
         REFOLD(
             ch_germinal_scored,
-            params.refold_binder_chain ?: 'B',
-            params.refold_target_chain ?: 'A',
+            (params.refold_binder_chain ?: 'B').toString().split(',').collect { it.trim() }.findAll { it },
+            (params.refold_target_chain ?: 'A').toString().split(',').collect { it.trim() }.findAll { it },
             refold_selection,
             refold_engines,
             foldParams(params, 'msa_method'),

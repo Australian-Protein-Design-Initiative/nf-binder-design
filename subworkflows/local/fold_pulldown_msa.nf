@@ -190,6 +190,8 @@ workflow FOLD_PULLDOWN_MSA {
                 n_chains: 2,
                 target_seq: tmeta.seq,
                 binder_seq: bmeta.seq,
+                pred_target_chains: ['A'],
+                pred_binder_chains: ['B'],
             ]
             // Binder is always chain B; when its MSA is not being built (see
             // --create_binder_msa above), engines that honour this flag (e.g.

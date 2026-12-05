@@ -320,8 +320,8 @@ workflow RFD {
     if (refold_engines) {
         REFOLD(
             ch_af2ig_scored,
-            'A',  // binder_chain
-            'B',  // target_chain
+            ['A'],  // binder_chains
+            ['B'],  // target_chains
             refold_selection,
             refold_engines,
             foldParams(params, 'msa_method'),

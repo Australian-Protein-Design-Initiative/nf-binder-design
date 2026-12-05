@@ -360,8 +360,8 @@ workflow RFD_PARTIAL {
     if (refold_engines) {
         REFOLD(
             ch_af2ig_scored,
-            binder_chain_for_contigs,
-            'B',  // target_chain
+            [binder_chain_for_contigs],
+            ['B'],  // target_chains
             refold_selection,
             refold_engines,
             foldParams(params, 'msa_method'),
