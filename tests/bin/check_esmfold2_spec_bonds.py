@@ -29,7 +29,8 @@ from run_esmfold2 import resolve_covalent_bonds  # noqa: E402
 
 # A glycosylated three-chain target: two N-glycans on chain A at the asparagines
 # a real 6XNG design carries them on, a third on chain D, a disulphide inside
-# chain A, and the intra-glycan bonds that hold each tree together.
+# chain A, and the intra-glycan bonds that hold each tree together. Plus a zinc, a
+# DNA chain and an RNA chain, none of which a protein FASTA could express either.
 TARGET_A = "MNYTFRCLQMSSFANRCLQMAAGGKKLLEENNQQWWYYFFNVTSAAGGKKLLEENNQQWWYYFFCC"
 TARGET_D = "GGSAWETRQKLPDENFTGHIKLMAAGGKKLLEENNQQWWYYFFVVTTSSRRPPDDEEGGHHIIKKLL"
 BINDER = "PPPEEELLLKKKAAAVVVWWWYYYFFFGGGSSSTTT"
@@ -43,6 +44,8 @@ SPEC = {
         {"ligand": {"id": "F", "ccdCodes": ["NAG", "NAG"]}},
         {"ligand": {"id": "G", "ccdCodes": ["NAG"]}},
         {"ligand": {"id": "H", "ccdCodes": ["ZN"]}},
+        {"dna": {"id": "I", "sequence": "GATTACAGATTACA"}},
+        {"rna": {"id": "J", "sequence": "GAUUACAGAUUACA"}},
     ],
     "bondedAtomPairs": [
         [["A", 2, "ND2"], ["E", 1, "C1"]],      # N-glycan on an asparagine
@@ -52,12 +55,19 @@ SPEC = {
         [["F", 1, "O4"], ["F", 2, "C1"]],
         [["D", 15, "ND2"], ["G", 1, "C1"]],
         [["A", 7, "SG"], ["A", 65, "SG"]],      # disulphide, protein to protein
+        [["I", 1, "N7"], ["H", 1, "ZN"]],       # a nucleic acid chain, carried not matched
     ],
 }
 
 
 def main() -> int:
-    from esm.models.esmfold2 import LigandInput, ProteinInput, StructurePredictionInput
+    from esm.models.esmfold2 import (
+        DNAInput,
+        LigandInput,
+        ProteinInput,
+        RNAInput,
+        StructurePredictionInput,
+    )
     from esm.models.esmfold2.prepare_input import build_chains_from_input
 
     overlay = build_overlay(SPEC, [TARGET_A, TARGET_D, BINDER])
@@ -65,9 +75,12 @@ def main() -> int:
         ProteinInput(id=cid, sequence=seq)
         for cid, seq in zip("ABC", [TARGET_A, TARGET_D, BINDER])
     ]
-    sequences += [
-        LigandInput(id=e.chain_id, ccd=e.ccd_codes, smiles=e.smiles) for e in overlay.entities
-    ]
+    nucleic = {"dna": DNAInput, "rna": RNAInput}
+    for e in overlay.entities:
+        if e.kind == "ligand":
+            sequences.append(LigandInput(id=e.chain_id, ccd=e.ccd_codes, smiles=e.smiles))
+        else:
+            sequences.append(nucleic[e.kind](id=e.chain_id, sequence=e.sequence))
     spi = StructurePredictionInput(sequences=sequences)
     spi.covalent_bonds = resolve_covalent_bonds(spi, overlay.bonds)
 

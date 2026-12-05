@@ -159,8 +159,9 @@ def resolve_covalent_bonds(spi, bonds):
         if atom_name not in names:
             raise ValueError(
                 f"bond names atom {atom_name} in residue {position} of chain {chain_id}, "
-                f"which has {', '.join(names)}. A leaving atom is removed from a bonded "
-                f"residue, so a bond to one of those cannot be made."
+                f"which has {', '.join(names)}. Either the position names a different "
+                f"residue from the one the bond meant, or the atom is a leaving atom, "
+                f"which a bonded residue does not keep."
             )
         return names.index(atom_name)
 
@@ -349,9 +350,10 @@ def main() -> int:
     )
     if overlay:
         log.info(
-            "spec %s: %d non-polymer entity(ies), %d bond(s), %d modified residue(s)",
+            "spec %s: %d carried entity(ies) (%s), %d bond(s), %d modified residue(s)",
             args.spec.name,
             len(overlay.entities),
+            ", ".join(f"{e.chain_id}:{e.kind}" for e in overlay.entities) or "none",
             len(overlay.bonds),
             sum(len(m) for m in overlay.modifications.values()),
         )
@@ -363,10 +365,12 @@ def main() -> int:
 
     import torch
     from esm.models.esmfold2 import (
+        DNAInput,
         ESMFold2InputBuilder,
         EsmFold2Model,
         LigandInput,
         ProteinInput,
+        RNAInput,
         StructurePredictionInput,
     )
     from esm.utils.msa import MSA
@@ -395,12 +399,24 @@ def main() -> int:
         )
         for s in specs
     ]
-    # The spec's non-polymer entities take the chain ids after the FASTA's, which
-    # is the lettering build_overlay already put its bonds in.
-    sequences += [
-        LigandInput(id=e.chain_id, ccd=e.ccd_codes, smiles=e.smiles)
-        for e in overlay.entities
-    ]
+    # Everything the FASTA could not carry takes the chain ids after the FASTA's,
+    # which is the lettering build_overlay already put its bonds in: the non-polymer
+    # entities, and the nucleic acid chains, which are polymers but not protein ones.
+    nucleic = {"dna": DNAInput, "rna": RNAInput}
+    for e in overlay.entities:
+        if e.kind == "ligand":
+            sequences.append(LigandInput(id=e.chain_id, ccd=e.ccd_codes, smiles=e.smiles))
+            continue
+        sequences.append(
+            nucleic[e.kind](
+                id=e.chain_id,
+                sequence=e.sequence,
+                modifications=[
+                    Modification(position=pos - 1, ccd=ccd)
+                    for pos, ccd in (e.modifications or [])
+                ] or None,
+            )
+        )
     spi = StructurePredictionInput(sequences=sequences)
     if overlay.bonds:
         spi.covalent_bonds = resolve_covalent_bonds(spi, overlay.bonds)

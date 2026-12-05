@@ -117,6 +117,30 @@ def test_a_modified_residue_matches_its_parent_letter():
     assert ov.modifications == {"A": [(21, "SEP")]}
 
 
+def test_a_nucleic_acid_target_chain_is_carried_rather_than_matched():
+    mod = _load()
+    # A DNA chain is a polymer, but not one a protein FASTA can hold. It is carried
+    # like a glycan rather than matched against a FASTA record, and a protein binder
+    # can then be refolded against a target that has one.
+    spec = {
+        "sequences": [
+            {"protein": {"id": "A", "sequence": TARGET_1}},
+            {"dna": {"id": ["B", "C"], "sequence": "GATTACA"}},
+            {"ligand": {"id": "D", "ccdCodes": ["ZN"]}},
+        ],
+        "bondedAtomPairs": [[["B", 3, "N7"], ["D", 1, "ZN"]]],
+    }
+    ov = mod.build_overlay(spec, [TARGET_1, OTHER_BINDER])
+    assert [(e.chain_id, e.kind, e.sequence or e.ccd_codes) for e in ov.entities] == [
+        ("C", "dna", "GATTACA"),
+        ("D", "dna", "GATTACA"),
+        ("E", "ligand", ["ZN"]),
+    ]
+    assert ov.unmatched_spec_chains == []
+    bond = ov.bonds[0]
+    assert (bond.chain_id1, bond.res1, bond.chain_id2) == ("C", 3, "E")
+
+
 def test_more_chains_than_letters_is_an_error():
     mod = _load()
     spec = {"sequences": [{"ligand": {"id": [str(i) for i in range(5)], "ccdCodes": ["NAG"]}}]}
