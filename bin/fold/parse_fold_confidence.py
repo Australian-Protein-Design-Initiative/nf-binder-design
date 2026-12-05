@@ -99,9 +99,12 @@ def _read_ipsae_min(path, binder_chain=None):
     first was right only while every complex had two chains: with a three-chain
     target the first pair is A-B, a target-target interface, so the scores would
     describe an interface the binder is not part of. With a binder chain given,
-    the rows are narrowed to pairs that include it and the worst one is taken -
-    a binder that engages one target chain well and ignores the others is not a
-    binder worth ranking highly.
+    the rows are narrowed to pairs that include it and the best one is taken.
+
+    Best rather than worst: a binder that sits on one chain of a multi-chain
+    target has no interface with the others, and ipsae.py scores a pair with no
+    interface residues as exactly 0, so the worst pair would report 0 for every
+    such binder. ipsae.py has no binder-versus-whole-target number to use instead.
     """
     with open(path) as f:
         lines = [ln for ln in f if ln.strip()]
@@ -125,11 +128,10 @@ def _read_ipsae_min(path, binder_chain=None):
             binder_chain,
             ", ".join(sorted({f"{r.get('Chn1')}-{r.get('Chn2')}" for r in min_rows})),
         )
-    # The worst of the binder's interfaces: a binder that engages one target chain
-    # and ignores the others is not one to rank highly. Without a binder chain the
-    # first row is kept, as before - with two chains it is the only one.
+    # The best of the binder's interfaces. Without a binder chain the first row is
+    # kept, as before - with two chains it is the only one.
     min_row = (
-        min(binder_rows, key=lambda r: (_num(r.get("ipSAE")) is None, _num(r.get("ipSAE")) or 0.0))
+        max(binder_rows, key=lambda r: (_num(r.get("ipSAE")) is not None, _num(r.get("ipSAE")) or 0.0))
         if binder_rows
         else min_rows[0]
     )

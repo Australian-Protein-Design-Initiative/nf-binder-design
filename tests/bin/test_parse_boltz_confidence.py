@@ -99,7 +99,7 @@ def _ipsae_min_row(chn1: str, chn2: str, ipsae: str) -> str:
     )
 
 
-def test_the_binder_chain_picks_its_worst_interface(tmp_path):
+def test_the_binder_chain_picks_its_best_interface(tmp_path):
     # Four chains: A, B, C target and D binder. ipsae.py writes one min row per
     # pair in sorted order, so the first is the A-B target-target interface.
     j = tmp_path / "conf.json"
@@ -113,7 +113,7 @@ def test_the_binder_chain_picks_its_worst_interface(tmp_path):
     )
     out = _run(["--json", str(j), "--id", "cx", "--model", "0",
                 "--merge-ipsae", str(ipsae), "--binder-chain", "D"]).stdout
-    assert float(_rows(out)[0]["ipSAE_min"]) == 0.30
+    assert float(_rows(out)[0]["ipSAE_min"]) == 0.42
 
     # Without it, the first pair is kept - which is what every two-chain run got.
     out = _run(["--json", str(j), "--id", "cx", "--model", "0",

@@ -990,7 +990,12 @@ if __name__ == "__main__":
 
         lines = ["\t".join(ordered_headers)]
         for row in rows:
-            values = [str(row.get(h, "")) for h in ordered_headers]
+            # A metric that could not be computed is empty, not the string "None",
+            # which would turn a numeric column into an object column downstream.
+            values = [
+                "" if row.get(h) is None else str(row.get(h, ""))
+                for h in ordered_headers
+            ]
             lines.append("\t".join(values))
         output_data = "\n".join(lines) + "\n"
 

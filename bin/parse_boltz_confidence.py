@@ -82,10 +82,12 @@ def main():
                         )
 
                 if not binder_rows.empty:
-                    # The worst binder-vs-target pair: a binder that engages one
-                    # target chain and ignores the others is not one to rank highly.
+                    # The best binder-vs-target pair. A binder on one chain of a
+                    # multi-chain target has no interface with the others, which
+                    # ipsae.py scores as exactly 0, so the worst pair would report 0
+                    # for every such binder.
                     row_to_merge = binder_rows.loc[
-                        [binder_rows["ipSAE"].astype(float).idxmin()]
+                        [binder_rows["ipSAE"].astype(float).idxmax()]
                     ].copy()
                 elif not row_min.empty:
                     # Take the first match (unique for Type=min on a two-chain complex)
