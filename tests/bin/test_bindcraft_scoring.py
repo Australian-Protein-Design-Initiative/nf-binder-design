@@ -52,6 +52,8 @@ class FakePose:
 
 
 def _pdb(tmp_path, rows):
+    tmp_path = Path(tmp_path)
+    tmp_path.mkdir(parents=True, exist_ok=True)
     lines = []
     for serial, (record, name, res, chain, resseq) in enumerate(rows, start=1):
         lines.append(
@@ -93,3 +95,35 @@ def test_a_residue_is_counted_once_however_many_atoms_it_has(tmp_path):
         [("HETATM", name, "BMA", "E", 1) for name in ("C1", "C2", "C3", "O5")],
     )
     assert fn(pdb, FakePose([])) == {"BMA": 1}
+
+
+def test_the_relaxed_file_cannot_find_its_own_missing_residue(tmp_path):
+    """Why score_interface diffs against the structure as it arrived.
+
+    FastRelax builds a pose, which drops the BMA, and dumps that pose back out. The
+    relaxed file therefore has no BMA either, so comparing it with a pose loaded from
+    it reports nothing. Only the pre-relax file still records what was lost.
+    """
+    fn = _load_function("unrecognized_residues")
+    rows = [("ATOM", "CA", "ALA", "A", 1), ("HETATM", "C1", "NAG", "E", 1)]
+    relaxed = _pdb(tmp_path, rows)
+    original = _pdb(tmp_path / "orig", rows + [("HETATM", "C1", "BMA", "E", 2)])
+    pose = FakePose([("A", 1), ("E", 1)])
+
+    assert fn(relaxed, pose) == {}
+    assert fn(original, pose) == {"BMA": 1}
+
+
+def test_score_interface_is_given_the_unrelaxed_structure():
+    """The wiring the test above argues for, which no pyrosetta-free test can run."""
+    tree = ast.parse(_SCRIPT.read_text())
+    call = next(
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Call)
+        and isinstance(n.func, ast.Name)
+        and n.func.id == "score_interface"
+    )
+    source_pdb = next(k for k in call.keywords if k.arg == "source_pdb")
+    assert isinstance(source_pdb.value, ast.Name) and source_pdb.value.id == "pdb_file"
+    assert isinstance(call.args[0], ast.Name) and call.args[0].id == "relaxed_pdb_path"
