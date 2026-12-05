@@ -45,6 +45,7 @@ import argparse
 import csv
 import json
 import logging
+import string
 import sys
 
 # Canonical column order for every fold engine's row (see plans/fold-nf-scores-tsv.md).
@@ -55,6 +56,7 @@ COLUMNS = [
     "tool", "id", "model", "batch", "msa_depth", "original_file", "predictions_file",
     "ranking_score", "ptm", "iptm", "plddt", "pae", "pde", "has_clash",
     "ipsae", "ipsae_d0chn", "ipsae_d0dom", "pdockq", "pdockq2", "lis",
+    "iptm_binder",
 ]
 
 
@@ -86,6 +88,42 @@ def parse_af2(args):
     if args.ipsae_tsv:
         row.update(_read_ipsae_min(args.ipsae_tsv, args.binder_chain))
     return row
+
+
+
+def _iptm_binder(d, binder_chain):
+    """The best ipTM among the pairs involving the binder, from `chain_pair_iptm`.
+
+    Whole-complex `iptm` averages every inter-chain pair, so a well-packed target
+    assembly carries it whatever the binder does. A 6XNG refold measured `iptm` 0.83
+    on a binder with no interface residues at all: the target's own three pairs scored
+    0.86 to 0.92 and the three binder pairs scored 0. This column is the binder's own
+    number, so the two can be read side by side rather than one standing in for the
+    other.
+
+    Best rather than worst, matching the ipSAE reduction: a binder designed against one
+    face of an assembly is not a worse binder for ignoring the others. Empty for an
+    engine that reports no per-pair matrix (AF2, RF3), and for a monomer.
+    """
+    matrix = d.get("chain_pair_iptm")
+    if not matrix or not binder_chain:
+        return None
+    binders = {c for c in str(binder_chain).split(",") if c}
+    # chain_ids when the engine names them (run_esmfold2.py does); otherwise the
+    # matrix is in input chain order, which is A, B, C... for every engine here.
+    chain_ids = d.get("chain_ids") or [
+        string.ascii_uppercase[i] for i in range(len(matrix))
+    ]
+    if len(chain_ids) != len(matrix):
+        return None
+    values = [
+        _num(matrix[i][j])
+        for i, a in enumerate(chain_ids)
+        for j, b in enumerate(chain_ids)
+        if i != j and ((a in binders) != (b in binders))
+    ]
+    values = [v for v in values if v is not None]
+    return max(values) if values else None
 
 
 def _read_ipsae_min(path, binder_chain=None):
@@ -202,6 +240,7 @@ def parse_af3(args):
             row["pae"] = float(np.nanmean(np.asarray(pae, dtype=float)))
     if args.ipsae_tsv:
         row.update(_read_ipsae_min(args.ipsae_tsv, args.binder_chain))
+    row["iptm_binder"] = _iptm_binder(d, args.binder_chain)
     return row
 
 
@@ -235,6 +274,7 @@ def parse_openfold3(args):
             row["pae"] = float(np.nanmean(np.asarray(pae, dtype=float)))
     if args.ipsae_tsv:
         row.update(_read_ipsae_min(args.ipsae_tsv, args.binder_chain))
+    row["iptm_binder"] = _iptm_binder(d, args.binder_chain)
     return row
 
 
@@ -260,6 +300,7 @@ def parse_esmfold2(args):
             row["pae"] = float(np.nanmean(np.asarray(pae, dtype=float)))
     if args.ipsae_tsv:
         row.update(_read_ipsae_min(args.ipsae_tsv, args.binder_chain))
+    row["iptm_binder"] = _iptm_binder(d, args.binder_chain)
     return row
 
 

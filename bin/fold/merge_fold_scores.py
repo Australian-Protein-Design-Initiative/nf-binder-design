@@ -23,6 +23,7 @@ COLUMNS = [
     "tool", "id", "model", "batch", "msa_depth", "original_file", "predictions_file",
     "ranking_score", "ptm", "iptm", "plddt", "pae", "pde", "has_clash",
     "ipsae", "ipsae_d0chn", "ipsae_d0dom", "pdockq", "pdockq2", "lis",
+    "iptm_binder",
 ]
 
 # Boltz native (bin/parse_boltz_confidence.py) column -> canonical column.

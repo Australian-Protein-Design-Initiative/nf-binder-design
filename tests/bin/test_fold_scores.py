@@ -34,6 +34,7 @@ CANON = [
     "tool", "id", "model", "batch", "msa_depth", "original_file", "predictions_file",
     "ranking_score", "ptm", "iptm", "plddt", "pae", "pde", "has_clash",
     "ipsae", "ipsae_d0chn", "ipsae_d0dom", "pdockq", "pdockq2", "lis",
+    "iptm_binder",
 ]
 
 
@@ -259,3 +260,52 @@ def test_esmfold2_fast_uses_esmfold2_parser_with_own_tool_tag(tmp_path):
 def test_esmfold2_monomer_leaves_iptm_blank(tmp_path):
     r = _rows(_parse(tmp_path, "esmfold2", {"ptm": 0.9, "iptm": None, "plddt": 0.88}))[0]
     assert r["iptm"] == "" and r["ptm"] == "0.9" and r["pae"] == ""
+
+
+# --- iptm_binder ---------------------------------------------------------------
+#
+# Whole-complex iptm averages every inter-chain pair, so a well-packed target
+# assembly carries it whatever the binder does. The numbers below are the shape a
+# 6XNG refold produced: three target chains agreeing with each other at 0.86-0.92
+# and a binder, chain D, with no interface at all.
+
+SEVEN_CHAIN_IPTM = {
+    "chain_ids": ["A", "B", "C", "D", "E", "F", "G"],
+    "chain_pair_iptm": [
+        [0.00, 0.86, 0.89, 0.02, 0.45, 0.76, 0.57],
+        [0.86, 0.00, 0.92, 0.01, 0.15, 0.43, 0.26],
+        [0.89, 0.92, 0.00, 0.03, 0.26, 0.35, 0.24],
+        [0.02, 0.01, 0.03, 0.00, 0.00, 0.00, 0.00],
+        [0.45, 0.15, 0.26, 0.00, 0.00, 0.09, 0.02],
+        [0.76, 0.43, 0.35, 0.00, 0.09, 0.00, 0.04],
+        [0.57, 0.26, 0.24, 0.00, 0.02, 0.04, 0.00],
+    ],
+    "ptm": 0.9, "iptm": 0.83, "plddt": 0.88,
+}
+
+
+def test_iptm_binder_is_the_binders_own_best_pair(tmp_path):
+    r = _rows(_parse(tmp_path, "esmfold2", SEVEN_CHAIN_IPTM, **{"binder-chain": "D"}))[0]
+    # The headline number stays the whole-complex one; the binder's is beside it.
+    assert r["iptm"] == "0.83"
+    assert r["iptm_binder"] == "0.03"
+
+
+def test_iptm_binder_is_empty_without_a_matrix(tmp_path):
+    payload = {"ptm": 0.9, "iptm": 0.83, "plddt": 0.88}
+    r = _rows(_parse(tmp_path, "esmfold2", payload, **{"binder-chain": "D"}))[0]
+    assert r["iptm_binder"] == ""
+
+
+def test_iptm_binder_is_empty_without_a_binder_chain(tmp_path):
+    r = _rows(_parse(tmp_path, "esmfold2", SEVEN_CHAIN_IPTM))[0]
+    assert r["iptm_binder"] == ""
+
+
+def test_iptm_binder_falls_back_to_positional_chain_ids(tmp_path):
+    # AF3 writes chain_pair_iptm with no chain_ids beside it; the matrix is in input
+    # chain order, which is the positional lettering every engine here assigns.
+    payload = {"ptm": 0.7, "iptm": 0.74, "has_clash": 0.0,
+               "chain_pair_iptm": [[0.0, 0.74], [0.74, 0.0]]}
+    r = _rows(_parse(tmp_path, "af3", payload, **{"binder-chain": "B"}))[0]
+    assert r["iptm_binder"] == "0.74"
