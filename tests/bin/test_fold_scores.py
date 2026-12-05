@@ -130,7 +130,7 @@ def test_without_a_binder_chain_the_first_pair_is_kept(tmp_path):
     assert float(r["ipsae"]) == 0.91
 
 
-def test_the_binder_chain_picks_its_worst_interface(tmp_path):
+def test_the_binder_chain_picks_its_best_interface(tmp_path):
     payload = {"ranking_score": 0.8, "ptm": 0.78, "iptm": 0.81,
                "overall_plddt": 0.8, "overall_pae": 9.4, "overall_pde": 2.5,
                "has_clash": False}
@@ -138,8 +138,10 @@ def test_the_binder_chain_picks_its_worst_interface(tmp_path):
     ipsae.write_text(_IPSAE_4CHAIN)
     r = _rows(_parse(tmp_path, "rf3", payload,
                      **{"ipsae-tsv": ipsae, "binder-chain": "D"}))[0]
-    # C-D (0.30), not A-B (0.91) and not the better binder pair A-D (0.42).
-    assert float(r["ipsae"]) == 0.30 and float(r["pdockq2"]) == 0.1
+    # A-D (0.42), the binder's best pair, not the target-target A-B (0.91) and not
+    # the chain it barely touches (C-D, 0.30). A binder sitting on one chain of a
+    # multi-chain target scores exactly 0 against the chains it does not reach.
+    assert float(r["ipsae"]) == 0.42
 
 
 def test_a_two_chain_complex_is_unchanged_by_the_binder_chain(tmp_path):
