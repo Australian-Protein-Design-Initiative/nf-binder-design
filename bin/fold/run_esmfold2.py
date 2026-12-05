@@ -251,8 +251,13 @@ def chain_pair_iptm_matrix(pair_chains_iptm, n_chains: int) -> Optional[List[Lis
     return matrix
 
 
-def sample_outputs(result, specs: Sequence[ChainSpec], seed: int, sample: int) -> Dict[str, object]:
-    """Build the mmCIF text plus the two confidence JSONs for one sample."""
+def sample_outputs(result, chain_ids: Sequence[str], seed: int, sample: int) -> Dict[str, object]:
+    """Build the mmCIF text plus the two confidence JSONs for one sample.
+
+    `chain_ids` is every chain folded, not just the FASTA's: a spec overlay adds
+    glycan and nucleic acid chains after them, and both the chain_ids list and the
+    chain_pair_iptm matrix are indexed over the whole complex.
+    """
     cif_text = result.complex.to_mmcif()
     plddt = result.plddt
     mean_plddt = float(plddt.mean()) if plddt is not None else None
@@ -269,11 +274,11 @@ def sample_outputs(result, specs: Sequence[ChainSpec], seed: int, sample: int) -
         "ptm": None if result.ptm is None else float(result.ptm),
         "iptm": None if result.iptm is None else float(result.iptm),
         "plddt": mean_plddt,
-        "chain_ids": [s.chain_id for s in specs],
+        "chain_ids": list(chain_ids),
         "seed": seed,
         "sample": sample,
     }
-    matrix = chain_pair_iptm_matrix(result.pair_chains_iptm, len(specs))
+    matrix = chain_pair_iptm_matrix(result.pair_chains_iptm, len(chain_ids))
     if matrix is not None:
         summary["chain_pair_iptm"] = matrix
     return {"cif": cif_text, "confidences": confidences, "summary": summary}
@@ -418,6 +423,7 @@ def main() -> int:
                 ] or None,
             )
         )
+    folded_chain_ids = [s.chain_id for s in specs] + [e.chain_id for e in overlay.entities]
     spi = StructurePredictionInput(sequences=sequences)
     if overlay.bonds:
         spi.covalent_bonds = resolve_covalent_bonds(spi, overlay.bonds)
@@ -442,7 +448,8 @@ def main() -> int:
 
         for i, result in enumerate(results):
             prefix = write_sample(
-                args.output_dir, args.name, seed, i, sample_outputs(result, specs, seed, i)
+                args.output_dir, args.name, seed, i,
+                sample_outputs(result, folded_chain_ids, seed, i),
             )
             log.info(
                 "%s: pLDDT %.3f pTM %s ipTM %s",
