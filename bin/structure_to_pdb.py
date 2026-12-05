@@ -58,7 +58,7 @@ def read_structure(path: Path):
             return pdb.PDBFile.read(handle).get_structure(model=1)
     if suffix in (".cif", ".mmcif"):
         with opener(path, "rt") as handle:
-            return pdbx.get_structure(pdbx.CIFFile.read(handle), model=1)
+            return pdbx.get_structure(pdbx.CIFFile.read(handle), model=1, use_author_fields=True)
     raise SystemExit(f"ERROR: unsupported structure format '{suffix}' ({path})")
 
 

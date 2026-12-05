@@ -15,10 +15,18 @@ import gzip
 from pathlib import Path
 from typing import List, Optional, Dict, Any
 from Bio.PDB import MMCIFParser, PDBParser
-from Bio.PDB.Polypeptide import protein_letters_3to1, is_aa
+from Bio.PDB.Polypeptide import protein_letters_3to1, protein_letters_3to1_extended, is_aa
 
 _SKIP_NAMES = frozenset({"empty.cif", "empty"})
 _STRUCTURE_GLOBS = ("*.pdb", "*.cif", "*.pdb.gz", "*.cif.gz")
+
+# is_aa() says no to UNK, so without this an unknown residue would vanish from the
+# sequence instead of taking a position in it, shifting every residue after it.
+_UNKNOWN_AA = frozenset({"UNK"})
+
+# Chain extraction runs once per design, so the same substitution would otherwise be
+# reported once per file.
+_reported_substitutions = set()
 
 
 def get_chain_sequences(pdb_file: str, chain_ids: Optional[List[str]] = None) -> Dict[str, str]:
@@ -33,8 +41,9 @@ def get_chain_sequences(pdb_file: str, chain_ids: Optional[List[str]] = None) ->
     Returns:
         Dictionary mapping chain IDs to their amino acid sequences
     """
-    is_cif = pdb_file.lower().endswith('.cif') or pdb_file.lower().endswith('.cif.gz')
-    is_gzip = pdb_file.lower().endswith('.gz')
+    lower = pdb_file.lower()
+    is_gzip = lower.endswith('.gz')
+    is_cif = (lower[:-3] if is_gzip else lower).endswith(('.cif', '.mmcif'))
 
     if is_cif:
         parser = MMCIFParser(QUIET=True)
@@ -61,20 +70,36 @@ def get_chain_sequences(pdb_file: str, chain_ids: Optional[List[str]] = None) ->
             
         # Extract amino acid sequence
         sequence = ""
+        substituted = set()
         for residue in chain:
-            if is_aa(residue):
-                try:
-                    # Use the protein_letters_3to1 dictionary
-                    res_name = residue.get_resname().upper()
-                    one_letter = protein_letters_3to1.get(res_name, "X")
-                    sequence += one_letter
-                except (KeyError, AttributeError):
-                    # Skip non-standard amino acids
-                    sequence += "X"
-        
+            res_name = residue.get_resname().upper()
+            if not is_aa(residue) and res_name not in _UNKNOWN_AA:
+                continue
+            # is_aa() gates on protein_letters_3to1_extended (1032 entries), so
+            # looking the residue up in protein_letters_3to1 (20 entries) turned
+            # every modified residue into X. bin/fold/match_templates.py maps them
+            # correctly via gemmi, which left the same chain with two different
+            # sequences depending on which script read it.
+            one_letter = protein_letters_3to1_extended.get(res_name, "X")
+            if res_name not in protein_letters_3to1:
+                substituted.add(res_name)
+            sequence += one_letter
+
+        if substituted and frozenset(substituted) not in _reported_substitutions:
+            _reported_substitutions.add(frozenset(substituted))
+            logging.warning(
+                "chain %s: %s read as the parent residue; the modification itself is "
+                "not carried in the sequence",
+                chain_id,
+                ", ".join(
+                    f"{n}->{protein_letters_3to1_extended.get(n, 'X')}"
+                    for n in sorted(substituted)
+                ),
+            )
+
         if sequence:
             sequences[chain_id] = sequence
-            
+
     return sequences
 
 
@@ -202,7 +227,8 @@ def write_fasta(pdb_files: List[str], chain_ids: Optional[List[str]] = None,
         score_columns: List of column names to include in the FASTA headers
     """
     output_lines = []
-    
+    seen_chains = set()
+
     # Load scores if a scores file is provided
     scores_data = {}
     if scores_file:
@@ -232,6 +258,7 @@ def write_fasta(pdb_files: List[str], chain_ids: Optional[List[str]] = None,
             # Output only requested chains in the order specified
             for chain_id in chain_ids:
                 if chain_id in sequences:
+                    seen_chains.add(chain_id)
                     seq_id = f"{seq_id_base}"
                     output_lines.append(f">{seq_id}{score_string}")
                     output_lines.append(f"{sequences[chain_id]}")
@@ -258,9 +285,19 @@ def write_fasta(pdb_files: List[str], chain_ids: Optional[List[str]] = None,
                     output_lines.append(f">{seq_id}{score_string}")
                     output_lines.append(f"{sequences[chain_id]}")
     
+    # A named chain that is nowhere in the input used to leave an empty FASTA and a
+    # zero exit, which callers that pipe this into a spec turned into "seq": "".
+    missing = [c for c in (chain_ids or []) if c not in seen_chains]
+    if missing:
+        raise SystemExit(
+            f"ERROR: chain(s) {','.join(missing)} hold no amino-acid sequence in any "
+            f"of the {len(pdb_files)} input structure(s). Check the chain id, and note "
+            "that a nucleic acid, glycan, ligand or ion chain has no FASTA sequence."
+        )
+
     # Write output
     output_text = "\n".join(output_lines) + "\n"
-    
+
     if not output_file or output_file == "-":
         sys.stdout.write(output_text)
     else:
