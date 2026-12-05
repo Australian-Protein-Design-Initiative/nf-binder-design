@@ -180,9 +180,12 @@ gives a spec that parses, converts and folds - against the wrong residue. Aspara
 an ND2 and arginine does not, so the component dictionary settles it; a bond that cannot
 be right fails the task, and `refold_spec_bond_check.json` records every endpoint.
 
-`--refold_with esmfold2` folds from the spec. Its non-polymer entities take the chain
-ids after the pair FASTA's, its bonds and modifications come with them, and the binder
-is the FASTA's own. Chains are matched between the two by sequence rather than by
+`--refold_with esmfold2` folds from the spec. Everything the FASTA could not carry -
+the non-polymer entities and the nucleic acid chains - takes the chain ids after the
+pair FASTA's, its bonds and modifications come with them, and the binder is the FASTA's
+own. A DNA or RNA target chain is carried rather than matched, since no FASTA record
+could hold it, so a protein binder designed against a nucleoprotein complex is refolded
+against the whole thing. Chains are matched between the two by sequence rather than by
 position, so a target listed in a different order still lands correctly and a chain that
 matches nothing is reported rather than mapped onto whichever letter was free. The spec
 is built from one design, so that design's binder matches no sibling and drops out: a

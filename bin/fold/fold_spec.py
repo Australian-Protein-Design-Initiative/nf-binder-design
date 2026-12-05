@@ -9,9 +9,10 @@ Overlay an AlphaFold3 input spec onto a fold input built from a pair FASTA.
 `REFOLD_SPEC` writes the whole designed assembly as an AF3 JSON: every polymer
 chain, every non-polymer entity (glycans, ligands, ions) and the covalent bonds
 between them. The refold itself folds from a pair FASTA, which carries protein
-sequences and nothing else. This module is the join: it reads the spec's
-non-polymer entities, modifications and bonds and expresses them in the fold
-input's own chain lettering, so an engine that can carry them gets them.
+sequences and nothing else. This module is the join: it reads everything the FASTA
+could not carry - the non-polymer entities, the nucleic acid chains, the
+modifications and the bonds - and expresses it in the fold input's own chain
+lettering, so an engine that can carry them gets them.
 
 **The remap is a chain-letter relabel, nothing more.** The spec's residue
 positions are 1-based into each chain's own sequence, and `bin/pdb_to_fasta.py`
@@ -43,16 +44,27 @@ log = logging.getLogger(__name__)
 
 CHAIN_IDS = string.ascii_uppercase
 POLYMER_KEYS = ("protein", "rna", "dna")
+# Everything a protein FASTA cannot express, and so everything the overlay carries:
+# the non-polymer entities, and the nucleic acid chains, which are polymers but not
+# protein ones. A protein chain is matched against the FASTA instead.
+CARRIED_KEYS = ("ligand", "dna", "rna")
 
 
 @dataclass
-class NonPolymerEntity:
-    """One non-polymer chain, in the fold input's lettering."""
+class CarriedEntity:
+    """One chain the FASTA could not carry, in the fold input's lettering."""
 
     chain_id: str
     spec_chain_id: str
+    kind: str                           # 'ligand' | 'dna' | 'rna'
     ccd_codes: Optional[List[str]] = None
     smiles: Optional[str] = None
+    sequence: Optional[str] = None
+    modifications: Optional[List[Tuple[int, str]]] = None
+
+
+# The name this had when only non-polymers were carried.
+NonPolymerEntity = CarriedEntity
 
 
 @dataclass
@@ -70,7 +82,7 @@ class SpecBond:
 @dataclass
 class Overlay:
     chain_map: Dict[str, str] = field(default_factory=dict)
-    entities: List[NonPolymerEntity] = field(default_factory=list)
+    entities: List[CarriedEntity] = field(default_factory=list)
     bonds: List[SpecBond] = field(default_factory=list)
     # fold chain id -> [(1-based position, CCD code)]
     modifications: Dict[str, List[Tuple[int, str]]] = field(default_factory=dict)
@@ -100,6 +112,21 @@ def sequences_match(a: str, b: str) -> bool:
     return len(a) == len(b) and all(x == y or "X" in (x, y) for x, y in zip(a, b))
 
 
+def _modifications(entity: dict) -> List[Tuple[int, str]]:
+    """(1-based position, CCD code) per modification on a polymer entity.
+
+    AF3 names these per polymer type: ptmPosition/ptmType on a protein,
+    basePosition/modificationType on a nucleic acid.
+    """
+    return [
+        (
+            int(m.get("ptmPosition", m.get("basePosition"))),
+            str(m.get("ptmType", m.get("modificationType"))),
+        )
+        for m in entity.get("modifications") or []
+    ]
+
+
 def build_overlay(
     spec: dict,
     run_sequences: Sequence[str],
@@ -108,22 +135,25 @@ def build_overlay(
     """Express `spec`'s entities and bonds in the lettering of a fold input.
 
     `run_sequences` are the fold input's protein chains in record order; they take
-    `chain_ids` by position, and the non-polymer entities take the ids after them.
+    `chain_ids` by position, and everything the FASTA could not carry - the
+    non-polymer entities and the nucleic acid chains - takes the ids after them.
     """
-    polymers = [(cid, ent) for kind, cid, ent in iter_spec_chains(spec) if kind in POLYMER_KEYS]
-    nonpolymers = [(cid, ent) for kind, cid, ent in iter_spec_chains(spec) if kind == "ligand"]
+    proteins = [(cid, ent) for kind, cid, ent in iter_spec_chains(spec) if kind == "protein"]
+    carried = [
+        (kind, cid, ent) for kind, cid, ent in iter_spec_chains(spec) if kind in CARRIED_KEYS
+    ]
 
-    needed = len(run_sequences) + len(nonpolymers)
+    needed = len(run_sequences) + len(carried)
     if needed > len(chain_ids):
         raise ValueError(
-            f"{len(run_sequences)} protein chain(s) plus {len(nonpolymers)} non-polymer "
+            f"{len(run_sequences)} protein chain(s) plus {len(carried)} carried "
             f"entity(ies) is {needed} chains, more than the {len(chain_ids)} available"
         )
 
     overlay = Overlay()
     matched: Dict[str, dict] = {}
     for run_id, sequence in zip(chain_ids, run_sequences):
-        for spec_id, entity in polymers:
+        for spec_id, entity in proteins:
             if spec_id in matched:
                 continue
             if sequences_match(str(entity.get("sequence", "")), sequence):
@@ -132,32 +162,27 @@ def build_overlay(
                 break
         else:
             overlay.unmatched_run_chains.append(run_id)
-    overlay.unmatched_spec_chains = [cid for cid, _ in polymers if cid not in matched]
+    overlay.unmatched_spec_chains = [cid for cid, _ in proteins if cid not in matched]
 
-    for offset, (spec_id, entity) in enumerate(nonpolymers):
+    for offset, (kind, spec_id, entity) in enumerate(carried):
         chain_id = chain_ids[len(run_sequences) + offset]
         overlay.chain_map[spec_id] = chain_id
         overlay.entities.append(
-            NonPolymerEntity(
+            CarriedEntity(
                 chain_id=chain_id,
                 spec_chain_id=spec_id,
+                kind=kind,
                 ccd_codes=list(entity["ccdCodes"]) if entity.get("ccdCodes") else None,
                 smiles=entity.get("smiles"),
+                sequence=entity.get("sequence"),
+                modifications=_modifications(entity) or None,
             )
         )
 
     for spec_id, entity in matched.items():
-        mods = entity.get("modifications") or []
+        mods = _modifications(entity)
         if mods:
-            # AF3 names these per polymer type: ptmPosition/ptmType on a protein,
-            # basePosition/modificationType on a nucleic acid.
-            overlay.modifications[overlay.chain_map[spec_id]] = [
-                (
-                    int(m.get("ptmPosition", m.get("basePosition"))),
-                    str(m.get("ptmType", m.get("modificationType"))),
-                )
-                for m in mods
-            ]
+            overlay.modifications[overlay.chain_map[spec_id]] = mods
 
     for bond in spec.get("bondedAtomPairs", []) or []:
         (c1, r1, a1), (c2, r2, a2) = bond
@@ -169,11 +194,11 @@ def build_overlay(
                      overlay.chain_map[c2], int(r2), str(a2))
         )
 
-    _report(overlay, polymers, matched)
+    _report(overlay, proteins, matched)
     return overlay
 
 
-def _report(overlay: Overlay, polymers, matched) -> None:
+def _report(overlay: Overlay, proteins, matched) -> None:
     for spec_id, run_id in sorted(overlay.chain_map.items()):
         log.info("spec chain %s -> fold chain %s", spec_id, run_id)
     if overlay.unmatched_spec_chains:
@@ -195,11 +220,11 @@ def _report(overlay: Overlay, polymers, matched) -> None:
     # which one gets the glycan is then decided by spec order rather than by
     # anything in the data.
     bonded = {b.chain_id1 for b in overlay.bonds} | {b.chain_id2 for b in overlay.bonds}
-    seqs = [str(e.get("sequence", "")) for cid, e in polymers if cid in matched]
+    seqs = [str(e.get("sequence", "")) for cid, e in proteins if cid in matched]
     ambiguous = sorted(
         {
             overlay.chain_map[cid]
-            for cid, e in polymers
+            for cid, e in proteins
             if cid in matched
             and seqs.count(str(e.get("sequence", ""))) > 1
             and overlay.chain_map[cid] in bonded
