@@ -143,8 +143,31 @@ was designed against, which is why it has to be asked for:
 With it set, the chains left out are listed in `refold/input/dropped_chains.txt` and
 stamped into a `refold_dropped_chains` column on every row of `refold_scores.tsv`, so
 a partial refold cannot be mistaken for a complete one later. The comparison then
-superimposes on the chains that were actually folded. Carrying the entities through
-instead needs the folding spec work (see `plans/refold-whole-target-structure.md`).
+superimposes on the chains that were actually folded.
+
+### The folding spec
+
+What the FASTA cannot say is written out instead, as an AlphaFold3 input JSON at
+`refold/input/refold_spec.json`: every polymer chain, every non-polymer entity with its
+CCD codes, and the covalent bonds between them. It is written whenever the designs are
+mmCIF (a PDB has no CCD codes and no `_struct_conn`, so there is nothing to read a
+glycan out of), alongside `refold_spec_bonds.json` saying where each bond came from and
+`refold_spec_drops.json` listing anything the conversion could not express.
+
+```bash
+--refold_bonds_from input/6xng_target.cif
+```
+
+Bond topology is inherited from the structure the designs were built from, not read off
+the design. RFD4-Proteina's design mmCIF declares the bonds inside each N-glycan but not
+the three Asn-NAG bonds attaching them to the protein, and diffusion moves the sugars 2.6
+to 4.4 A off their attachment point, so a chemically defensible 2.0 A cutoff finds none
+of the three and a cutoff loose enough to find them would invent bonds on any other
+structure. `--refold_bonds_from` names the structure that declares them correctly - the
+same file `--rfd4_config` points at - and falls back to `--input_pdb`.
+
+No engine folds from the spec yet; it is the input to that work (see
+`plans/folding-spec-tool.md`). For now it is the record of what a refold is missing.
 
 ## Target sequence configuration
 
