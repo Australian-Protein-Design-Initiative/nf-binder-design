@@ -168,10 +168,49 @@ def interface_residues(
     return interacting_residues
 
 
+def unrecognized_residues(pdb_file, pose):
+    """Residue names in `pdb_file` that Rosetta left out of `pose`, with counts.
+
+    PyRosetta is initialised with -ignore_unrecognized_res, so a component it has no
+    params for is skipped rather than raising. That is what keeps a glycosylated
+    complex scorable at all, but it also means a residue can vanish between the file
+    and the pose: NAG loads, BMA does not. Reporting it is the difference between a
+    known gap and a silent one.
+    """
+    in_pose = set()
+    info = pose.pdb_info()
+    for i in range(1, pose.total_residue() + 1):
+        in_pose.add((info.chain(i), info.number(i), info.icode(i).strip()))
+
+    missing = {}
+    seen = set()
+    with open(pdb_file) as handle:
+        for line in handle:
+            if not line.startswith(("ATOM", "HETATM")):
+                continue
+            key = (line[21], int(line[22:26]), line[26].strip())
+            if key in seen:
+                continue
+            seen.add(key)
+            if key not in in_pose:
+                name = line[17:20].strip()
+                missing[name] = missing.get(name, 0) + 1
+    return missing
+
+
 # Rosetta interface scores
 def score_interface(pdb_file, binder_chain="A", target_chains_str=""):
     # load pose
     pose = pr.pose_from_pdb(pdb_file)
+
+    ignored = unrecognized_residues(pdb_file, pose)
+    if ignored:
+        logging.warning(
+            "Rosetta has no params for %s, so %s left out of the scored pose. Every "
+            "interface metric below describes the complex without them.",
+            ", ".join(f"{n} x{c}" for n, c in sorted(ignored.items())),
+            "they are" if sum(ignored.values()) > 1 else "it is",
+        )
 
     # analyze interface statistics
     iam = InterfaceAnalyzerMover()
@@ -336,6 +375,12 @@ def score_interface(pdb_file, binder_chain="A", target_chains_str=""):
             "interface_hbond_percentage": interface_hbond_percentage,
             "interface_delta_unsat_hbonds": interface_delta_unsat_hbonds,
             "interface_delta_unsat_hbonds_percentage": interface_bunsch_percentage,
+            # Empty unless something was left out, so the usual run gains no noise and
+            # a scored complex that is missing a residue says so in the table rather
+            # than only in the task log.
+            "interface_ignored_residues": ",".join(
+                f"{n}x{c}" for n, c in sorted(ignored.items())
+            ),
         }
     )
 
