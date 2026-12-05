@@ -116,15 +116,27 @@ def test_every_target_chain_is_read(multichain_designs: Path):
     assert sequences["rfd4_m_0"]["binder"] == "AG"
 
 
-def test_a_non_polymer_target_chain_is_dropped_with_a_warning(
-    multichain_designs: Path, caplog
-):
-    # The glycan chain E has no polymer residues, so a FASTA cannot carry it. It
-    # must not silently disappear - that silence is the bug this work removes.
+def test_a_non_polymer_target_chain_stops_the_run(multichain_designs: Path):
+    # The glycan chain E has no polymer residues, so a FASTA cannot carry it, and
+    # refolding without it would score a complex the binder was not designed against.
     sequences = prepare.collect_sequences(
         sorted(multichain_designs.glob("*.pdb")), "B", ["A", "C", "E"]
     )
-    assert prepare.target_polymer_chains(sequences, ["A", "C", "E"]) == ["A", "C"]
+    with pytest.raises(SystemExit) as excinfo:
+        prepare.target_polymer_chains(sequences, ["A", "C", "E"])
+    assert "E" in str(excinfo.value)
+    assert "--refold_drop_unsupported_entities" in str(excinfo.value)
+
+
+def test_a_non_polymer_target_chain_can_be_dropped_on_request(
+    multichain_designs: Path, caplog
+):
+    sequences = prepare.collect_sequences(
+        sorted(multichain_designs.glob("*.pdb")), "B", ["A", "C", "E"]
+    )
+    kept, dropped = prepare.target_polymer_chains(sequences, ["A", "C", "E"], "drop")
+    assert kept == ["A", "C"]
+    assert dropped == ["E"]
     assert "target chain(s) E have no amino-acid sequence" in caplog.text
 
 
@@ -237,6 +249,7 @@ def test_end_to_end_writes_one_record_per_target_chain(
     targets = tmp_path / "targets.fasta"
     binders = tmp_path / "binders.fasta"
     chains = tmp_path / "target_chains.tsv"
+    dropped = tmp_path / "dropped_chains.txt"
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
         "sys.argv",
@@ -245,6 +258,8 @@ def test_end_to_end_writes_one_record_per_target_chain(
             "--binder-chain", "B", "--target-chain", "A,C,E",
             "--targets-out", str(targets), "--binders-out", str(binders),
             "--target-chains-out", str(chains),
+            "--dropped-chains-out", str(dropped),
+            "--on-unsupported", "drop",
         ],
     )
     assert prepare.main() == 0
@@ -252,6 +267,7 @@ def test_end_to_end_writes_one_record_per_target_chain(
     assert targets.read_text() == ">target_A\nAG\n>target_C\nSSA\n"
     assert binders.read_text() == ">rfd4_m_0\nAG\n>rfd4_m_1\nSA\n"
     assert chains.read_text() == "record_id\tdesign_chain\ntarget_A\tA\ntarget_C\tC\n"
+    assert dropped.read_text() == "E\n"
 
 
 def test_a_single_chain_external_target_fasta_still_works(
