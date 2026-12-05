@@ -112,6 +112,16 @@ def main() -> int:
         print(f"MISMATCH: the first NAG of chain D has no C1 to bond to: {nag}")
         failures += 1
 
+    # The per-residue atom counts relabel_ligand_residues() splits the written mmCIF
+    # on. Chain D is NAG-NAG-BMA, so 14, 14 and 11 atoms with the leaving atoms gone.
+    from run_esmfold2 import tokenised_residues  # noqa: E402
+
+    counts = [len(names) for names in tokenised_residues(spi, overlay.bonds)["D"]]
+    print(f"chain D residue atom counts: {counts}")
+    if counts != [14, 14, 11]:
+        print("MISMATCH: expected [14, 14, 11] for NAG-NAG-BMA with leaving atoms gone")
+        failures += 1
+
     print(json.dumps({"bonds": len(overlay.bonds), "failures": failures}))
     return 1 if failures else 0
 
