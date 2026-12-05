@@ -88,7 +88,7 @@ include { PREPARE_RFD4_INPUT } from '../modules/local/rfd4_proteina/prepare_rfd4
 include { RFD4_GENERATE; rfd4IsFalse } from '../modules/local/rfd4_proteina/rfd4_generate'
 include { FILTER_DESIGNS as RFD4_FILTER_DESIGNS } from '../modules/local/rfd4_proteina/filter_designs'
 include { COMBINE_RFD4_SCORES } from '../modules/local/rfd4_proteina/combine_rfd4_scores'
-include { resolveRfd4Chains } from '../modules/local/rfd4_proteina/rfd4_utils'
+include { resolveRfd4ChainLists } from '../modules/local/rfd4_proteina/rfd4_utils'
 include {
     checkRefoldParamRenames
     refoldEngines
@@ -265,9 +265,10 @@ workflow RFD4_PROTEINA {
         )
     }
 
-    chain_pair = resolveRfd4Chains(params)
-    rfd4TargetChain = chain_pair[0]
-    rfd4BinderChain = chain_pair[1]
+    chain_lists = resolveRfd4ChainLists(params)
+    rfd4TargetChains = chain_lists[0]
+    rfd4BinderChains = chain_lists[1]
+    rfd4BinderChain = rfd4BinderChains[0]
 
     UNIQUE_ID()
     // UNIQUE_ID and PARSE_RFD4_CONFIG take only value channels (or none), so their outputs
@@ -405,8 +406,8 @@ workflow RFD4_PROTEINA {
     if (refold_engines) {
         REFOLD(
             ch_scored_designs,
-            rfd4BinderChain,
-            rfd4TargetChain,
+            [rfd4BinderChains[0]],
+            [rfd4TargetChains[0]],
             refold_selection,
             refold_engines,
             foldParams(params, 'msa_method'),

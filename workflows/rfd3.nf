@@ -525,8 +525,8 @@ workflow RFD3 {
     if (refold_engines) {
         REFOLD(
             ch_rf3_scored,
-            rfd3BinderChain,
-            rfd3TargetChain,
+            [rfd3BinderChain],
+            [rfd3TargetChain],
             refold_selection,
             refold_engines,
             foldParams(params, 'msa_method'),

@@ -39,12 +39,12 @@ String rfd4PreservedChain(String token) {
 }
 
 /**
- * Target and binder chain ids for a two-chain binder contig.
+ * Target and binder chain id lists for a contig, in declaration order.
  *
- * A run containing a preserved segment takes that segment's chain id; a run with none is the
- * designed binder, which RFD4-Proteina gives the first unused letter.
+ * A run containing a preserved segment takes that segment's chain id; a run with none is a
+ * designed chain, which RFD4-Proteina gives the first unused letter.
  */
-List<String> rfd4ChainsFromContig(String contig) {
+List<List<String>> rfd4ChainListsFromContig(String contig) {
     def runs = splitRfd4ContigRuns(contig)
     if (!runs) {
         throw new Exception('Empty contig')
@@ -79,7 +79,15 @@ List<String> rfd4ChainsFromContig(String contig) {
             'expandable segment, e.g. "50-120, /0, A17-131".'
         )
     }
-    return [targetChains[0], binderChains[0]]
+    return [targetChains, binderChains]
+}
+
+/**
+ * Target and binder chain ids for a two-chain binder contig.
+ */
+List<String> rfd4ChainsFromContig(String contig) {
+    def lists = rfd4ChainListsFromContig(contig)
+    return [lists[0][0], lists[1][0]]
 }
 
 /**
@@ -151,7 +159,7 @@ List<String> rfd4ContigsFromSpec(Map spec) {
  * work, so the caller falls back to A/B - loudly, because that assumption is what produces
  * blank metrics when it is wrong.
  */
-List<String> rfd4ChainsFromSpecFile(Object specPath) {
+List<List<String>> rfd4ChainListsFromSpecFile(Object specPath) {
     def spec_file = file(specPath)
     def contigs = rfd4ContigsFromSpec(rfd4ParseSpec(spec_file.text, spec_file.name))
     if (!contigs) {
@@ -160,7 +168,7 @@ List<String> rfd4ChainsFromSpecFile(Object specPath) {
 
     def pairs = null
     try {
-        pairs = contigs.collect { rfd4ChainsFromContig(it) }.unique()
+        pairs = contigs.collect { rfd4ChainListsFromContig(it) }.unique()
     }
     catch (Exception e) {
         log.warn(
@@ -172,27 +180,31 @@ List<String> rfd4ChainsFromSpecFile(Object specPath) {
     if (pairs.size() > 1) {
         throw new Exception(
             "--rfd4_config ${spec_file.name} has designs with different chain ids ${pairs}. " +
-            'Refold scoring and the filter metrics read one target and one binder chain for ' +
+            'Refold scoring and the filter metrics read one target and one binder chain set for ' +
             'the whole run, so split the spec, or set --rfd4_target_chain / --rfd4_binder_chain ' +
-            'to the pair they should all be read as.'
+            'to the chains they should all be read as.'
         )
     }
     return pairs[0]
 }
 
+List<String> rfd4ChainsFromSpecFile(Object specPath) {
+    def lists = rfd4ChainListsFromSpecFile(specPath)
+    return lists ? [lists[0][0], lists[1][0]] : null
+}
+
 /**
- * Target and binder chain ids for the run, in that order.
+ * Target and binder chain id lists for the run, in that order.
  *
- * Explicit --rfd4_target_chain / --rfd4_binder_chain win. Otherwise they are derived from
- * --contigs in params mode, or from the condition spec's contigs in config mode, falling
- * back to A/B when the spec has no contig to read.
+ * Explicit --rfd4_target_chain / --rfd4_binder_chain win (comma-separated lists allowed).
+ * Otherwise they are derived from --contigs in params mode, or from the condition spec's
+ * contigs in config mode, falling back to ['A'] / ['B'] when the spec has no contig to read.
  */
-List<String> resolveRfd4Chains(params) {
-    // These params default to boolean false, and false.toString() is the non-empty - therefore
-    // truthy - string "false". Taken at face value that makes every chain id literally "false",
-    // so the derivation below never runs. Treat an unset param as unset.
-    def explicitTarget = rfd4UnsetToNull(params.rfd4_target_chain)
-    def explicitBinder = rfd4UnsetToNull(params.rfd4_binder_chain)
+List<List<String>> resolveRfd4ChainLists(params) {
+    def explicitTargetRaw = rfd4UnsetToNull(params.rfd4_target_chain)
+    def explicitBinderRaw = rfd4UnsetToNull(params.rfd4_binder_chain)
+    def explicitTarget = explicitTargetRaw ? explicitTargetRaw.split(',').collect { it.trim() }.findAll { it } : null
+    def explicitBinder = explicitBinderRaw ? explicitBinderRaw.split(',').collect { it.trim() }.findAll { it } : null
     if (explicitTarget && explicitBinder) {
         return [explicitTarget, explicitBinder]
     }
@@ -201,12 +213,12 @@ List<String> resolveRfd4Chains(params) {
     def contigs = rfd4UnsetToNull(params.contigs)
     def config_spec = rfd4UnsetToNull(params.rfd4_config)
     if (contigs) {
-        derived = rfd4ChainsFromContig(contigs)
+        derived = rfd4ChainListsFromContig(contigs)
     }
     else if (config_spec) {
-        derived = rfd4ChainsFromSpecFile(config_spec)
+        derived = rfd4ChainListsFromSpecFile(config_spec)
         if (derived) {
-            log.info("Read target chain ${derived[0]} and binder chain ${derived[1]} from ${file(config_spec).name}.")
+            log.info("Read target chain(s) ${derived[0].join(',')} and binder chain(s) ${derived[1].join(',')} from ${file(config_spec).name}.")
         }
     }
 
@@ -217,8 +229,20 @@ List<String> resolveRfd4Chains(params) {
             'wrong chain leaves the filter metrics blank and takes the binder sequence from ' +
             'the wrong chain.'
         )
-        derived = ['A', 'B']
+        derived = [['A'], ['B']]
     }
 
     return [explicitTarget ?: derived[0], explicitBinder ?: derived[1]]
+}
+
+/**
+ * Target and binder chain ids for the run, in that order.
+ *
+ * Explicit --rfd4_target_chain / --rfd4_binder_chain win. Otherwise they are derived from
+ * --contigs in params mode, or from the condition spec's contigs in config mode, falling
+ * back to A/B when the spec has no contig to read.
+ */
+List<String> resolveRfd4Chains(params) {
+    def lists = resolveRfd4ChainLists(params)
+    return [lists[0][0], lists[1][0]]
 }

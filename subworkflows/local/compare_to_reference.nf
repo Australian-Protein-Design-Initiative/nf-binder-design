@@ -26,7 +26,7 @@ workflow COMPARE_TO_REFERENCE {
 
     take:
     ch_predictions  // FOLD_PULLDOWN_CORE.out.predictions: tuple(meta, files)
-    ch_references   // tuple(String binder_id, path structure, String binder_chain, String target_chain)
+    ch_references   // tuple(String binder_id, path structure, List<String> binder_chains, List<String> target_chains)
     publish_dir     // String: directory under params.outdir for the collected table
     table_name      // String: filename for the collected table
     label_target    // Boolean: add a 'target' column. Only meaningful when one binder
@@ -52,6 +52,8 @@ workflow COMPARE_TO_REFERENCE {
                         target_id: label_target ? meta.target : null,
                         fold_batch: meta.fold_batch ?: 1,
                         fold_sample: s.sample,
+                        pred_target_chains: meta.pred_target_chains ?: ['A'],
+                        pred_binder_chains: meta.pred_binder_chains ?: ['B'],
                     ],
                     [s.model],
                 )
@@ -62,18 +64,20 @@ workflow COMPARE_TO_REFERENCE {
     // rather than join(): one reference feeds as many rows as there are engines (and
     // targets), and join would consume it after the first.
     ch_reference_by_id = ch_references
-        .map { ref_id, structure, binder_chain, target_chain ->
-            tuple(ref_id.toString(), structure, binder_chain, target_chain)
+        .map { ref_id, structure, binder_chains, target_chains ->
+            def b_chains = (binder_chains instanceof List) ? binder_chains : [binder_chains.toString()]
+            def t_chains = (target_chains instanceof List) ? target_chains : [target_chains.toString()]
+            tuple(ref_id.toString(), structure, b_chains, t_chains)
         }
 
     ch_compare_in = ch_complex_models
         .map { meta, models -> tuple(meta.id.toString(), meta, models) }
         .combine(ch_reference_by_id, by: 0)
-        .map { _id, meta, models, structure, binder_chain, target_chain ->
-            tuple(meta + [binder_chain: binder_chain, target_chain: target_chain], structure, models)
+        .map { _id, meta, models, structure, binder_chains, target_chains ->
+            tuple(meta + [binder_chains: binder_chains, target_chains: target_chains], structure, models)
         }
 
-    REFOLD_COMPARE_COMPLEX(ch_compare_in, 'B', 'A')
+    REFOLD_COMPARE_COMPLEX(ch_compare_in)
 
     ch_table = REFOLD_COMPARE_COMPLEX.out.rmsd
         .map { _meta, tsv -> tsv }

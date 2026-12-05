@@ -20,30 +20,34 @@ process REFOLD_COMPARE_MONOMER {
           path(design, stageAs: 'design/*'),
           path(complex_model, stageAs: 'complex/*'),
           path(monomers, stageAs: 'monomers/*')
-    val binder_chain        // chain id in the design
-    val pred_binder_chain   // binder chain id in the refolded complex
+    val binder_chains       // chain id list in the design
     val monomer_chain       // chain id in the folded monomer
 
     output:
     tuple val(meta), path('refold_monomer_rmsd.tsv'), emit: rmsd
 
     script:
+    def design_b_list = (binder_chains instanceof List) ? binder_chains : [binder_chains.toString()]
+    def pred_b_raw = meta.pred_binder_chains ?: ['B']
+    def pred_b_list = (pred_b_raw instanceof List) ? pred_b_raw : [pred_b_raw.toString()]
+    def design_binder_str = design_b_list.join(',')
+    def pred_binder_str = pred_b_list.join(',')
     """
     set -euo pipefail
 
     python ${projectDir}/bin/rmsd4all.py \\
         --tm-score \\
-        --superimpose-chains ${binder_chain} \\
+        --superimpose-chains ${design_binder_str} \\
         --mobile-superimpose-chains ${monomer_chain} \\
-        --score-chains ${binder_chain} \\
+        --score-chains ${design_binder_str} \\
         --mobile-score-chains ${monomer_chain} \\
         design/ monomers/ > rmsd_monomer_vs_design.tsv
 
     python ${projectDir}/bin/rmsd4all.py \\
         --tm-score \\
-        --superimpose-chains ${pred_binder_chain} \\
+        --superimpose-chains ${pred_binder_str} \\
         --mobile-superimpose-chains ${monomer_chain} \\
-        --score-chains ${pred_binder_chain} \\
+        --score-chains ${pred_binder_str} \\
         --mobile-score-chains ${monomer_chain} \\
         complex/ monomers/ > rmsd_monomer_vs_complex.tsv
 
