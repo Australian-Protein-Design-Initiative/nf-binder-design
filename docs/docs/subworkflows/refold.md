@@ -166,6 +166,12 @@ of the three and a cutoff loose enough to find them would invent bonds on any ot
 structure. `--refold_bonds_from` names the structure that declares them correctly - the
 same file `--rfd4_config` points at - and falls back to `--input_pdb`.
 
+Every bond is checked before the spec is used. A bond carries a residue position and an
+atom name, and nothing in the file makes them agree, so an off-by-N in the numbering
+gives a spec that parses, converts and folds - against the wrong residue. Asparagine has
+an ND2 and arginine does not, so the component dictionary settles it; a bond that cannot
+be right fails the task, and `refold_spec_bond_check.json` records every endpoint.
+
 No engine folds from the spec yet; it is the input to that work (see
 `plans/folding-spec-tool.md`). For now it is the record of what a refold is missing.
 
