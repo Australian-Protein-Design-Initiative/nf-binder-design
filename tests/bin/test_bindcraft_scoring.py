@@ -127,3 +127,132 @@ def test_score_interface_is_given_the_unrelaxed_structure():
     source_pdb = next(k for k in call.keywords if k.arg == "source_pdb")
     assert isinstance(source_pdb.value, ast.Name) and source_pdb.value.id == "pdb_file"
     assert isinstance(call.args[0], ast.Name) and call.args[0].id == "relaxed_pdb_path"
+
+
+# --- chain_list ----------------------------------------------------------------
+#
+# RFD4-Proteina designs more than one chain at a time, so the binder can be an
+# assembly. PyRosetta's ChainSelector already takes "D,E" (checked against the
+# library), but the Biopython paths below have to iterate the chains themselves.
+
+
+def test_chain_list_forms():
+    fn = _load_function("chain_list")
+    assert fn("D") == ["D"]
+    assert fn("D,E") == ["D", "E"]
+    assert fn(["D", "E"]) == ["D", "E"]
+    assert fn("") == []
+
+
+def test_chain_list_drops_empty_fields():
+    fn = _load_function("chain_list")
+    assert fn("D,,E") == ["D", "E"]
+
+
+# --- interface residues span every binder chain --------------------------------
+
+
+class FakeAtom:
+    def __init__(self, coord, residue):
+        self.coord = coord
+        self._residue = residue
+
+    def get_parent(self):
+        return self._residue
+
+
+class FakeResidue:
+    def __init__(self, resname, number, chain):
+        self._resname = resname
+        self.id = (" ", number, " ")
+        self._chain = chain
+
+    def get_resname(self):
+        return self._resname
+
+    def get_parent(self):
+        return self._chain
+
+
+class FakeChain:
+    def __init__(self, id):
+        self.id = id
+
+
+def test_interface_residues_keys_carry_the_chain(tmp_path):
+    """Two binder chains both number from 1, so the number alone would merge them.
+
+    This is the key the secondary-structure pass looks residues up by, so a collision
+    would report chain E's interface residues as chain D's.
+    """
+    import numpy as np
+
+    mod_src = _SCRIPT.read_text()
+    tree = ast.parse(mod_src)
+    wanted = {"chain_list", "interface_residues"}
+    nodes = [
+        n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in wanted
+    ]
+    ns = {
+        "np": np,
+        "logging": __import__("logging"),
+        "three_to_one_map": {"ALA": "A", "GLY": "G"},
+    }
+
+    # Stand-ins for the two Biopython entry points and the KD tree, so the chain
+    # bookkeeping can be checked without Biopython or scipy.
+    chain_d, chain_e = FakeChain("D"), FakeChain("E")
+    res_d = FakeResidue("ALA", 1, chain_d)
+    res_e = FakeResidue("GLY", 1, chain_e)
+    res_t = FakeResidue("ALA", 1, FakeChain("A"))
+    atoms = {
+        "D": [FakeAtom([0.0, 0.0, 0.0], res_d)],
+        "E": [FakeAtom([1.0, 0.0, 0.0], res_e)],
+        "A": [FakeAtom([0.5, 0.0, 0.0], res_t)],
+    }
+
+    class FakeModel(dict):
+        pass
+
+    model = FakeModel({"D": chain_d, "E": chain_e, "A": FakeChain("A")})
+
+    class FakeStructure:
+        def __getitem__(self, _i):
+            return model
+
+    ns["PDBParser"] = lambda QUIET=True: type(
+        "P", (), {"get_structure": lambda _s, _n, _f: FakeStructure()}
+    )()
+    ns["Selection"] = type(
+        "S", (), {"unfold_entities": staticmethod(lambda c, _l: atoms[c.id])}
+    )
+
+    class FakeTree:
+        def __init__(self, coords):
+            self.coords = coords
+
+        def query_ball_tree(self, other, cutoff):
+            return [
+                [j for j, t in enumerate(other.coords) if abs(s[0] - t[0]) <= cutoff]
+                for s in self.coords
+            ]
+
+    ns["cKDTree"] = FakeTree
+    exec(
+        compile(ast.Module(body=nodes, type_ignores=[]), str(_SCRIPT), "exec"), ns
+    )
+
+    got = ns["interface_residues"]("model.pdb", "D,E", target_chains_str="A")
+    assert got == {("D", 1): "A", ("E", 1): "G"}
+
+
+def test_the_rosetta_interface_string_puts_every_binder_chain_on_one_side():
+    """Rosetta takes "DE_ABC": binder side, underscore, target side."""
+    tree = ast.parse(_SCRIPT.read_text())
+    fn = next(
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, ast.FunctionDef) and n.name == "score_interface"
+    )
+    src = ast.unparse(fn)
+    assert "''.join(chain_list(binder_chain))" in src

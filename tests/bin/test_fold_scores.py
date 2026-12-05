@@ -145,6 +145,31 @@ def test_the_binder_chain_picks_its_best_interface(tmp_path):
     assert float(r["ipsae"]) == 0.42
 
 
+def test_two_binder_chains_pick_the_best_pair_with_the_target(tmp_path):
+    """A two-chain designed binder: chains C and D, target A and B.
+
+    The C-D pair is internal to the binder - it says how its own chains sit against
+    each other, not how it docks the target - so it must not be what ipsae reports
+    even though it scores highest of the binder's pairs.
+    """
+    payload = {"ranking_score": 0.8, "ptm": 0.78, "iptm": 0.81,
+               "overall_plddt": 0.8, "overall_pae": 9.4, "overall_pde": 2.5,
+               "has_clash": False}
+    ipsae = tmp_path / "m_10_10_ipsae.tsv"
+    ipsae.write_text(
+        "\nChn1 Chn2 PAE Dist Type ipSAE ipSAE_d0chn ipSAE_d0dom pDockQ pDockQ2 LIS\n"
+        "A B 10 10 min 0.91 0.90 0.90 0.9 0.9 0.9\n"   # target-target
+        "A C 10 10 min 0.42 0.41 0.40 0.3 0.2 0.1\n"   # binder chain C on target A
+        "A D 10 10 min 0.10 0.09 0.08 0.1 0.1 0.1\n"
+        "B C 10 10 min 0.20 0.19 0.18 0.2 0.2 0.2\n"
+        "B D 10 10 min 0.30 0.29 0.28 0.2 0.1 0.05\n"
+        "C D 10 10 min 0.99 0.98 0.97 0.9 0.9 0.9\n"   # binder-internal
+    )
+    r = _rows(_parse(tmp_path, "rf3", payload,
+                     **{"ipsae-tsv": ipsae, "binder-chain": "C,D"}))[0]
+    assert float(r["ipsae"]) == 0.42
+
+
 def test_a_two_chain_complex_is_unchanged_by_the_binder_chain(tmp_path):
     payload = {"ranking_score": 0.8, "ptm": 0.78, "iptm": 0.81,
                "overall_plddt": 0.8, "overall_pae": 9.4, "overall_pde": 2.5,
