@@ -13,6 +13,7 @@ bin/refold/summary_to_wide.py and bin/refold/sample_scores.py.
 
 import csv
 import importlib.util
+import logging
 from pathlib import Path
 
 import pytest
@@ -35,18 +36,34 @@ rmsd_rows = _load("rmsd_rows")
 sample_scores = _load("sample_scores")
 
 
+_AA3 = {"A": "ALA", "G": "GLY", "S": "SER"}
+
+
+def _chain(chain_id: str, seq: str, first_atom: int) -> list:
+    return [
+        f"ATOM  {first_atom + i:5d}  CA  {_AA3[residue]} {chain_id}{1 + i:4d}"
+        f"      12.000  -8.000  -{2 + i}.000  1.00 30.00           C"
+        for i, residue in enumerate(seq)
+    ]
+
+
 # Target chain A (2 residues), binder chain B (2 residues)
 def _pdb(binder_seq: str) -> str:
-    binder_3 = {"A": "ALA", "G": "GLY", "S": "SER"}
     lines = [
         "ATOM      1  CA  ALA A  18      32.394 -38.055 -22.849  1.00 37.28           C",
         "ATOM      2  CA  GLY A  19      31.602 -39.292 -22.650  1.00 35.59           C",
     ]
-    for i, residue in enumerate(binder_seq):
-        lines.append(
-            f"ATOM  {3 + i:5d}  CA  {binder_3[residue]} B{1 + i:4d}"
-            f"      12.000  -8.000  -{2 + i}.000  1.00 30.00           C"
-        )
+    lines += _chain("B", binder_seq, 3)
+    return "\n".join(lines) + "\nEND\n"
+
+
+# Target chains A and C, binder chain B, plus a HETATM-only glycan chain E: the
+# shape of an RFD4-Proteina design against a glycosylated multi-chain target.
+def _multichain_pdb(binder_seq: str) -> str:
+    lines = _chain("A", "AG", 1) + _chain("B", binder_seq, 10) + _chain("C", "SSA", 20)
+    lines.append(
+        "HETATM   40  C1  NAG E   1      40.000  -8.000  -2.000  1.00 30.00           C"
+    )
     return "\n".join(lines) + "\nEND\n"
 
 
@@ -59,27 +76,66 @@ def designs(tmp_path: Path) -> Path:
     return d
 
 
+@pytest.fixture()
+def multichain_designs(tmp_path: Path) -> Path:
+    d = tmp_path / "multichain"
+    d.mkdir()
+    (d / "rfd4_m_0.pdb").write_text(_multichain_pdb("AG"))
+    (d / "rfd4_m_1.pdb").write_text(_multichain_pdb("SA"))
+    return d
+
+
 def test_binder_record_per_design_named_after_the_file(designs: Path, tmp_path: Path):
-    sequences = prepare.collect_sequences(sorted(designs.glob("*.pdb")), "B", "A")
+    sequences = prepare.collect_sequences(sorted(designs.glob("*.pdb")), "B", ["A"])
     assert set(sequences) == {"rfd4_x_0", "rfd4_x_1"}
     assert sequences["rfd4_x_0"]["binder"] == "AG"
     assert sequences["rfd4_x_1"]["binder"] == "SA"
 
 
 def test_target_is_shared_across_designs(designs: Path):
-    sequences = prepare.collect_sequences(sorted(designs.glob("*.pdb")), "B", "A")
-    assert {v["target"] for v in sequences.values()} == {"AG"}
-    assert prepare.consensus_target(sequences) == "AG"
+    sequences = prepare.collect_sequences(sorted(designs.glob("*.pdb")), "B", ["A"])
+    assert {v["targets"]["A"] for v in sequences.values()} == {"AG"}
+    assert prepare.consensus_targets(sequences, ["A"]) == {"A": "AG"}
 
 
 def test_consensus_target_takes_the_majority_and_warns(caplog):
     sequences = {
-        "a": {"binder": "A", "target": "AG"},
-        "b": {"binder": "A", "target": "AG"},
-        "c": {"binder": "A", "target": "AGS"},
+        "a": {"binder": "A", "targets": {"A": "AG"}},
+        "b": {"binder": "A", "targets": {"A": "AG"}},
+        "c": {"binder": "A", "targets": {"A": "AGS"}},
     }
-    assert prepare.consensus_target(sequences) == "AG"
-    assert "disagree on the target sequence" in caplog.text
+    assert prepare.consensus_targets(sequences, ["A"]) == {"A": "AG"}
+    assert "disagree on the sequence of target chain A" in caplog.text
+
+
+def test_every_target_chain_is_read(multichain_designs: Path):
+    sequences = prepare.collect_sequences(
+        sorted(multichain_designs.glob("*.pdb")), "B", ["A", "C"]
+    )
+    assert sequences["rfd4_m_0"]["targets"] == {"A": "AG", "C": "SSA"}
+    assert sequences["rfd4_m_0"]["binder"] == "AG"
+
+
+def test_a_non_polymer_target_chain_is_dropped_with_a_warning(
+    multichain_designs: Path, caplog
+):
+    # The glycan chain E has no polymer residues, so a FASTA cannot carry it. It
+    # must not silently disappear - that silence is the bug this work removes.
+    sequences = prepare.collect_sequences(
+        sorted(multichain_designs.glob("*.pdb")), "B", ["A", "C", "E"]
+    )
+    assert prepare.target_polymer_chains(sequences, ["A", "C", "E"]) == ["A", "C"]
+    assert "target chain(s) E have no polymer sequence" in caplog.text
+
+
+def test_a_multi_chain_binder_is_refused(designs: Path, monkeypatch):
+    # Phase 4 work; refusing beats folding only the first binder chain.
+    monkeypatch.setattr(
+        "sys.argv",
+        ["x", str(designs), "--binder-chain", "B,C", "--target-chain", "A"],
+    )
+    with pytest.raises(SystemExit, match="exactly one binder chain"):
+        prepare.main()
 
 
 def test_design_id_strips_compound_suffixes():
@@ -93,7 +149,7 @@ def test_a_design_missing_the_binder_chain_is_skipped(tmp_path: Path, caplog):
     only_target.write_text(
         "ATOM      1  CA  ALA A  18      32.394 -38.055 -22.849  1.00 37.28           C\nEND\n"
     )
-    assert prepare.collect_sequences([only_target], "B", "A") == {}
+    assert prepare.collect_sequences([only_target], "B", ["A"]) == {}
     assert "no chain B" in caplog.text
 
 
@@ -173,6 +229,73 @@ def test_end_to_end_writes_both_fastas(designs: Path, tmp_path: Path, monkeypatc
     assert prepare.main() == 0
     assert targets.read_text() == ">target\nAG\n"
     assert binders.read_text() == ">rfd4_x_0\nAG\n>rfd4_x_1\nSA\n"
+
+
+def test_end_to_end_writes_one_record_per_target_chain(
+    multichain_designs: Path, tmp_path: Path, monkeypatch
+):
+    targets = tmp_path / "targets.fasta"
+    binders = tmp_path / "binders.fasta"
+    chains = tmp_path / "target_chains.tsv"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "x", str(multichain_designs),
+            "--binder-chain", "B", "--target-chain", "A,C,E",
+            "--targets-out", str(targets), "--binders-out", str(binders),
+            "--target-chains-out", str(chains),
+        ],
+    )
+    assert prepare.main() == 0
+    # Record order is --target-chain order, the glycan chain E left out.
+    assert targets.read_text() == ">target_A\nAG\n>target_C\nSSA\n"
+    assert binders.read_text() == ">rfd4_m_0\nAG\n>rfd4_m_1\nSA\n"
+    assert chains.read_text() == "record_id\tdesign_chain\ntarget_A\tA\ntarget_C\tC\n"
+
+
+def test_a_single_chain_external_target_fasta_still_works(
+    designs: Path, tmp_path: Path, monkeypatch, caplog
+):
+    supplied = tmp_path / "full_length.fasta"
+    supplied.write_text(">whole\nGGAGGG\n")
+    targets = tmp_path / "t.fasta"
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "x", str(designs),
+            "--binder-chain", "B", "--target-chain", "A",
+            "--target-fasta", str(supplied),
+            "--targets-out", str(targets),
+            "--binders-out", str(tmp_path / "b.fasta"),
+            "--target-chains-out", str(tmp_path / "c.tsv"),
+        ],
+    )
+    caplog.set_level(logging.INFO)
+    assert prepare.main() == 0
+    # The designs' own target is AG, which GGAGGG contains.
+    assert targets.read_text() == ">target\nGGAGGG\n"
+    assert "contains the designs' own target" in caplog.text
+
+
+def test_an_external_target_fasta_needs_one_record_per_chain(
+    multichain_designs: Path, tmp_path: Path, monkeypatch
+):
+    supplied = tmp_path / "full_length.fasta"
+    supplied.write_text(">whole\nAGAG\n")
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "x", str(multichain_designs),
+            "--binder-chain", "B", "--target-chain", "A,C",
+            "--target-fasta", str(supplied),
+            "--targets-out", str(tmp_path / "t.fasta"),
+            "--binders-out", str(tmp_path / "b.fasta"),
+            "--target-chains-out", str(tmp_path / "c.tsv"),
+        ],
+    )
+    with pytest.raises(SystemExit, match="1 records .* for 2 target polymer"):
+        prepare.main()
 
 
 def test_wide_output_is_valid_tsv(tmp_path: Path, monkeypatch):
