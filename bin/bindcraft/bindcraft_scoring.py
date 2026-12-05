@@ -104,6 +104,18 @@ three_to_one_map = {
 }
 
 
+def chain_list(spec):
+    """["D", "E"] from "D,E", a list, or a single chain id.
+
+    The binder may be more than one chain: RFD4-Proteina designs several at once,
+    and PyRosetta's ChainSelector already takes the comma-separated form, so only
+    the Biopython and split_by_chain paths below need the list.
+    """
+    if isinstance(spec, (list, tuple)):
+        return [str(c) for c in spec if str(c)]
+    return [c for c in str(spec).split(",") if c]
+
+
 # identify interacting residues at the binder interface
 def interface_residues(
     trajectory_pdb, binder_chain="A", target_chains_str="", atom_distance_cutoff=4.0
@@ -113,15 +125,21 @@ def interface_residues(
     structure = parser.get_structure("complex", trajectory_pdb)
     model = structure[0]
 
-    # Check if binder chain exists
-    if binder_chain not in model:
+    # Check the binder chains exist
+    binder_chains = chain_list(binder_chain)
+    missing = [c for c in binder_chains if c not in model]
+    if missing:
         logging.warning(
-            f"Binder chain '{binder_chain}' not found in '{trajectory_pdb}'. Cannot determine interface residues."
+            f"Binder chain(s) {','.join(missing)} not found in '{trajectory_pdb}'. "
+            "Cannot determine interface residues."
         )
         return {}
 
-    # Get the specified chain's atoms
-    binder_atoms = Selection.unfold_entities(model[binder_chain], "A")
+    # Every binder chain's atoms together: a multi-chain binder interfaces with the
+    # target as one body, and a residue is at the interface whichever chain it is on.
+    binder_atoms = []
+    for c in binder_chains:
+        binder_atoms.extend(Selection.unfold_entities(model[c], "A"))
     binder_coords = np.array([atom.coord for atom in binder_atoms])
 
     # Get atoms for the target chains
@@ -163,7 +181,12 @@ def interface_residues(
             aa_single_letter = three_to_one_map[binder_resname]
             for close_idx in close_indices:
                 target_residue = target_atoms[close_idx].get_parent()
-                interacting_residues[binder_residue.id[1]] = aa_single_letter
+                # Keyed by (chain, residue number): two binder chains both number
+                # their residues from 1, so the number alone would merge them.
+                binder_chain_id = binder_residue.get_parent().id
+                interacting_residues[(binder_chain_id, binder_residue.id[1])] = (
+                    aa_single_letter
+                )
 
     return interacting_residues
 
@@ -220,7 +243,11 @@ def score_interface(pdb_file, binder_chain="A", target_chains_str="", source_pdb
     if target_chains_str:
         # PyRosetta interface strings have exactly two sides: chains on each side are
         # concatenated, e.g. "D_ABC", not "D_A_B_C"
-        interface_str = f"{binder_chain.replace(',', '')}_{target_chains_str.replace(',', '')}"
+        # Rosetta's two-body interface string: every binder chain on one side,
+        # every target chain on the other, e.g. "DE_ABC".
+        interface_str = (
+            f"{''.join(chain_list(binder_chain))}_{target_chains_str.replace(',', '')}"
+        )
         iam.set_interface(interface_str)
     else:
         logging.warning("No target chains provided for interface scoring.")
@@ -247,12 +274,12 @@ def score_interface(pdb_file, binder_chain="A", target_chains_str="", source_pdb
     interface_residues_pdb_ids = []
 
     # Iterate over the interface residues
-    for pdb_res_num, aa_type in interface_residues_set.items():
+    for (chain_id, pdb_res_num), aa_type in sorted(interface_residues_set.items()):
         # Increase the count for this amino acid type
         interface_AA[aa_type] += 1
 
-        # Append the binder_chain and the PDB residue number to the list
-        interface_residues_pdb_ids.append(f"{binder_chain}{pdb_res_num}")
+        # Append the residue's own chain and the PDB residue number to the list
+        interface_residues_pdb_ids.append(f"{chain_id}{pdb_res_num}")
 
     # count interface residues
     interface_nres = len(interface_residues_pdb_ids)
@@ -332,10 +359,16 @@ def score_interface(pdb_file, binder_chain="A", target_chains_str="", source_pdb
         interface_binder_fraction = 0
 
     # calculate surface hydrophobicity
-    binder_pose = {
+    # One pose holding every binder chain: the surface is the binder assembly's, so
+    # on a two-chain binder the residues buried against its partner chain are not
+    # surface and must not be counted as such.
+    by_chain = {
         pose.pdb_info().chain(pose.conformation().chain_begin(i)): p
         for i, p in zip(range(1, pose.num_chains() + 1), pose.split_by_chain())
-    }[binder_chain]
+    }
+    binder_pose = pr.Pose()
+    for c in chain_list(binder_chain):
+        pr.rosetta.core.pose.append_pose_to_pose(binder_pose, by_chain[c], True)
 
     layer_sel = pr.rosetta.core.select.residue_selector.LayerSelector()
     layer_sel.set_layers(pick_core=False, pick_boundary=False, pick_surface=True)
@@ -714,18 +747,22 @@ def calc_ss_percentage(
     plddts_interface = []
     plddts_ss = []
 
-    # Get chain and interacting residues once
-    chain = model[chain_id]
+    # Get the binder chains and interacting residues once. The secondary-structure
+    # fractions describe the binder as a whole, so a multi-chain binder counts every
+    # chain's residues into the same totals.
+    binder_chains = chain_list(chain_id)
     interacting_residues = set(
         interface_residues(
             pdb_file, chain_id, target_chains_str, atom_distance_cutoff
         ).keys()
     )
 
-    for residue in chain:
-        residue_id = residue.id[1]
-        if (chain_id, residue_id) in dssp:
-            ss = dssp[(chain_id, residue_id)][2]  # Get the secondary structure
+    for c in binder_chains:
+        for residue in model[c]:
+            residue_id = residue.id[1]
+            if (c, residue_id) not in dssp:
+                continue
+            ss = dssp[(c, residue_id)][2]  # Get the secondary structure
             ss_type = "loop"
             if ss in ["H", "G", "I"]:
                 ss_type = "helix"
@@ -739,7 +776,7 @@ def calc_ss_percentage(
                 avg_plddt_ss = sum(atom.bfactor for atom in residue) / len(residue)
                 plddts_ss.append(avg_plddt_ss)
 
-            if residue_id in interacting_residues:
+            if (c, residue_id) in interacting_residues:
                 ss_interface_counts[ss_type] += 1
 
                 # calculate interface pLDDT
@@ -813,7 +850,8 @@ def score_pdb(
     parser = PDBParser(QUIET=True)
     structure = parser.get_structure("model", relaxed_pdb_path)
     model_chains = [c.id for c in structure[0]]
-    model_target_chains_list = [c for c in model_chains if c != binder_chain]
+    binder_chains = chain_list(binder_chain)
+    model_target_chains_list = [c for c in model_chains if c not in binder_chains]
     model_target_chains_str = ",".join(model_target_chains_list)
 
     # 2. Calculate clash scores
@@ -873,7 +911,10 @@ def score_pdb(
 
     # 6. Analyze the sequence
     logging.info("Analyzing sequence...")
-    sequence = get_sequence_from_pdb(relaxed_pdb_path, binder_chain)
+    # Chains joined in --binder-chain order; a single-chain binder is unchanged.
+    sequence = "".join(
+        get_sequence_from_pdb(relaxed_pdb_path, c) for c in binder_chains
+    )
     scores["sequence"] = sequence
     scores["extinction_coefficient"] = extinction_coefficient(sequence)
     scores["notes"] = validate_design_sequence(

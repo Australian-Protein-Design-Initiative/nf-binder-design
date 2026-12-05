@@ -27,7 +27,10 @@ process FOLD_PARSE_CONFIDENCE {
     // ipsae.py writes one Type==min row per chain pair. Without the binder chain the
     // parser takes the first, which is a target-target pair as soon as the target has
     // more than one chain. Blank for a fold that has no binder (a plain complex).
-    def binder_chain = (meta.pred_binder_chains ?: [])[0] ?: ''
+    // Every binder chain, not just the first: a multi-chain designed binder's own
+    // pairs all count as the binder's, and the parser excludes the pairs internal
+    // to it.
+    def binder_chain = (meta.pred_binder_chains ?: []).join(',')
     """
     set -euo pipefail
     ipsae_args=()

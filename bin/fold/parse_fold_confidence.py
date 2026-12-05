@@ -143,6 +143,10 @@ def _read_ipsae_min(path, binder_chain=None):
     target has no interface with the others, and ipsae.py scores a pair with no
     interface residues as exactly 0, so the worst pair would report 0 for every
     such binder. ipsae.py has no binder-versus-whole-target number to use instead.
+
+    `binder_chain` may name several chains, comma-separated, for a multi-chain
+    designed binder. Pairs internal to the binder are excluded: they describe how
+    its own chains sit against each other, not how it docks the target.
     """
     with open(path) as f:
         lines = [ln for ln in f if ln.strip()]
@@ -153,17 +157,19 @@ def _read_ipsae_min(path, binder_chain=None):
     min_rows = [r for r in rows if r.get("Type") == "min"]
     if not min_rows:
         return {}
-    binder_rows = (
-        [r for r in min_rows if binder_chain in (r.get("Chn1"), r.get("Chn2"))]
-        if binder_chain
-        else []
-    )
-    if binder_chain and not binder_rows:
+    binders = {c for c in str(binder_chain or "").split(",") if c}
+    binder_rows = [
+        r
+        for r in min_rows
+        if len(binders & {r.get("Chn1"), r.get("Chn2")}) == 1
+    ]
+    if binders and not binder_rows:
         logging.warning(
-            "%s: no ipSAE rows for binder chain %s (chain pairs present: %s); "
-            "falling back to the first pair, which may not involve the binder",
+            "%s: no ipSAE rows pairing binder chain(s) %s with a target chain "
+            "(chain pairs present: %s); falling back to the first pair, which may "
+            "not involve the binder",
             path,
-            binder_chain,
+            ",".join(sorted(binders)),
             ", ".join(sorted({f"{r.get('Chn1')}-{r.get('Chn2')}" for r in min_rows})),
         )
     # The best of the binder's interfaces. Without a binder chain the first row is
