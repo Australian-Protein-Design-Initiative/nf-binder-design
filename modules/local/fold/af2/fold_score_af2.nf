@@ -24,7 +24,10 @@ process FOLD_SCORE_AF2 {
         : foldParams(params, 'af2_no_relax').toString().toBoolean()) ? '--no-relax' : ''
     // See FOLD_PARSE_CONFIDENCE: without this, the ipSAE row taken is the first
     // chain pair, which is a target-target interface on a multi-chain target.
-    def binder_chain = (meta.pred_binder_chains ?: [])[0] ?: ''
+    // Every binder chain, not just the first: a multi-chain designed binder's own
+    // pairs all count as the binder's, and the parser excludes the pairs internal
+    // to it.
+    def binder_chain = (meta.pred_binder_chains ?: []).join(',')
     """
     python3 ${projectDir}/bin/fold/score_af2_run.py \
         --run-dir . \
