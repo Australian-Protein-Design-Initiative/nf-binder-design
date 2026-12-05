@@ -106,17 +106,47 @@ multi-chain target is refolded against all of it:
 ```
 
 `rfd4_proteina` and `rfd3` derive the full list from the contig, so a run against a
-multi-chain target needs no flag. One binder chain only; a design with several
-designed chains is not supported yet.
+multi-chain target needs no flag.
+
+`--refold_binder_chain` takes a comma-separated list too, for a design whose binder
+is more than one chain:
+
+```bash
+--refold_binder_chain B,C
+```
+
+`rfd4_proteina` derives this from the contig as well: a contig with two designed
+runs (`"A1-30, /0, 10-20, /0, 10-20"`) designs chains `B` and `C`, and both are
+refolded. A chain cannot be named as both target and binder.
 
 ## Multi-chain targets
 
 A target is an assembly, not a chain. Each target polymer chain is searched for its
 own MSA once per run and that MSA is shared across every design, so the cost is one
 search per target chain rather than one per design. The refolded complex is written
-target chains first, in the order given, then the binder last: a three-chain target
-gives chains `A`, `B`, `C` to the target and `D` to the binder, and the interface
-metrics, DockQ and the pose RMSD all group the binder against the rest.
+target chains first, in the order given, then the binder's chains, in design order:
+a three-chain target gives chains `A`, `B`, `C` to the target and `D` to a
+single-chain binder, and the interface metrics, DockQ and the pose RMSD all group
+the binder against the rest.
+
+## Multi-chain binders
+
+The binder is an assembly too. A design with several designed chains contributes one
+record per chain to `binders.fasta` (named `<design>_<chain>`), each chain gets its
+own MSA search, and the chains follow the target's in the refolded complex: a
+three-chain target with a two-chain binder gives `A`, `B`, `C` to the target and
+`D`, `E` to the binder.
+
+Everything downstream treats those chains as one body. The Rosetta interface is
+`DE_ABC`, so `interface_dG` and the rest describe the whole binder against the whole
+target rather than one chain of it; the secondary-structure fractions and the binder
+sequence span every binder chain, in design order; and `iptm_binder` takes the best
+pair with exactly one binder-side chain. With `--refold_binder_monomer` the binder is
+folded on its own as the complex it is, not as a monomer.
+
+A design missing one of the named binder chains is skipped rather than refolded
+without it: chain lettering is positional, so folding it anyway would shift every
+later chain by one.
 
 Target chains are paired with each other in the MSA (the same treatment
 `--method fold` gives a complex); the binder stays query-only unless

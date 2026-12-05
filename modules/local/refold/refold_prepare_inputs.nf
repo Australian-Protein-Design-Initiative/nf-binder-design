@@ -3,8 +3,12 @@
 // the whole set, so the target is read once and every design is checked against it.
 //
 // The binder may be several chains too: binders.fasta then gets one record per binder
-// chain per design, and binder_chains.tsv maps each record back to its design and the
-// chain it came from, which is how the refold groups a design's records together again.
+// chain per design. The refold folds each design's binder as one assembly, so it reads
+// binder_fastas/<design>.fasta, which carries that design's chains in design order -
+// record order is what decides chain lettering, so it is fixed by the script rather
+// than recovered from record names here. binder_chains.tsv records which design and
+// which design chain each record came from, which a bare single-chain record name
+// (just the design id) does not say.
 //
 // The target may be several chains: targets.fasta gets one record per target polymer
 // chain and target_chains.tsv says which design chain each record came from, since a

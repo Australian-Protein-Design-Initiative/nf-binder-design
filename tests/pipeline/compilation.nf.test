@@ -465,6 +465,28 @@ nextflow_pipeline {
         }
     }
 
+    // Two designed runs in the contig, so RFD4-Proteina designs chains B and C and the
+    // refold folds a four-chain complex: target A, then both binder chains. The binder
+    // axis of FOLD_PULLDOWN_MSA is plural all the way through for this.
+    test("rfd4_proteina method compiles with a two-chain designed binder") {
+        options "-preview"
+        when {
+            params {
+                method = "rfd4_proteina"
+                input_pdb = "${projectDir}/tests/data/rfd/glp1_peptide.pdb"
+                contigs = "A1-30, /0, 10-20, /0, 10-20"
+                hotspot_res = "A10"
+                rfd4_n_designs = 2
+                refold_with = "esmfold2"
+                refold_binder_monomer = true
+                outdir = "${outputDir}"
+            }
+        }
+        then {
+            assert workflow.success
+        }
+    }
+
     // The rfd4_proteina refold selects on the inline RFD4-Proteina metrics joined to the
     // structural scores --rfd4_filters writes, so build the DAG with both in play.
     test("rfd4_proteina method compiles with a refold filtered on inline metrics") {
