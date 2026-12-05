@@ -149,3 +149,91 @@ def test_chain_pair_iptm_matrix_roundtrip():
 
 def test_chain_pair_iptm_matrix_none():
     assert r2.chain_pair_iptm_matrix(None, 2) is None
+
+
+# --- relabel_ligand_residues ---------------------------------------------------
+#
+# ESMFold2's to_mmcif() writes the first residue's component code and sequence
+# number for every atom of a ligand chain. On a real 6XNG refold that gave 39
+# atoms of "NAG 1" for a chain whose atoms are NAG, NAG and BMA in that order -
+# the coordinates right and the chemistry misstated. The atom names below are
+# that chain's, copied from the run; O1 is absent from each because the chain
+# carries a covalent bond and a bonded residue loses its leaving atoms.
+
+NAG_ATOMS = ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "N2", "O3", "O4", "O5", "O6", "O7"]
+BMA_ATOMS = ["C1", "C2", "C3", "C4", "C5", "C6", "O2", "O3", "O4", "O5", "O6"]
+
+ATOM_SITE_TAGS = [
+    "group_PDB", "type_symbol", "label_atom_id", "label_alt_id", "label_comp_id",
+    "label_asym_id", "label_seq_id", "pdbx_PDB_ins_code", "auth_seq_id",
+    "auth_comp_id", "auth_asym_id", "auth_atom_id", "B_iso_or_equiv", "occupancy",
+    "label_entity_id", "Cartn_x", "Cartn_y", "Cartn_z", "pdbx_PDB_model_num", "id",
+]
+
+
+def ligand_cif(rows):
+    """An mmCIF whose _atom_site loop holds `rows` of (atom_name, chain, comp)."""
+    lines = ["data_test\n", "#\n", "loop_\n"]
+    lines += [f"_atom_site.{t} \n" for t in ATOM_SITE_TAGS]
+    for serial, (atom, chain, comp) in enumerate(rows, start=1):
+        lines.append(" ".join([
+            "HETATM", atom[0], atom, ".", comp, chain, "1", ".", "1", comp, chain, atom,
+            "72.52", "1.0", "5", "1.000", "2.000", "3.000", "1", str(serial),
+        ]) + "\n")
+    return "".join(lines)
+
+
+def read_ligand_labels(cif_text):
+    """[(comp, seq_id)] per atom row, with label and auth checked to agree."""
+    i_comp, i_seq, i_auth_seq, i_auth_comp = 4, 6, 8, 9
+    out = []
+    for line in cif_text.splitlines():
+        if not line.startswith("HETATM"):
+            continue
+        f = line.split()
+        assert f[i_comp] == f[i_auth_comp], "label and auth comp ids disagree"
+        assert f[i_seq] == f[i_auth_seq], "label and auth seq ids disagree"
+        out.append((f[i_comp], f[i_seq]))
+    return out
+
+
+def test_a_nag_nag_bma_glycan_gets_three_residues():
+    rows = (
+        [(a, "G", "NAG") for a in NAG_ATOMS]
+        + [(a, "G", "NAG") for a in NAG_ATOMS]
+        + [(a, "G", "NAG") for a in BMA_ATOMS]
+    )
+    plan = {"G": [("NAG", 14), ("NAG", 14), ("BMA", 11)]}
+    got = read_ligand_labels(r2.relabel_ligand_residues(ligand_cif(rows), plan))
+    assert got[:14] == [("NAG", "1")] * 14
+    assert got[14:28] == [("NAG", "2")] * 14
+    assert got[28:] == [("BMA", "3")] * 11
+
+
+def test_a_chain_with_no_plan_is_untouched():
+    rows = [(a, "E", "NAG") for a in NAG_ATOMS]
+    got = r2.relabel_ligand_residues(ligand_cif(rows), {"G": [("NAG", 14)]})
+    assert read_ligand_labels(got) == [("NAG", "1")] * 14
+
+
+def test_an_empty_plan_returns_the_file_unchanged():
+    text = ligand_cif([(a, "G", "NAG") for a in NAG_ATOMS])
+    assert r2.relabel_ligand_residues(text, {}) == text
+
+
+def test_more_atoms_than_the_plan_accounts_for_leaves_the_rest_alone():
+    rows = [(a, "G", "NAG") for a in NAG_ATOMS] * 2
+    got = read_ligand_labels(r2.relabel_ligand_residues(ligand_cif(rows), {"G": [("BMA", 14)]}))
+    assert got[:14] == [("BMA", "1")] * 14
+    assert got[14:] == [("NAG", "1")] * 14
+
+
+def test_relabelling_keeps_the_b_factors_readable():
+    # atom_plddts_from_cif indexes by _atom_site.id, which the rewrite must not move.
+    rows = [(a, "G", "NAG") for a in NAG_ATOMS] + [(a, "G", "NAG") for a in BMA_ATOMS]
+    text = ligand_cif(rows)
+    before = r2.atom_plddts_from_cif(text)
+    after = r2.atom_plddts_from_cif(
+        r2.relabel_ligand_residues(text, {"G": [("NAG", 14), ("BMA", 11)]})
+    )
+    assert before == after
