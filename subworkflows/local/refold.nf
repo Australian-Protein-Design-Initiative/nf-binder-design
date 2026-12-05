@@ -59,8 +59,8 @@ workflow REFOLD {
 
     take:
     ch_designs      // tuple(meta, structure, Map scores): designs and their first-cofold scores
-    binder_chain    // String: binder chain id in the design
-    target_chain    // String: target chain id in the design
+    binder_chains   // List<String>: binder chain ids in the design
+    target_chains   // List<String>: target chain ids in the design
     selection       // Map: [filter: String, sort_by: String, max: Integer] - see SELECT_FOR_REFOLD
     engines         // List<String>: FOLD_PREDICT method names
     msa_method      // 'jackhmmer_af2' | 'mmseqs2_colabfold'
@@ -102,8 +102,8 @@ workflow REFOLD {
     REFOLD_PREPARE_INPUTS(
         ch_refold_inputs.map { structures, _ids -> structures },
         ch_refold_inputs.map { _structures, ids -> ids },
-        binder_chain,
-        target_chain,
+        binder_chains,
+        target_chains,
         params.refold_target_id,
         ch_target_fasta,
     )
@@ -138,7 +138,7 @@ workflow REFOLD {
     COMPARE_TO_REFERENCE(
         FOLD_PULLDOWN_CORE.out.predictions,
         ch_selected.map { meta, structure ->
-            tuple(meta.id.toString(), structure, binder_chain, target_chain)
+            tuple(meta.id.toString(), structure, binder_chains, target_chains)
         },
         params.refold_publish_dir ?: 'refold',
         'refold_rmsd.tsv',
@@ -157,12 +157,16 @@ workflow REFOLD {
         // refold_sample_scores.tsv; the wide table then reports the selected one.
         REFOLD_STRUCTURE_TO_PDB(ch_complex_models.map { meta, models -> tuple(meta, models.first()) })
 
+        ch_pred_binder_chain = ch_complex_models
+            .map { meta, _models -> (meta.pred_binder_chains ?: ['B']).join(',') }
+            .first()
+
         BINDCRAFT_SCORING_REFOLD(
             REFOLD_STRUCTURE_TO_PDB.out.pdb.map { _meta, pdb -> pdb },
             // The binder in the refolded complex, not in the design: passing the design's
             // chain id here is what made the old Boltz path score the target as if it
             // were the binder whenever the two differed.
-            'B',
+            ch_pred_binder_chain,
             'default_4stage_multimer',
             "${params.refold_publish_dir ?: 'refold'}/interface_scores",
         )
@@ -213,10 +217,14 @@ workflow REFOLD {
         ch_monomer_in = ch_monomer_models
             .map { meta, models -> tuple(refoldSampleKey(meta), meta, models) }
             .combine(
-                ch_complex_models.map { meta, models -> tuple(refoldSampleKey(meta), models.first()) },
+                ch_complex_models.map { meta, models ->
+                    tuple(refoldSampleKey(meta), models.first(), meta.pred_binder_chains ?: ['B'])
+                },
                 by: 0,
             )
-            .map { key, meta, monomers, complex_model -> tuple(key[0], meta, monomers, complex_model) }
+            .map { key, meta, monomers, complex_model, complex_pred_binder_chains ->
+                tuple(key[0], meta + [pred_binder_chains: complex_pred_binder_chains], monomers, complex_model)
+            }
             .combine(ch_design_by_id, by: 0)
             .map { _id, meta, monomers, complex_model, design ->
                 tuple(meta, design, complex_model, monomers)
@@ -224,8 +232,7 @@ workflow REFOLD {
 
         REFOLD_COMPARE_MONOMER(
             ch_monomer_in,
-            binder_chain,
-            'B',
+            binder_chains,
             params.refold_monomer_chain,
         )
 

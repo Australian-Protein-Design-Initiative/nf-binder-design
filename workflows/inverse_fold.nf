@@ -338,7 +338,7 @@ workflow INVERSE_FOLD {
         )
 
         ch_binder_refs = ch_binders.map { meta, _fasta ->
-            tuple(meta.id, meta.source_pdb, meta.binder_chain, meta.target_chain)
+            tuple(meta.id, meta.source_pdb, [meta.binder_chain], [meta.target_chain])
         }
         COMPARE_TO_REFERENCE(
             FOLD_PULLDOWN_CORE.out.predictions,

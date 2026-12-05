@@ -22,8 +22,8 @@ process REFOLD_PREPARE_INPUTS {
     // to the id "model".
     path designs, stageAs: 'staged/d*/'
     val design_ids
-    val binder_chain
-    val target_chain
+    val binder_chains
+    val target_chains
     val target_id
     // The target to fold against, when it is not the one in the designs. The
     // empty placeholder means "read it back out of the designs", as before.
@@ -50,6 +50,8 @@ process REFOLD_PREPARE_INPUTS {
         def ext = ['.cif.gz', '.pdb.gz', '.cif', '.pdb'].find { name.endsWith(it) } ?: ''
         "ln -s '../${design}' 'designs/${id}${ext}'"
     }.join('\n    ')
+    def b_list = (binder_chains instanceof List) ? binder_chains : [binder_chains.toString()]
+    def t_list = (target_chains instanceof List) ? target_chains : [target_chains.toString()]
     def target_fasta_arg = target_fasta.name == 'no_refold_target.fasta' ? '' : "--target-fasta '${target_fasta}'"
     """
     set -euo pipefail
@@ -58,8 +60,8 @@ process REFOLD_PREPARE_INPUTS {
     ${links}
 
     python ${projectDir}/bin/refold/prepare_inputs.py designs/ \\
-        --binder-chain '${binder_chain}' \\
-        --target-chain '${target_chain}' \\
+        --binder-chain '${b_list[0]}' \\
+        --target-chain '${t_list[0]}' \\
         --target-id '${target_id}' \\
         ${target_fasta_arg} \\
         --targets-out targets.fasta \\
