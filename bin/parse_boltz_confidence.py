@@ -35,6 +35,12 @@ def main():
     parser.add_argument("--predictions-file", help="Renamed name in fold/predictions/ (optional); adds 'predictions_file'")
     parser.add_argument("--merge-ipsae", help="Path to *_ipsae.tsv file to merge (optional)")
     parser.add_argument(
+        "--binder-chain",
+        help="Binder chain id in the prediction. ipsae.py writes one Type==min row "
+        "per chain pair in sorted order, so without this the row merged is the first "
+        "pair - a target-target interface as soon as the target has several chains.",
+    )
+    parser.add_argument(
         "--pae-npz",
         help="Path to the sample's pae_*.npz (optional); adds a 'pae' column holding the "
         "mean of the PAE matrix. Boltz's confidence JSON carries no PAE, so without this "
@@ -60,10 +66,32 @@ def main():
             # Filter for Type == 'min'
             if "Type" in df_ipsae.columns:
                 row_min = df_ipsae[df_ipsae["Type"] == "min"]
-                
-                if not row_min.empty:
-                    # Take the first match (should be unique for Type=min)
+
+                binder_rows = row_min.iloc[0:0]
+                if args.binder_chain and not row_min.empty:
+                    involves_binder = (row_min["Chn1"] == args.binder_chain) | (
+                        row_min["Chn2"] == args.binder_chain
+                    )
+                    binder_rows = row_min[involves_binder]
+                    if binder_rows.empty:
+                        print(
+                            f"Warning: no ipSAE rows for binder chain "
+                            f"{args.binder_chain}; using the first chain pair, which "
+                            f"may not involve the binder",
+                            file=sys.stderr,
+                        )
+
+                if not binder_rows.empty:
+                    # The worst binder-vs-target pair: a binder that engages one
+                    # target chain and ignores the others is not one to rank highly.
+                    row_to_merge = binder_rows.loc[
+                        [binder_rows["ipSAE"].astype(float).idxmin()]
+                    ].copy()
+                elif not row_min.empty:
+                    # Take the first match (unique for Type=min on a two-chain complex)
                     row_to_merge = row_min.iloc[[0]].copy()
+
+                if not row_min.empty:
                     
                     # Identify columns to exclude
                     cols_to_exclude = {"Chn1", "Chn2", "PAE", "Dist", "nres1", "nres2", 

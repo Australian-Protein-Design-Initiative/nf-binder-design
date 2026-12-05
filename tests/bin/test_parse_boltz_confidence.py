@@ -83,3 +83,39 @@ def test_merge_ipsae_no_min_row_is_harmless(tmp_path):
 if __name__ == "__main__":
     import pytest
     raise SystemExit(pytest.main([__file__, "-q"]))
+
+
+_IPSAE_HEADER = (
+    "Chn1\tChn2\tPAE\tDist\tType\tipSAE\tipSAE_d0chn\tipSAE_d0dom\tipTM_af\tipTM_d0chn"
+    "\tpDockQ\tpDockQ2\tLIS\tn0res\tn0chn\tn0dom\td0res\td0chn\td0dom"
+    "\tnres1\tnres2\tdist1\tdist2\tModel\n"
+)
+
+
+def _ipsae_min_row(chn1: str, chn2: str, ipsae: str) -> str:
+    return (
+        f"{chn1}\t{chn2}\t10\t10\tmin\t{ipsae}\t0.41\t0.40\t0.5\t0.5\t0.3\t0.2\t0.1"
+        "\t10\t10\t10\t5\t5\t5\t10\t10\t5\t5\tmodel\n"
+    )
+
+
+def test_the_binder_chain_picks_its_worst_interface(tmp_path):
+    # Four chains: A, B, C target and D binder. ipsae.py writes one min row per
+    # pair in sorted order, so the first is the A-B target-target interface.
+    j = tmp_path / "conf.json"
+    j.write_text(json.dumps({"confidence_score": 0.9, "ptm": 0.8}))
+    ipsae = tmp_path / "model_10_10_ipsae.tsv"
+    ipsae.write_text(
+        _IPSAE_HEADER
+        + _ipsae_min_row("A", "B", "0.91")
+        + _ipsae_min_row("A", "D", "0.42")
+        + _ipsae_min_row("C", "D", "0.30")
+    )
+    out = _run(["--json", str(j), "--id", "cx", "--model", "0",
+                "--merge-ipsae", str(ipsae), "--binder-chain", "D"]).stdout
+    assert float(_rows(out)[0]["ipSAE_min"]) == 0.30
+
+    # Without it, the first pair is kept - which is what every two-chain run got.
+    out = _run(["--json", str(j), "--id", "cx", "--model", "0",
+                "--merge-ipsae", str(ipsae)]).stdout
+    assert float(_rows(out)[0]["ipSAE_min"]) == 0.91

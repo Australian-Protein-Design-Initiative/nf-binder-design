@@ -44,6 +44,7 @@ Sources per tool (verified against example fold-multimer results):
 import argparse
 import csv
 import json
+import logging
 import sys
 
 # Canonical column order for every fold engine's row (see plans/fold-nf-scores-tsv.md).
@@ -83,16 +84,24 @@ def parse_af2(args):
         "plddt": mean_plddt,
     }
     if args.ipsae_tsv:
-        row.update(_read_ipsae_min(args.ipsae_tsv))
+        row.update(_read_ipsae_min(args.ipsae_tsv, args.binder_chain))
     return row
 
 
-def _read_ipsae_min(path):
+def _read_ipsae_min(path, binder_chain=None):
     """Return the ipsae.py Type==min row's interface metrics, normalized.
 
     ipsae.py emits a leading blank line before the header and is whitespace
     (not strictly tab) delimited, so parse on any-whitespace after dropping
     blank lines.
+
+    One Type==min row per chain pair, written in sorted pair order. Taking the
+    first was right only while every complex had two chains: with a three-chain
+    target the first pair is A-B, a target-target interface, so the scores would
+    describe an interface the binder is not part of. With a binder chain given,
+    the rows are narrowed to pairs that include it and the worst one is taken -
+    a binder that engages one target chain well and ignores the others is not a
+    binder worth ranking highly.
     """
     with open(path) as f:
         lines = [ln for ln in f if ln.strip()]
@@ -100,9 +109,30 @@ def _read_ipsae_min(path):
         return {}
     header = lines[0].split()
     rows = [dict(zip(header, ln.split())) for ln in lines[1:]]
-    min_row = next((r for r in rows if r.get("Type") == "min"), None)
-    if min_row is None:
+    min_rows = [r for r in rows if r.get("Type") == "min"]
+    if not min_rows:
         return {}
+    binder_rows = (
+        [r for r in min_rows if binder_chain in (r.get("Chn1"), r.get("Chn2"))]
+        if binder_chain
+        else []
+    )
+    if binder_chain and not binder_rows:
+        logging.warning(
+            "%s: no ipSAE rows for binder chain %s (chain pairs present: %s); "
+            "falling back to the first pair, which may not involve the binder",
+            path,
+            binder_chain,
+            ", ".join(sorted({f"{r.get('Chn1')}-{r.get('Chn2')}" for r in min_rows})),
+        )
+    # The worst of the binder's interfaces: a binder that engages one target chain
+    # and ignores the others is not one to rank highly. Without a binder chain the
+    # first row is kept, as before - with two chains it is the only one.
+    min_row = (
+        min(binder_rows, key=lambda r: (_num(r.get("ipSAE")) is None, _num(r.get("ipSAE")) or 0.0))
+        if binder_rows
+        else min_rows[0]
+    )
     return {
         "ipsae": _num(min_row.get("ipSAE")),
         "ipsae_d0chn": _num(min_row.get("ipSAE_d0chn")),
@@ -126,7 +156,7 @@ def parse_rf3(args):
         "has_clash": d.get("has_clash"),
     }
     if args.ipsae_tsv:
-        row.update(_read_ipsae_min(args.ipsae_tsv))
+        row.update(_read_ipsae_min(args.ipsae_tsv, args.binder_chain))
     return row
 
 
@@ -143,7 +173,7 @@ def parse_protenix(args):
         "has_clash": d.get("has_clash"),
     }
     if args.ipsae_tsv:
-        row.update(_read_ipsae_min(args.ipsae_tsv))
+        row.update(_read_ipsae_min(args.ipsae_tsv, args.binder_chain))
     return row
 
 
@@ -169,7 +199,7 @@ def parse_af3(args):
         if pae:
             row["pae"] = float(np.nanmean(np.asarray(pae, dtype=float)))
     if args.ipsae_tsv:
-        row.update(_read_ipsae_min(args.ipsae_tsv))
+        row.update(_read_ipsae_min(args.ipsae_tsv, args.binder_chain))
     return row
 
 
@@ -202,7 +232,7 @@ def parse_openfold3(args):
         if pae:
             row["pae"] = float(np.nanmean(np.asarray(pae, dtype=float)))
     if args.ipsae_tsv:
-        row.update(_read_ipsae_min(args.ipsae_tsv))
+        row.update(_read_ipsae_min(args.ipsae_tsv, args.binder_chain))
     return row
 
 
@@ -227,7 +257,7 @@ def parse_esmfold2(args):
         if pae:
             row["pae"] = float(np.nanmean(np.asarray(pae, dtype=float)))
     if args.ipsae_tsv:
-        row.update(_read_ipsae_min(args.ipsae_tsv))
+        row.update(_read_ipsae_min(args.ipsae_tsv, args.binder_chain))
     return row
 
 
@@ -265,6 +295,14 @@ def main():
     p.add_argument("--full-json", help="AF3 / OpenFold3 / ESMFold2 / Chai-1 *_confidences.json (per-atom pLDDT, PAE)")
     p.add_argument("--pkl", help="AF2 result_model_N.pkl")
     p.add_argument("--ipsae-tsv", help="ipsae.py output TSV (optional; Type==min row)")
+    p.add_argument(
+        "--binder-chain",
+        default="",
+        help="Chain id of the binder in the prediction. Narrows the ipSAE Type==min "
+        "rows to chain pairs involving it, and reports the worst of them. Without it "
+        "the first pair in the file is used, which is only the binder's pair when the "
+        "complex has two chains.",
+    )
     p.add_argument("--no-header", action="store_true", help="omit the header line (for concatenation)")
     args = p.parse_args()
 

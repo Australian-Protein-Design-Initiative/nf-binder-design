@@ -100,6 +100,12 @@ def main():
     p.add_argument("--batch", default="", help="fold.nf batch index (meta.af2_run); blank if unbatched")
     p.add_argument("--msa-depth", default="", help="fold.nf MSA subsample depth tag (meta.msa_depth_tag); blank if full-depth")
     p.add_argument("--keep-models", default="all", choices=("all", "best"))
+    p.add_argument(
+        "--binder-chain",
+        default="",
+        help="Binder chain id in the prediction; narrows the ipSAE chain pairs "
+        "reported (see parse_fold_confidence.py --binder-chain)",
+    )
     p.add_argument("--no-relax", action="store_true")
     p.add_argument("--pae-cutoff", type=float, default=10.0)
     p.add_argument("--dist-cutoff", type=float, default=10.0)
@@ -122,6 +128,8 @@ def main():
         ]
         if ipsae_tsv:
             cmd += ["--ipsae-tsv", ipsae_tsv]
+        if args.binder_chain:
+            cmd += ["--binder-chain", args.binder_chain]
         if not first:
             cmd.append("--no-header")
         out = subprocess.run(cmd, capture_output=True, text=True)

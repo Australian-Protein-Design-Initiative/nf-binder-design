@@ -24,6 +24,10 @@ process FOLD_PARSE_CONFIDENCE {
     // AF3's summary JSON carries no pLDDT, and neither summary carries PAE; the
     // per-atom values are in the full confidences JSON already staged for ipSAE.
     def full_json_arg = (tool in ['af3', 'openfold3', 'chai1', 'esmfold2', 'esmfold2_fast'] && do_ipsae) ? "--full-json \"${ipsae_pae}\"" : ''
+    // ipsae.py writes one Type==min row per chain pair. Without the binder chain the
+    // parser takes the first, which is a target-target pair as soon as the target has
+    // more than one chain. Blank for a fold that has no binder (a plain complex).
+    def binder_chain = (meta.pred_binder_chains ?: [])[0] ?: ''
     """
     set -euo pipefail
     ipsae_args=()
@@ -46,6 +50,7 @@ process FOLD_PARSE_CONFIDENCE {
         --original-file "${original_file}" \\
         --predictions-file "${predictions_file}" \\
         --json "${json_file}" \\
+        --binder-chain "${binder_chain}" \\
         ${full_json_arg} \\
         "\${ipsae_args[@]}"
     """
