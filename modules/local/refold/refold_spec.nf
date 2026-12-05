@@ -18,7 +18,7 @@
 process REFOLD_SPEC {
     tag "refold_spec"
 
-    container 'ghcr.io/australian-protein-design-initiative/containers/nf-binder-design-utils:0.1.10'
+    container 'ghcr.io/australian-protein-design-initiative/containers/nf-binder-design-utils:0.1.11'
 
     publishDir path: "${params.outdir}/${params.refold_publish_dir ?: 'refold'}/input", mode: 'copy'
 
