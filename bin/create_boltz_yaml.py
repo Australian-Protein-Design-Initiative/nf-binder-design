@@ -14,62 +14,15 @@ import re
 import os
 import glob
 from typing import Optional
-from Bio import PDB  # type: ignore
-from Bio.PDB.Polypeptide import protein_letters_3to1, is_aa  # type: ignore
+# Shared with the rest of bin/ so the residue handling (modified residues,
+# gzip, CIF) stays in one place; bin/ is the script's own directory.
+from pdb_to_fasta import get_chain_sequences
 from Bio import SeqIO  # type: ignore
 
 
 def sanitize_for_filename(text: str) -> str:
     """Removes characters that are not filename-friendly."""
     return re.sub(r"[^a-zA-Z0-9_\-.]", "_", text)
-
-
-def get_chain_sequences(file_path: str, chain_ids: Optional[list] = None) -> dict:
-    """Extract one-letter amino acid sequences for specified chains in a structure file.
-
-    Args:
-        file_path: Path to the PDB or CIF file
-        chain_ids: List of chain IDs to extract sequences from. If None, extract all chains.
-
-    Returns:
-        Dictionary mapping chain IDs to their amino acid sequences
-    """
-    if file_path.lower().endswith(('.cif', '.mmcif')):
-        parser = PDB.MMCIFParser(QUIET=True)
-    else:
-        parser = PDB.PDBParser(QUIET=True)
-        
-    structure = parser.get_structure("structure", file_path)
-
-    sequences = {}
-
-    # Process each chain in the structure
-    for chain in structure.get_chains():
-        chain_id = chain.id.strip()
-        if not chain_id:
-            continue
-
-        # Skip if specific chains requested and this one isn't in the list
-        if chain_ids and chain_id not in chain_ids:
-            continue
-
-        # Extract amino acid sequence
-        sequence = ""
-        for residue in chain:
-            if is_aa(residue):
-                try:
-                    # Use the protein_letters_3to1 dictionary
-                    res_name = residue.get_resname().upper()
-                    one_letter = protein_letters_3to1.get(res_name, "X")
-                    sequence += one_letter
-                except (KeyError, AttributeError):
-                    # Skip non-standard amino acids
-                    sequence += "X"
-
-        if sequence:
-            sequences[chain_id] = sequence
-
-    return sequences
 
 
 def get_sequence_from_fasta(fasta_file: str, sequence_id: Optional[str] = None) -> str:
