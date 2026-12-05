@@ -1,0 +1,100 @@
+nextflow_workflow {
+
+    name "FOLD_PULLDOWN_MSA treats a multi-chain target as one assembly"
+    script "subworkflows/local/fold_pulldown_msa.nf"
+    workflow "FOLD_PULLDOWN_MSA"
+
+    tag "fold_pulldown"
+    tag "subworkflow"
+
+    // The bug this guards: a target of several chains used to be folded as its first
+    // chain alone, so the refold scored a different complex from the designed one and
+    // said nothing. See plans/refold-whole-target-structure.md.
+    //
+    // esmfold2_fast needs no MSA, so this runs the chain split and the pair assembly
+    // without a search; the engine itself is never invoked.
+
+    test("a three-chain target gives a four-chain pair, target chains first") {
+        options "-profile local"
+        when {
+            params {
+                outdir = "${outputDir}"
+            }
+            workflow {
+                """
+                def target = file("\${projectDir}/tests/data/fold_pulldown/multichain_target.fasta")
+                input[0] = Channel.of(tuple(
+                    [
+                        id: 'target',
+                        seqs: ['MKTAYIAKQRQISFVKSHFSRQLEERLGLIEVQ',
+                               'GSHMASKVNELSEDLRSQLAAVEKRMNELTQ',
+                               'AWQKPDVLYIGSRTENLKDMAVQ'],
+                        chain_names: ['target_A', 'target_C', 'target_D'],
+                    ],
+                    target,
+                ))
+                input[1] = Channel.of(tuple(
+                    [id: 'binder_0', seq: 'SLEELLRKAEELLKKAEELLKKG'],
+                    file("\${projectDir}/tests/data/fold_pulldown/one_binder.fasta"),
+                ))
+                input[2] = ['esmfold2_fast']
+                input[3] = 'mmseqs2_colabfold'
+                """
+            }
+        }
+        then {
+            assert workflow.success
+
+            with(workflow.out.for_esmfold2_fast) {
+                assert size() == 1
+                def meta = get(0)[0]
+                assert meta.n_chains == 4
+                assert meta.pred_target_chains == ['A', 'B', 'C']
+                assert meta.pred_binder_chains == ['D']
+                assert meta.id == 'target_and_binder_0'
+
+                // The pair FASTA is what every complex generator assigns chain ids
+                // from, positionally: target chains in order, then the binder.
+                def records = file(get(0)[1].toString()).readLines()
+                    .findAll { it.startsWith('>') }
+                    .collect { it.substring(1).trim() }
+                assert records == ['target_A', 'target_C', 'target_D', 'binder_0']
+            }
+
+            assert workflow.out.pairs_rows.size() == 1
+        }
+    }
+
+    test("a one-chain target is still a two-chain pair") {
+        options "-profile local"
+        when {
+            params {
+                outdir = "${outputDir}"
+            }
+            workflow {
+                """
+                input[0] = Channel.of(tuple(
+                    [id: 'target', seq: 'MKTAYIAKQRQISFVKSHFSRQLEERLGLIEVQ'],
+                    file("\${projectDir}/tests/data/fold_pulldown/targets.fasta"),
+                ))
+                input[1] = Channel.of(tuple(
+                    [id: 'binder_0', seq: 'SLEELLRKAEELLKKAEELLKKG'],
+                    file("\${projectDir}/tests/data/fold_pulldown/one_binder.fasta"),
+                ))
+                input[2] = ['esmfold2_fast']
+                input[3] = 'mmseqs2_colabfold'
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            with(workflow.out.for_esmfold2_fast) {
+                assert size() == 1
+                def meta = get(0)[0]
+                assert meta.n_chains == 2
+                assert meta.pred_target_chains == ['A']
+                assert meta.pred_binder_chains == ['B']
+            }
+        }
+    }
+}

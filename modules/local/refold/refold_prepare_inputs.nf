@@ -2,6 +2,11 @@
 // as the targets.fasta / binders.fasta pair FOLD_PULLDOWN_CORE takes. One task for
 // the whole set, so the target is read once and every design is checked against it.
 //
+// The target may be several chains: targets.fasta gets one record per target polymer
+// chain and target_chains.tsv says which design chain each record came from, since a
+// non-polymer chain (a glycan) has no sequence and is left out. Downstream comparisons
+// superimpose on the chains in that file, not on the ones that were asked for.
+//
 // With --refold_target_fasta the target comes from that file instead, which is how a
 // design made against a truncated construct is refolded against the full-length
 // protein. The designs' own target is still read, so the script can say whether the
@@ -32,6 +37,7 @@ process REFOLD_PREPARE_INPUTS {
     output:
     path 'targets.fasta', emit: targets
     path 'binders.fasta', emit: binders
+    path 'target_chains.tsv', emit: target_chains
 
     script:
     // A one-element input arrives as a single Path and a single String, not as lists.
@@ -60,11 +66,12 @@ process REFOLD_PREPARE_INPUTS {
     ${links}
 
     python ${projectDir}/bin/refold/prepare_inputs.py designs/ \\
-        --binder-chain '${b_list[0]}' \\
-        --target-chain '${t_list[0]}' \\
+        --binder-chain '${b_list.join(',')}' \\
+        --target-chain '${t_list.join(',')}' \\
         --target-id '${target_id}' \\
         ${target_fasta_arg} \\
         --targets-out targets.fasta \\
-        --binders-out binders.fasta
+        --binders-out binders.fasta \\
+        --target-chains-out target_chains.tsv
     """
 }
