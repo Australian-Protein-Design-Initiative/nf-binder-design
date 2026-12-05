@@ -18,7 +18,7 @@
 process REFOLD_SPEC {
     tag "refold_spec"
 
-    container 'ghcr.io/australian-protein-design-initiative/containers/nf-binder-design-utils:0.1.9'
+    container 'ghcr.io/australian-protein-design-initiative/containers/nf-binder-design-utils:0.1.10'
 
     publishDir path: "${params.outdir}/${params.refold_publish_dir ?: 'refold'}/input", mode: 'copy'
 
@@ -32,6 +32,7 @@ process REFOLD_SPEC {
     path 'refold_spec.json', emit: spec
     path 'refold_spec_bonds.json', emit: bond_report
     path 'refold_spec_drops.json', emit: drop_report
+    path 'refold_spec_bond_check.json', emit: bond_check
 
     script:
     def bonds_arg = bonds_from.name == 'no_refold_bonds.cif' ? '' : "--bonds-from '${bonds_from}'"
@@ -53,5 +54,12 @@ process REFOLD_SPEC {
         --report refold_spec_bonds.json \\
         --drop-report refold_spec_drops.json \\
         -o refold_spec.json
+
+    # A bond carries a residue position and an atom name, and nothing in the file makes
+    # them agree. An off-by-N in the numbering gives a spec that parses, converts and
+    # folds - against the wrong residue. Asparagine has an ND2 and arginine does not, so
+    # the component dictionary settles it.
+    python ${projectDir}/bin/refold/check_spec_bonds.py refold_spec.json \\
+        --report refold_spec_bond_check.json
     """
 }
