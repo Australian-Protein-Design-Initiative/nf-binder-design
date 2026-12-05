@@ -406,8 +406,12 @@ workflow RFD4_PROTEINA {
     if (refold_engines) {
         REFOLD(
             ch_scored_designs,
+            // One binder chain: a multi-chain design is not refoldable yet.
             [rfd4BinderChains[0]],
-            [rfd4TargetChains[0]],
+            // Every preserved target chain, not just the first: the contig can name
+            // several, and folding the binder against one of them scores a complex
+            // the design was not built against.
+            rfd4TargetChains,
             refold_selection,
             refold_engines,
             foldParams(params, 'msa_method'),

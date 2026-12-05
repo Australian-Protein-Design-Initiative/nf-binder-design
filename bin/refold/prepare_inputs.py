@@ -10,21 +10,32 @@
 Turn a directory of binder design complexes into the targets.fasta / binders.fasta
 pair that the fold_pulldown machinery takes.
 
-Every design holds the same target, so the target FASTA gets one record and the
-binder FASTA one record per design, named after the design file. The pulldown then
-co-folds each design's binder sequence against the target with whichever oracles
-were selected, and the pairs come back keyed by the design id.
+Every design holds the same target, so the target FASTA gets one record per target
+polymer chain and the binder FASTA one record per design, named after the design
+file. The pulldown then co-folds each design's binder sequence against the whole
+target assembly with whichever oracles were selected, and the pairs come back keyed
+by the design id.
 
---target-fasta replaces that read-back target with a sequence given on the command
+--target-chain takes a comma-separated list, so a design made against a multi-chain
+target refolds against all of it. A requested chain with no polymer residues - a
+glycan or other non-polymer entity, which a FASTA cannot express - is reported and
+left out, and target_chains.tsv records which chains did make it in, in record
+order, so the comparison downstream superimposes on the chains that were actually
+folded rather than on the ones that were asked for.
+
+--target-fasta replaces that read-back target with sequences given on the command
 line, which is how a design made against a truncated construct is refolded against
-the full-length protein. It must hold exactly one record: the pulldown folds every
-binder against every target, and one row per design downstream depends on there
-being a single target. The design's own target is still read, and a warning says so
-when it is not a subsequence of the one supplied - the usual sign that the chain or
-the construct is not the one the run assumed.
+the full-length protein. It must hold one record per target polymer chain, in the
+same order: the pulldown folds every binder against every target, and one row per
+design downstream depends on there being a single target assembly. The design's own
+target is still read, and a warning says so when a chain is not a subsequence of the
+one supplied - the usual sign that the chain or the construct is not the one the run
+assumed.
 
 Chain extraction is delegated to bin/pdb_to_fasta.py, so the chain handling (CIF and
-PDB, gzip, non-standard residues) stays in one place.
+PDB, gzip, non-standard residues) stays in one place. It reads chains from the
+coordinates rather than from _entity_poly, which is what keeps it correct on
+RFD4-Proteina output - see plans/rfd4-entity-poly-bug-report.md.
 """
 
 from __future__ import annotations
@@ -61,51 +72,93 @@ def _design_id(path: Path) -> str:
 
 
 def collect_sequences(
-    structures: List[Path], binder_chain: str, target_chain: str
-) -> Dict[str, Dict[str, str]]:
-    """Return {design_id: {"binder": seq, "target": seq}} for every readable design."""
+    structures: List[Path], binder_chain: str, target_chains: List[str]
+) -> Dict[str, Dict[str, object]]:
+    """Return {design_id: {"binder": seq, "targets": {chain: seq}}} per readable design.
+
+    pdb_to_fasta reads polymer residues only, so a requested target chain holding a
+    glycan or other non-polymer entity simply has no entry here. That is reported
+    once by target_polymer_chains() rather than per design.
+    """
     mod = _load_pdb_to_fasta()
-    out: Dict[str, Dict[str, str]] = {}
+    out: Dict[str, Dict[str, object]] = {}
+    wanted = [binder_chain] + list(target_chains)
     for path in structures:
-        chains = mod.get_chain_sequences(str(path), [binder_chain, target_chain])
+        chains = mod.get_chain_sequences(str(path), wanted)
         design_id = _design_id(path)
         binder = chains.get(binder_chain)
-        target = chains.get(target_chain)
         if not binder:
             logging.warning("%s: no chain %s, skipping", path.name, binder_chain)
             continue
-        if not target:
-            logging.warning("%s: no chain %s, skipping", path.name, target_chain)
+        targets = {c: chains[c] for c in target_chains if chains.get(c)}
+        if not targets:
+            logging.warning(
+                "%s: none of the target chains %s held a polymer sequence, skipping",
+                path.name,
+                ",".join(target_chains),
+            )
             continue
-        out[design_id] = {"binder": binder, "target": target}
+        out[design_id] = {"binder": binder, "targets": targets}
     return out
 
 
-def consensus_target(sequences: Dict[str, Dict[str, str]]) -> str:
-    """The target sequence shared by the designs.
+def target_polymer_chains(
+    sequences: Dict[str, Dict[str, object]], target_chains: List[str]
+) -> List[str]:
+    """The requested target chains that any design gave a polymer sequence for, in order.
+
+    A chain that never yields one is a non-polymer entity (an N-glycan, say). FASTA
+    cannot express it, so it is dropped here - loudly, because dropping it silently
+    is exactly the failure this work exists to remove. Carrying such entities through
+    needs the folding spec; see plans/refold-whole-target-structure.md phase 3.
+    """
+    present = [
+        c for c in target_chains if any(c in v["targets"] for v in sequences.values())
+    ]
+    missing = [c for c in target_chains if c not in present]
+    if missing:
+        logging.warning(
+            "target chain(s) %s have no polymer sequence and are left out of the refold. "
+            "A non-polymer entity (glycan, ligand, ion) cannot be carried in a FASTA, so "
+            "the refolded complex will not contain it.",
+            ",".join(missing),
+        )
+    return present
+
+
+def consensus_targets(
+    sequences: Dict[str, Dict[str, object]], chains: List[str]
+) -> Dict[str, str]:
+    """The target sequence shared by the designs, per target chain.
 
     Preserved contig segments are copied from the input, so every design should carry
     an identical target. A disagreement means the contig did not pin the target the
     way the run assumed, which would make the pulldown fold a target that only some
     designs were built against - so warn loudly and go with the majority.
     """
-    counts = Counter(v["target"] for v in sequences.values())
-    if len(counts) > 1:
-        logging.warning(
-            "designs disagree on the target sequence (%d distinct, lengths %s); "
-            "using the most common one",
-            len(counts),
-            sorted({len(s) for s in counts}),
+    out: Dict[str, str] = {}
+    for chain in chains:
+        counts = Counter(
+            v["targets"][chain] for v in sequences.values() if chain in v["targets"]
         )
-    return counts.most_common(1)[0][0]
+        if len(counts) > 1:
+            logging.warning(
+                "designs disagree on the sequence of target chain %s (%d distinct, "
+                "lengths %s); using the most common one",
+                chain,
+                len(counts),
+                sorted({len(s) for s in counts}),
+            )
+        out[chain] = counts.most_common(1)[0][0]
+    return out
 
 
-def read_single_target(path: Path) -> str:
-    """The one sequence in an external target FASTA.
+def read_target_fasta(path: Path, n_chains: int) -> List[str]:
+    """The sequences in an external target FASTA, one per target polymer chain.
 
-    More than one record is rejected rather than silently taking the first: the
-    pulldown folds every binder against every target, so a second record would double
-    the fold jobs and give two rows per design where the score tables expect one.
+    The count is checked rather than silently taking the first N: the pulldown folds
+    every binder against every target assembly, and a mismatch would either drop a
+    chain or pair the binder with a target the designs were never built against.
     """
     records: List[tuple] = []
     name = None
@@ -128,13 +181,13 @@ def read_single_target(path: Path) -> str:
     records = [(n, s) for n, s in records if s]
     if not records:
         raise SystemExit(f"--target-fasta {path}: no sequence records")
-    if len(records) > 1:
+    if len(records) != n_chains:
         raise SystemExit(
             f"--target-fasta {path}: {len(records)} records "
-            f"({', '.join(n for n, _ in records[:5])}). Refolding takes exactly one "
-            "target; run it once per target to compare two of them."
+            f"({', '.join(n for n, _ in records[:5])}) for {n_chains} target polymer "
+            "chain(s). Give one record per chain, in the same order as --target-chain."
         )
-    return records[0][1].upper()
+    return [s.upper() for _, s in records]
 
 
 def write_fasta(path: Path, records: List[tuple]) -> None:
@@ -151,21 +204,42 @@ def main() -> int:
         help="Design complexes (.pdb/.cif, optionally gzipped), or directories of them",
     )
     parser.add_argument("--binder-chain", required=True, help="Binder chain id in the design")
-    parser.add_argument("--target-chain", required=True, help="Target chain id in the design")
+    parser.add_argument(
+        "--target-chain",
+        required=True,
+        help="Target chain id(s) in the design, comma-separated for a multi-chain target",
+    )
     parser.add_argument(
         "--target-id", default="target", help="Name for the target record [default: target]"
     )
     parser.add_argument(
         "--target-fasta",
         help="FASTA holding the target to fold against, instead of the one read back out "
-        "of the designs. Exactly one record; its sequence is used and --target-id still "
-        "names it.",
+        "of the designs. One record per target polymer chain, in --target-chain order; "
+        "--target-id still names them.",
     )
     parser.add_argument("--targets-out", default="targets.fasta")
     parser.add_argument("--binders-out", default="binders.fasta")
+    parser.add_argument(
+        "--target-chains-out",
+        default="target_chains.tsv",
+        help="Design chain id for each targets.fasta record, in record order",
+    )
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+
+    binder_chains = [c for c in args.binder_chain.split(",") if c]
+    if len(binder_chains) != 1:
+        raise SystemExit(
+            f"--binder-chain {args.binder_chain}: refolding takes exactly one binder "
+            "chain. Multi-chain designs are not supported yet "
+            "(plans/refold-whole-target-structure.md phase 4)."
+        )
+    binder_chain = binder_chains[0]
+    target_chains = [c for c in args.target_chain.split(",") if c]
+    if not target_chains:
+        raise SystemExit("--target-chain is empty")
 
     mod = _load_pdb_to_fasta()
     structures = [Path(p) for p in mod.expand_structure_inputs(args.structures)]
@@ -173,41 +247,66 @@ def main() -> int:
         logging.error("no structures found in %s", args.structures)
         return 1
 
-    sequences = collect_sequences(structures, args.binder_chain, args.target_chain)
+    sequences = collect_sequences(structures, binder_chain, target_chains)
     if not sequences:
         logging.error(
-            "no design had both chain %s and chain %s", args.binder_chain, args.target_chain
+            "no design had chain %s and at least one of the target chains %s",
+            binder_chain,
+            ",".join(target_chains),
         )
         return 1
 
-    design_target = consensus_target(sequences)
-    if args.target_fasta:
-        target_seq = read_single_target(Path(args.target_fasta))
-        if design_target not in target_seq:
-            logging.warning(
-                "--target-fasta sequence (%d residues) does not contain the target the "
-                "designs were built against (%d residues) as a subsequence. Refolding "
-                "will still run, but the binder was not designed against this target; "
-                "check --refold_target_chain and that the FASTA is the same protein.",
-                len(target_seq),
-                len(design_target),
-            )
-        else:
-            logging.info(
-                "refolding against the supplied target (%d residues), which contains the "
-                "designs' own target (%d residues)",
-                len(target_seq),
-                len(design_target),
-            )
-    else:
-        target_seq = design_target
+    polymer_chains = target_polymer_chains(sequences, target_chains)
+    design_targets = consensus_targets(sequences, polymer_chains)
 
-    write_fasta(Path(args.targets_out), [(args.target_id, target_seq)])
+    if args.target_fasta:
+        target_seqs = read_target_fasta(Path(args.target_fasta), len(polymer_chains))
+        for chain, supplied in zip(polymer_chains, target_seqs):
+            designed = design_targets[chain]
+            if designed not in supplied:
+                logging.warning(
+                    "--target-fasta record for chain %s (%d residues) does not contain "
+                    "the target the designs were built against (%d residues) as a "
+                    "subsequence. Refolding will still run, but the binder was not "
+                    "designed against this target; check --refold_target_chain and that "
+                    "the FASTA is the same protein, in the same chain order.",
+                    chain,
+                    len(supplied),
+                    len(designed),
+                )
+            else:
+                logging.info(
+                    "chain %s: refolding against the supplied target (%d residues), which "
+                    "contains the designs' own target (%d residues)",
+                    chain,
+                    len(supplied),
+                    len(designed),
+                )
+    else:
+        target_seqs = [design_targets[c] for c in polymer_chains]
+
+    # A single-chain target keeps the bare --target-id as its record name, so the
+    # two-chain refold that every existing run does produces the same FASTA as before.
+    names = (
+        [args.target_id]
+        if len(polymer_chains) == 1
+        else [f"{args.target_id}_{c}" for c in polymer_chains]
+    )
+    write_fasta(Path(args.targets_out), list(zip(names, target_seqs)))
     write_fasta(
         Path(args.binders_out),
         [(design_id, sequences[design_id]["binder"]) for design_id in sorted(sequences)],
     )
-    logging.info("wrote %d binder records against 1 target", len(sequences))
+    with open(args.target_chains_out, "w") as handle:
+        handle.write("record_id\tdesign_chain\n")
+        for name, chain in zip(names, polymer_chains):
+            handle.write(f"{name}\t{chain}\n")
+    logging.info(
+        "wrote %d binder records against 1 target of %d chain(s): %s",
+        len(sequences),
+        len(polymer_chains),
+        ",".join(polymer_chains),
+    )
     return 0
 
 

@@ -98,6 +98,37 @@ All candidate designs evaluated for refolding are logged in
 `rfd3` and `rfd4_proteina` infer chains from contig specifications, whereas `rfd`
 and `rfd_partial` identify chains from AF2 initial guess complexes.
 
+`--refold_target_chain` takes a comma-separated list, so a design built against a
+multi-chain target is refolded against all of it:
+
+```bash
+--refold_target_chain A,C,D
+```
+
+`rfd4_proteina` and `rfd3` derive the full list from the contig, so a run against a
+multi-chain target needs no flag. One binder chain only; a design with several
+designed chains is not supported yet.
+
+## Multi-chain targets
+
+A target is an assembly, not a chain. Each target polymer chain is searched for its
+own MSA once per run and that MSA is shared across every design, so the cost is one
+search per target chain rather than one per design. The refolded complex is written
+target chains first, in the order given, then the binder last: a three-chain target
+gives chains `A`, `B`, `C` to the target and `D` to the binder, and the interface
+metrics, DockQ and the pose RMSD all group the binder against the rest.
+
+Target chains are paired with each other in the MSA (the same treatment
+`--method fold` gives a complex); the binder stays query-only unless
+`--refold_create_binder_msa` is set, since a de novo binder has no homologs worth
+finding.
+
+A chain holding a non-polymer entity - an N-glycan, a ligand, an ion - has no
+sequence, so it cannot be carried in a FASTA. Such chains are named in a warning and
+left out of the refold rather than dropped silently, and the comparison superimposes
+on the chains that were actually folded. Including them needs the folding spec work
+(see `plans/refold-whole-target-structure.md`).
+
 ## Target sequence configuration
 
 By default, the refold target sequence matches the target from design generation:
@@ -110,6 +141,10 @@ sequences, the pipeline logs a warning and uses the most frequent sequence.
 ```bash
 --refold_target_fasta full_length_target.fasta
 ```
+
+One record per target polymer chain, in `--refold_target_chain` order. A count that
+does not match is an error rather than a silent truncation, since the wrong pairing
+would refold the binder against a target it was never designed against.
 
 This option allows testing binders against full-length targets when initial designs
 were generated against truncated domains, assessing whether binding geometry is

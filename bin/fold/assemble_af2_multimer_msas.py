@@ -3,14 +3,18 @@
 # requires-python = ">=3.8"
 # ///
 """
-Assemble an AF2 multimer precomputed-MSA tree for a target+binder pulldown pair.
+Assemble an AF2 multimer precomputed-MSA tree for a target+binder pulldown complex.
+
+The pair FASTA holds N target records in chain order followed by exactly one
+binder record. Chain directories are assigned positionally from that order.
 
 Layout written (matches AlphaFold2 multimer --use_precomputed_msas):
 
   <pair_id>/
     msas/
-      A/   # target: from jackhmmer dir, ColabFold/mmseqs2 a3m, or query-only
-      B/   # binder: always query-only (pulldown binders have no useful homologs)
+      A/   # target 1: from jackhmmer dir, ColabFold/mmseqs2 a3m, or query-only
+      ...  # further target chains, same three-way precedence
+      Z/   # binder: always query-only (pulldown binders have no useful homologs)
 
 Required per-chain files (created as query-only when absent):
   uniref90_hits.sto, mgnify_hits.sto, bfd_uniref_hits.a3m (or bfd_uniclust_hits.a3m),
@@ -135,12 +139,13 @@ def write_chain_from_a3m(
     dest_dir: Path,
     seq_id: str,
     sequence: str,
+    chain: str = "A",
 ) -> None:
     """Materialise AF2 per-chain MSA files from a ColabFold/mmseqs2 a3m."""
     dest_dir.mkdir(parents=True, exist_ok=True)
     records = parse_a3m(a3m_path)
     if not records:
-        log.warning("empty a3m %s; falling back to query-only for chain A", a3m_path)
+        log.warning("empty a3m %s; falling back to query-only for chain %s", a3m_path, chain)
         copy_or_query(None, dest_dir, seq_id, sequence, force_query_only=True)
         return
 
@@ -153,7 +158,8 @@ def write_chain_from_a3m(
     write_query_sto(dest_dir / "uniprot_hits.sto", seq_id, sequence)
     write_empty_hhr(dest_dir / HHR_NAME, seq_id, sequence)
     log.info(
-        "chain A from a3m %s (%d sequences) -> %s",
+        "chain %s from a3m %s (%d sequences) -> %s",
+        chain,
         a3m_path.name,
         len(records),
         dest_dir,
@@ -197,22 +203,52 @@ def copy_or_query(
         write_empty_hhr(hhr_dest, seq_id, sequence)
 
 
+def resolve_target_msas(
+    paths: Optional[List[Path]],
+    n_targets: int,
+    flag: str,
+) -> Optional[List[Path]]:
+    """Per-target-chain MSA inputs, or None when the slot is unused.
+
+    Nextflow cannot stage the same dummy stub N times (filename collision), so a
+    single dummy entry means "no MSAs for any chain". Anything else must line up
+    one-to-one with the target chains, or a chain would be given another chain's
+    alignment.
+    """
+    if not paths:
+        return None
+    if len(paths) == 1 and is_dummy_path(paths[0]):
+        return None
+    if len(paths) != n_targets:
+        raise ValueError(f"{flag} has {len(paths)} entries but there are {n_targets} target chains")
+    return paths
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--pair-fasta", required=True, type=Path, help="Two-record FASTA (target then binder)")
+    p.add_argument(
+        "--pair-fasta",
+        required=True,
+        type=Path,
+        help="FASTA with N target records in chain order, then the binder record",
+    )
     p.add_argument("--pair-id", required=True, help="Output directory name (= meta.id)")
     p.add_argument(
-        "--target-msa-dir",
+        "--target-msa-dirs",
+        nargs="+",
         type=Path,
         default=None,
-        help="Optional prior AF2 MSA dir for the target (jackhmmer monomer/multimer layout)",
+        help="Prior AF2 MSA dirs (jackhmmer layout), one per target chain, in chain order",
     )
+    p.add_argument("--target-msa-dir", dest="target_msa_dirs", nargs=1, type=Path, help=argparse.SUPPRESS)
     p.add_argument(
-        "--target-a3m",
+        "--target-a3ms",
+        nargs="+",
         type=Path,
         default=None,
-        help="Optional ColabFold/mmseqs2 a3m for the target (used when no jackhmmer MSA dir)",
+        help="ColabFold/mmseqs2 a3ms, one per target chain, in chain order (used when no jackhmmer MSA dir)",
     )
+    p.add_argument("--target-a3m", dest="target_a3ms", nargs=1, type=Path, help=argparse.SUPPRESS)
     p.add_argument("-o", "--output-dir", type=Path, required=True, help="Parent dir; writes <pair-id>/ under it")
     args = p.parse_args()
 
@@ -220,43 +256,66 @@ def main() -> int:
     if len(records) < 2:
         log.error("pair FASTA needs >= 2 records, got %d", len(records))
         return 1
-    (hdr_a, seq_a), (hdr_b, seq_b) = records[0], records[1]
-    id_a = hdr_a.split()[0] if hdr_a else "A"
-    id_b = hdr_b.split()[0] if hdr_b else "B"
+    if len(records) > 26:
+        log.error("pair FASTA has %d records; AF2 chain letters run out past 26", len(records))
+        return 1
+    n_targets = len(records) - 1
+
+    try:
+        msa_dirs = resolve_target_msas(args.target_msa_dirs, n_targets, "--target-msa-dirs")
+        a3ms = resolve_target_msas(args.target_a3ms, n_targets, "--target-a3ms")
+    except ValueError as exc:
+        log.error("%s", exc)
+        return 1
 
     out_root = args.output_dir / args.pair_id
     if out_root.exists():
         shutil.rmtree(out_root)
     msas = out_root / "msas"
 
-    src_a = None
-    if args.target_msa_dir and not is_dummy_path(args.target_msa_dir):
-        src_a = find_chain_dir(args.target_msa_dir)
-        if src_a is None:
-            log.warning("no usable MSA files under %s", args.target_msa_dir)
+    summary: List[str] = []
+    for i in range(n_targets):
+        chain = chr(ord("A") + i)
+        hdr, seq = records[i]
+        seq_id = hdr.split()[0] if hdr else chain
+        dest = msas / chain
 
-    a3m_a = args.target_a3m if args.target_a3m and not is_dummy_path(args.target_a3m) else None
-    if a3m_a is not None and not a3m_a.is_file():
-        log.warning("target a3m not a file: %s", a3m_a)
-        a3m_a = None
+        src = None
+        msa_dir = msa_dirs[i] if msa_dirs else None
+        if msa_dir is not None and not is_dummy_path(msa_dir):
+            src = find_chain_dir(msa_dir)
+            if src is None:
+                log.warning("no usable MSA files under %s", msa_dir)
 
-    if src_a is not None:
-        copy_or_query(src_a, msas / "A", id_a, seq_a, force_query_only=False)
-        a_src = str(src_a)
-    elif a3m_a is not None:
-        write_chain_from_a3m(a3m_a, msas / "A", id_a, seq_a)
-        a_src = f"a3m:{a3m_a.name}"
-    else:
-        copy_or_query(None, msas / "A", id_a, seq_a, force_query_only=True)
-        a_src = "query-only"
+        a3m = a3ms[i] if a3ms else None
+        if a3m is not None and is_dummy_path(a3m):
+            a3m = None
+        if a3m is not None and not a3m.is_file():
+            log.warning("target a3m not a file: %s", a3m)
+            a3m = None
 
-    copy_or_query(None, msas / "B", id_b, seq_b, force_query_only=True)
+        if src is not None:
+            copy_or_query(src, dest, seq_id, seq, force_query_only=False)
+            summary.append(f"{chain} from {src}")
+        elif a3m is not None:
+            write_chain_from_a3m(a3m, dest, seq_id, seq, chain)
+            summary.append(f"{chain} from a3m:{a3m.name}")
+        else:
+            copy_or_query(None, dest, seq_id, seq, force_query_only=True)
+            summary.append(f"{chain} query-only")
 
-    uni_a = msas / "A" / "uniprot_hits.sto"
-    if not uni_a.is_file():
-        write_query_sto(uni_a, id_a, seq_a)
+        # AF2 multimer reads uniprot_hits.sto per chain for species pairing.
+        uniprot = dest / "uniprot_hits.sto"
+        if not uniprot.is_file():
+            write_query_sto(uniprot, seq_id, seq)
 
-    log.info("assembled %s (A from %s, B query-only)", out_root, a_src)
+    binder_chain = chr(ord("A") + n_targets)
+    hdr_b, seq_b = records[n_targets]
+    id_b = hdr_b.split()[0] if hdr_b else binder_chain
+    copy_or_query(None, msas / binder_chain, id_b, seq_b, force_query_only=True)
+    summary.append(f"{binder_chain} query-only (binder)")
+
+    log.info("assembled %s (%s)", out_root, ", ".join(summary))
     return 0
 
 

@@ -108,13 +108,37 @@ workflow REFOLD {
         ch_target_fasta,
     )
 
-    // Re-read the FASTAs as (meta, single-record file) pairs, the shape
-    // FOLD_PULLDOWN_CORE takes. This mirrors how --method fold_pulldown reads
-    // --targets and --binders.
+    // The design chains that actually made it into targets.fasta, in record order.
+    // A non-polymer chain (a glycan) has no sequence and is not in there, so the
+    // comparisons below must superimpose on these rather than on the chains the
+    // caller asked for - see REFOLD_PREPARE_INPUTS.
+    ch_folded_target_chains = REFOLD_PREPARE_INPUTS.out.target_chains
+        .splitCsv(sep: '\t', header: true)
+        .map { row -> row.design_chain }
+        .collect()
+
+    // Re-read the FASTAs as (meta, file) pairs, the shape FOLD_PULLDOWN_CORE takes.
+    // This mirrors how --method fold_pulldown reads --targets and --binders, except
+    // that every record of targets.fasta is one chain of a SINGLE target assembly,
+    // not a target of its own: a refold folds one complex, however many chains it has.
     ch_targets = REFOLD_PREPARE_INPUTS.out.targets
         .splitFasta(record: [id: true, seqString: true])
-        .map { record -> [id: record.id, seq: record.seqString] }
-        .merge(REFOLD_PREPARE_INPUTS.out.targets.splitFasta(file: true))
+        .map { record -> [record.id, record.seqString] }
+        .collect(flat: false)
+        // Wrapped before combine(): combine concatenates tuples, so a bare list of
+        // records would arrive as one argument per record instead of one list.
+        .map { records -> [records] }
+        .combine(REFOLD_PREPARE_INPUTS.out.targets)
+        .map { records, fasta ->
+            [
+                [
+                    id: params.refold_target_id,
+                    seqs: records.collect { r -> r[1] },
+                    chain_names: records.collect { r -> r[0] },
+                ],
+                fasta,
+            ]
+        }
 
     ch_binders = REFOLD_PREPARE_INPUTS.out.binders
         .splitFasta(record: [id: true, seqString: true])
@@ -137,9 +161,11 @@ workflow REFOLD {
     // shared with fold_pulldown's --complex_structures path; see COMPARE_TO_REFERENCE.
     COMPARE_TO_REFERENCE(
         FOLD_PULLDOWN_CORE.out.predictions,
-        ch_selected.map { meta, structure ->
-            tuple(meta.id.toString(), structure, binder_chains, target_chains)
-        },
+        ch_selected
+            .combine(ch_folded_target_chains.map { chains -> [chains] })
+            .map { meta, structure, folded_target_chains ->
+                tuple(meta.id.toString(), structure, binder_chains, folded_target_chains)
+            },
         params.refold_publish_dir ?: 'refold',
         'refold_rmsd.tsv',
         false,
