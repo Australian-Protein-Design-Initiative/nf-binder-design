@@ -126,11 +126,14 @@ finding.
 ### Entities a FASTA cannot carry
 
 A chain holding a non-polymer entity - an N-glycan, a ligand, an ion - or a nucleic
-acid has no protein sequence, so it cannot go into the refold's FASTA. Naming such a
-chain in `--refold_target_chain` stops the run:
+acid has no protein sequence, so it cannot go into the refold's FASTA. It reaches the
+engine through the folding spec below instead, and `--refold_with esmfold2` (or
+`esmfold2_fast`) folds it. Every other engine gets the polymer chains alone, so naming
+such a chain in `--refold_target_chain` stops the run:
 
 ```
-ERROR: target chain(s) E,F,G have no amino-acid sequence. ...
+ERROR: target chain(s) E,F,G have no amino-acid sequence. ... the refolded complex
+with boltz would be missing it ...
 ```
 
 Refolding without those entities measures a different complex from the one the binder
@@ -144,6 +147,11 @@ With it set, the chains left out are listed in `refold/input/dropped_chains.txt`
 stamped into a `refold_dropped_chains` column on every row of `refold_scores.tsv`, so
 a partial refold cannot be mistaken for a complete one later. The comparison then
 superimposes on the chains that were actually folded.
+
+When every engine in the run folds the spec, nothing is dropped: the chain is absent
+from `targets.fasta` and present in the prediction, so there is no error and no
+`refold_dropped_chains` column. In a mixed run (`--refold_with esmfold2,boltz`) the
+engines that cannot carry it decide, and the column reflects what they lost.
 
 ### The folding spec
 
@@ -172,8 +180,24 @@ gives a spec that parses, converts and folds - against the wrong residue. Aspara
 an ND2 and arginine does not, so the component dictionary settles it; a bond that cannot
 be right fails the task, and `refold_spec_bond_check.json` records every endpoint.
 
-No engine folds from the spec yet; it is the input to that work (see
-`plans/folding-spec-tool.md`). For now it is the record of what a refold is missing.
+`--refold_with esmfold2` folds from the spec. Its non-polymer entities take the chain
+ids after the pair FASTA's, its bonds and modifications come with them, and the binder
+is the FASTA's own. Chains are matched between the two by sequence rather than by
+position, so a target listed in a different order still lands correctly and a chain that
+matches nothing is reported rather than mapped onto whichever letter was free. The spec
+is built from one design, so that design's binder matches no sibling and drops out: a
+bond inside the binder (a designed disulphide, say) goes with it, and the task log names
+every bond dropped that way.
+
+The remaining engines ignore the spec and fold the FASTA's chains alone. `openfold3`
+will keep doing so - its input builder raises `NotImplementedError` on a multi-CCD
+entity, so there is nothing to gain by handing it one.
+
+A BindCraft interface score on a complex holding a glycan has one gap worth knowing
+about: PyRosetta runs with `-ignore_unrecognized_res`, so a component it has no params
+for is skipped rather than refused. NAG loads; the BMA at an N-glycan's branch point
+does not. Anything left out is named in the task log and in an
+`interface_ignored_residues` column.
 
 ## Target sequence configuration
 
