@@ -34,6 +34,11 @@ workflow FOLD_PREDICT {
     ch_templates   // value: FOLD_TEMPLATES directory (or placeholder)
     methods        // List<String>
     publish_label  // String: prefix for the merged scores file ('' for the only fold run)
+    // The whole designed assembly as an AF3 JSON: the non-polymer entities, bonds and
+    // modifications a pair FASTA cannot carry. Handed only to the engines that can fold
+    // them - esmfold2 today - so every other engine is untouched by it. A fold run with
+    // nothing to overlay passes assets/dummy_files/no_fold_spec.json.
+    ch_spec
 
     main:
     // Every engine's predictions carry meta.fold_tool. ENGENS_CLUSTER uses it to rename
@@ -97,12 +102,12 @@ workflow FOLD_PREDICT {
         ch_scores = ch_scores.mix(CHAI1_FOLD.out.tsv)
     }
     if ('esmfold2' in methods) {
-        ESMFOLD2_FOLD(ch_for_esmfold2, 'esmfold2', publish_label)
+        ESMFOLD2_FOLD(ch_for_esmfold2, 'esmfold2', ch_spec, publish_label)
         ch_esmfold2_pred = ESMFOLD2_FOLD.out.predictions.map { meta, files -> [meta + [fold_tool: 'esmfold2'], files] }
         ch_scores = ch_scores.mix(ESMFOLD2_FOLD.out.tsv)
     }
     if ('esmfold2_fast' in methods) {
-        ESMFOLD2_FAST_FOLD(ch_for_esmfold2_fast, 'esmfold2_fast', publish_label)
+        ESMFOLD2_FAST_FOLD(ch_for_esmfold2_fast, 'esmfold2_fast', ch_spec, publish_label)
         ch_esmfold2_fast_pred = ESMFOLD2_FAST_FOLD.out.predictions.map { meta, files -> [meta + [fold_tool: 'esmfold2_fast'], files] }
         ch_scores = ch_scores.mix(ESMFOLD2_FAST_FOLD.out.tsv)
     }
