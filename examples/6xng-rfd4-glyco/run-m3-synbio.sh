@@ -11,22 +11,29 @@
 # reported interface scores for a complex that was never designed, with no warning.
 # It now refolds against A, C and D together.
 #
-# The glycan chains E, F and G still cannot go into a FASTA, so without
-# --refold_drop_unsupported_entities the run stops rather than quietly refolding a
-# deglycosylated target. This run opts in, and every score row is stamped with what
-# went missing.
+# The glycan chains E, F and G cannot go into a FASTA. They reach ESMFold2 through
+# the folding spec instead, so this run needs no --refold_drop_unsupported_entities:
+# nothing is dropped, because nothing is lost. Swap --refold_with to boltz and the
+# run stops, since boltz does not read the spec.
 #
 # What to check in results/:
 #   refold/input/targets.fasta        three records, not one
 #   refold/input/target_chains.tsv    A, C, D in record order
-#   refold/input/dropped_chains.txt   E, F, G
+#   refold/input/dropped_chains.txt   empty - esmfold2 folds them
 #   refold/input/refold_spec.json     the whole assembly, glycans and all, with the
 #                                     three Asn-NAG bonds inherited from the input
 #   refold/input/refold_spec_bonds.json
 #                                     seven bonds, three of them "inherited"
-#   refold/predictions/               four chains per prediction, not two
-#   refold/refold_scores.tsv          ipsae from a binder-vs-target pair, and a
-#                                     refold_dropped_chains column reading E,F,G
+#   refold/input/refold_spec_bond_check.json
+#                                     no errors, with the Asn-NAG bonds landing on
+#                                     A:15, A:37 and A:160 - asparagines, not the
+#                                     ARG/ILE/LEU a five-residue shift gave before
+#   refold/predictions/               SEVEN chains per prediction: three target, one
+#                                     binder, three glycans
+#   refold/refold_scores.tsv          ipsae from a binder-vs-target pair, and no
+#                                     refold_dropped_chains column
+#   the esmfold2 task log             "spec refold_spec.json: 3 non-polymer
+#                                     entity(ies), 7 bond(s)"
 #
 # Deliberately small: 8 designs where the production run does 100, and a refold
 # ceiling of 2. This is a correctness run, not a campaign.
@@ -65,7 +72,6 @@ nextflow run "${REPO}/main.nf" \
   --rfd4_seed 3000 \
   --rfd4_metrics_tags 'ppi_refolding,hotspot_conditioning' \
   --refold_with esmfold2 \
-  --refold_drop_unsupported_entities \
   --refold_bonds_from "${HERE}/6xng_design_target_glyco.cif" \
   --refold_sort_by='-rfd4_oracle_ppi_overall_iptm' \
   --refold_max 2 \
