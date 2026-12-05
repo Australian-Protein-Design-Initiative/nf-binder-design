@@ -1,0 +1,68 @@
+nextflow_function {
+
+    name "Test Function resolveRfd4ChainLists"
+    script "modules/local/rfd4_proteina/rfd4_utils.nf"
+    function "resolveRfd4ChainLists"
+
+    tag "rfd4_proteina"
+    tag "rfd4_utils"
+
+    // The full lists, not the first of each: rfd4_proteina hands both to REFOLD, so a
+    // contig naming several designed chains has to come back with all of them. The
+    // singular resolveRfd4Chains() above keeps returning the first of each for the
+    // callers that still want a single pair.
+    test("a contig with two designed runs gives two binder chains") {
+        when {
+            function {
+                """
+                input[0] = [
+                    rfd4_target_chain: false,
+                    rfd4_binder_chain: false,
+                    contigs: 'A1-30, /0, 10-20, /0, 10-20',
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            // Designed chains take the first unused letters after the target's.
+            assert function.result == [['A'], ['B', 'C']]
+        }
+    }
+
+    test("a single designed run still gives one binder chain") {
+        when {
+            function {
+                """
+                input[0] = [
+                    rfd4_target_chain: false,
+                    rfd4_binder_chain: false,
+                    contigs: 'A1-30, /0, 10-20',
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [['A'], ['B']]
+        }
+    }
+
+    test("an explicit multi-chain binder list is taken as given") {
+        when {
+            function {
+                """
+                input[0] = [
+                    rfd4_target_chain: 'A,C',
+                    rfd4_binder_chain: 'B,D',
+                    contigs: false,
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [['A', 'C'], ['B', 'D']]
+        }
+    }
+}
