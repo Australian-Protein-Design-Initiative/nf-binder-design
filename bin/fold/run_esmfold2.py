@@ -60,7 +60,7 @@ import string
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from fold_spec import Overlay, build_overlay
 from make_af3_input import _match_per_chain, parse_fasta_records, read_a3m_records
@@ -119,17 +119,15 @@ def build_chain_specs(
     return specs
 
 
-def resolve_covalent_bonds(spi, bonds):
-    """Overlay bonds, which name an atom, as ESMFold2 `CovalentBond`s, which index one.
+def tokenised_residues(spi, bonds=()) -> Dict[str, List[List[str]]]:
+    """{chain_id: [[atom names], ...]} - the input as ESMFold2 tokenises it.
 
-    `CovalentBond` takes 0-based indices into the residue's *tokenised* atom list,
-    and that list is not the CCD's: a standard protein residue uses
+    The atom list of a residue is not the CCD's: a standard protein residue uses
     `PROTEIN_HEAVY_ATOMS`, a modified one uses the CCD minus its leaving atoms, and
     a CCD ligand residue drops its leaving atoms whenever its chain carries any
-    bond. Rather than reimplement those rules, tokenise the input once with the
-    bonded chains declared - the chain ids are all `build_chains_from_input` reads
-    the bond list for, so placeholder indices are enough - and look each atom name
-    up in the lists it produced.
+    bond. Rather than reimplement those rules, tokenise the input and read them back.
+    `bonds` only has to name the right chains - the chain ids are all
+    `build_chains_from_input` reads the bond list for - so placeholder indices do.
     """
     from esm.models.esmfold2.prepare_input import build_chains_from_input
     from esm.utils.structure.input_builder import CovalentBond, StructurePredictionInput
@@ -141,18 +139,35 @@ def resolve_covalent_bonds(spi, bonds):
         ],
     )
     chains, tokens, atoms = build_chains_from_input(probe)
-    asym_by_chain = {c.chain_id: c.asym_id for c in chains}
-    names_by_residue: Dict[tuple, List[str]] = {}
+    chain_by_asym = {c.asym_id: c.chain_id for c in chains}
+    by_residue: Dict[tuple, List[str]] = {}
     for atom in atoms:
         if not atom.is_valid or atom.token_index >= len(tokens):
             continue
         token = tokens[atom.token_index]
-        names_by_residue.setdefault((token.asym_id, token.residue_index), []).append(atom.name)
+        by_residue.setdefault((token.asym_id, token.residue_index), []).append(atom.name)
+
+    out: Dict[str, List[List[str]]] = {c.chain_id: [] for c in chains}
+    for (asym_id, _res_idx), names in sorted(by_residue.items()):
+        out[chain_by_asym[asym_id]].append(names)
+    return out
+
+
+def resolve_covalent_bonds(spi, bonds):
+    """Overlay bonds, which name an atom, as ESMFold2 `CovalentBond`s, which index one.
+
+    `CovalentBond` takes 0-based indices into the residue's tokenised atom list, so
+    the name is looked up in the list `tokenised_residues` read back.
+    """
+    from esm.utils.structure.input_builder import CovalentBond
+
+    residues = tokenised_residues(spi, bonds)
 
     def atom_index(chain_id: str, position: int, atom_name: str) -> int:
-        if chain_id not in asym_by_chain:
+        if chain_id not in residues:
             raise ValueError(f"bond names chain {chain_id}, which this input has no chain for")
-        names = names_by_residue.get((asym_by_chain[chain_id], position - 1))
+        chain = residues[chain_id]
+        names = chain[position - 1] if 1 <= position <= len(chain) else None
         if not names:
             raise ValueError(
                 f"bond names residue {position} of chain {chain_id}, which does not exist"
@@ -183,6 +198,71 @@ def resolve_covalent_bonds(spi, bonds):
             b.chain_id1, b.res1, b.atom1, b.chain_id2, b.res2, b.atom2,
         )
     return resolved
+
+
+
+def relabel_ligand_residues(cif_text: str, plan: Dict[str, List[Tuple[str, int]]]) -> str:
+    """Give each residue of a multi-CCD ligand chain its own code and number.
+
+    ESMFold2's `to_mmcif()` writes the first residue's component code and sequence
+    number for every atom of a ligand chain, so a NAG-NAG-BMA glycan comes out as 39
+    atoms of "NAG 1". The atoms and their order are right - only the labels are not -
+    so this walks each chain's atoms in order and relabels them from `plan`, which is
+    `{chain_id: [(ccd_code, atom_count), ...]}`.
+
+    Without it the published structure misstates its own chemistry: anything that
+    reads the file back (PyRosetta, PXMeter, a viewer) is told the mannose is a NAG.
+    """
+    if not plan:
+        return cif_text
+
+    lines = cif_text.splitlines(keepends=True)
+    tags: List[str] = []
+    start = None
+    for i, line in enumerate(lines):
+        if line.strip().startswith("_atom_site."):
+            if start is None:
+                start = i
+            tags.append(line.strip().split(".", 1)[1].split()[0])
+    if start is None:
+        return cif_text
+    needed = ("label_asym_id", "label_comp_id", "auth_comp_id", "label_seq_id", "auth_seq_id")
+    if any(t not in tags for t in needed):
+        log.warning("mmCIF _atom_site loop is missing %s - leaving ligand labels alone",
+                    ", ".join(t for t in needed if t not in tags))
+        return cif_text
+    cols = {t: tags.index(t) for t in needed}
+
+    # Flatten each chain's plan to one (code, number) per atom, in order.
+    per_atom = {
+        chain_id: [(code, n + 1) for n, (code, count) in enumerate(residues) for _ in range(count)]
+        for chain_id, residues in plan.items()
+    }
+    seen = {chain_id: 0 for chain_id in plan}
+
+    out = []
+    for line in lines:
+        fields = line.split()
+        if len(fields) <= max(cols.values()) or fields[cols["label_asym_id"]] not in per_atom:
+            out.append(line)
+            continue
+        chain_id = fields[cols["label_asym_id"]]
+        index = seen[chain_id]
+        if index >= len(per_atom[chain_id]):
+            log.warning(
+                "chain %s has more atoms than the %d the spec accounts for - leaving the "
+                "rest labelled as written", chain_id, len(per_atom[chain_id])
+            )
+            out.append(line)
+            continue
+        code, number = per_atom[chain_id][index]
+        seen[chain_id] = index + 1
+        for tag in ("label_comp_id", "auth_comp_id"):
+            fields[cols[tag]] = code
+        for tag in ("label_seq_id", "auth_seq_id"):
+            fields[cols[tag]] = str(number)
+        out.append(" ".join(fields) + "\n")
+    return "".join(out)
 
 
 def atom_plddts_from_cif(cif_text: str) -> List[float]:
@@ -251,14 +331,17 @@ def chain_pair_iptm_matrix(pair_chains_iptm, n_chains: int) -> Optional[List[Lis
     return matrix
 
 
-def sample_outputs(result, chain_ids: Sequence[str], seed: int, sample: int) -> Dict[str, object]:
+def sample_outputs(
+    result, chain_ids: Sequence[str], seed: int, sample: int,
+    ligand_plan: Optional[Dict[str, List[Tuple[str, int]]]] = None,
+) -> Dict[str, object]:
     """Build the mmCIF text plus the two confidence JSONs for one sample.
 
     `chain_ids` is every chain folded, not just the FASTA's: a spec overlay adds
     glycan and nucleic acid chains after them, and both the chain_ids list and the
     chain_pair_iptm matrix are indexed over the whole complex.
     """
-    cif_text = result.complex.to_mmcif()
+    cif_text = relabel_ligand_residues(result.complex.to_mmcif(), ligand_plan or {})
     plddt = result.plddt
     mean_plddt = float(plddt.mean()) if plddt is not None else None
 
@@ -428,6 +511,19 @@ def main() -> int:
     if overlay.bonds:
         spi.covalent_bonds = resolve_covalent_bonds(spi, overlay.bonds)
 
+    # Only the multi-residue ligand chains: those are the ones to_mmcif() writes as a
+    # single residue. A one-residue ligand needs no relabelling, and a polymer chain
+    # is already written per residue.
+    multi_ccd = [e.chain_id for e in overlay.entities if e.kind == "ligand" and len(e.ccd_codes or []) > 1]
+    ligand_plan: Dict[str, List[Tuple[str, int]]] = {}
+    if multi_ccd:
+        residues = tokenised_residues(spi, overlay.bonds)
+        codes = {e.chain_id: list(e.ccd_codes or []) for e in overlay.entities}
+        for chain_id in multi_ccd:
+            ligand_plan[chain_id] = [
+                (code, len(names)) for code, names in zip(codes[chain_id], residues[chain_id])
+            ]
+
     fold_kwargs = {"num_diffusion_samples": args.num_diffusion_samples}
     for key, value in (
         ("num_loops", args.num_loops),
@@ -449,7 +545,7 @@ def main() -> int:
         for i, result in enumerate(results):
             prefix = write_sample(
                 args.output_dir, args.name, seed, i,
-                sample_outputs(result, folded_chain_ids, seed, i),
+                sample_outputs(result, folded_chain_ids, seed, i, ligand_plan),
             )
             log.info(
                 "%s: pLDDT %.3f pTM %s ipTM %s",
