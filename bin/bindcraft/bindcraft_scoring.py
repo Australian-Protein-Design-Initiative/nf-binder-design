@@ -176,7 +176,9 @@ def score_interface(pdb_file, binder_chain="A", target_chains_str=""):
     # analyze interface statistics
     iam = InterfaceAnalyzerMover()
     if target_chains_str:
-        interface_str = f"{binder_chain}_{'_'.join(target_chains_str.split(','))}"
+        # PyRosetta interface strings have exactly two sides: chains on each side are
+        # concatenated, e.g. "D_ABC", not "D_A_B_C"
+        interface_str = f"{binder_chain.replace(',', '')}_{target_chains_str.replace(',', '')}"
         iam.set_interface(interface_str)
     else:
         logging.warning("No target chains provided for interface scoring.")

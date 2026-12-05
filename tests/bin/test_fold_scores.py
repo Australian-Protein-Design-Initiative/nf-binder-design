@@ -108,6 +108,55 @@ def test_openfold3_aggregated_and_full_json(tmp_path):
     assert r["has_clash"] == "false"
 
 
+# ipsae.py writes one Type==min row per chain pair, in sorted pair order. On a
+# three-chain target the first is A-B, a target-target interface, so the binder's
+# own interface has to be asked for by name.
+_IPSAE_4CHAIN = (
+    "\nChn1 Chn2 PAE Dist Type ipSAE ipSAE_d0chn ipSAE_d0dom pDockQ pDockQ2 LIS\n"
+    "A B 10 10 min 0.91 0.90 0.90 0.9 0.9 0.9\n"
+    "A D 10 10 min 0.42 0.41 0.40 0.3 0.2 0.1\n"
+    "B C 10 10 min 0.88 0.87 0.86 0.8 0.8 0.8\n"
+    "C D 10 10 min 0.30 0.29 0.28 0.2 0.1 0.05\n"
+)
+
+
+def test_without_a_binder_chain_the_first_pair_is_kept(tmp_path):
+    payload = {"ranking_score": 0.8, "ptm": 0.78, "iptm": 0.81,
+               "overall_plddt": 0.8, "overall_pae": 9.4, "overall_pde": 2.5,
+               "has_clash": False}
+    ipsae = tmp_path / "m_10_10_ipsae.tsv"
+    ipsae.write_text(_IPSAE_4CHAIN)
+    r = _rows(_parse(tmp_path, "rf3", payload, **{"ipsae-tsv": ipsae}))[0]
+    assert float(r["ipsae"]) == 0.91
+
+
+def test_the_binder_chain_picks_its_worst_interface(tmp_path):
+    payload = {"ranking_score": 0.8, "ptm": 0.78, "iptm": 0.81,
+               "overall_plddt": 0.8, "overall_pae": 9.4, "overall_pde": 2.5,
+               "has_clash": False}
+    ipsae = tmp_path / "m_10_10_ipsae.tsv"
+    ipsae.write_text(_IPSAE_4CHAIN)
+    r = _rows(_parse(tmp_path, "rf3", payload,
+                     **{"ipsae-tsv": ipsae, "binder-chain": "D"}))[0]
+    # C-D (0.30), not A-B (0.91) and not the better binder pair A-D (0.42).
+    assert float(r["ipsae"]) == 0.30 and float(r["pdockq2"]) == 0.1
+
+
+def test_a_two_chain_complex_is_unchanged_by_the_binder_chain(tmp_path):
+    payload = {"ranking_score": 0.8, "ptm": 0.78, "iptm": 0.81,
+               "overall_plddt": 0.8, "overall_pae": 9.4, "overall_pde": 2.5,
+               "has_clash": False}
+    ipsae = tmp_path / "m_10_10_ipsae.tsv"
+    ipsae.write_text(
+        "\nChn1 Chn2 PAE Dist Type ipSAE ipSAE_d0chn ipSAE_d0dom pDockQ pDockQ2 LIS\n"
+        "A B 10 10 min 0.42 0.41 0.40 0.3 0.2 0.1\n"
+    )
+    without = _rows(_parse(tmp_path, "rf3", payload, **{"ipsae-tsv": ipsae}))[0]
+    with_binder = _rows(_parse(tmp_path, "rf3", payload,
+                               **{"ipsae-tsv": ipsae, "binder-chain": "B"}))[0]
+    assert without == with_binder and float(without["ipsae"]) == 0.42
+
+
 def test_rf3_ipsae_tsv_merged(tmp_path):
     payload = {"ranking_score": 0.80, "ptm": 0.78, "iptm": 0.81,
                "overall_plddt": 0.819, "overall_pae": 9.4, "overall_pde": 2.5,
