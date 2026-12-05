@@ -20,6 +20,10 @@
 #   refold/input/targets.fasta        three records, not one
 #   refold/input/target_chains.tsv    A, C, D in record order
 #   refold/input/dropped_chains.txt   E, F, G
+#   refold/input/refold_spec.json     the whole assembly, glycans and all, with the
+#                                     three Asn-NAG bonds inherited from the input
+#   refold/input/refold_spec_bonds.json
+#                                     seven bonds, three of them "inherited"
 #   refold/predictions/               four chains per prediction, not two
 #   refold/refold_scores.tsv          ipsae from a binder-vs-target pair, and a
 #                                     refold_dropped_chains column reading E,F,G
@@ -62,6 +66,7 @@ nextflow run "${REPO}/main.nf" \
   --rfd4_metrics_tags 'ppi_refolding,hotspot_conditioning' \
   --refold_with esmfold2 \
   --refold_drop_unsupported_entities \
+  --refold_bonds_from "${HERE}/6xng_design_target_glyco.cif" \
   --refold_sort_by='-rfd4_oracle_ppi_overall_iptm' \
   --refold_max 2 \
   -resume

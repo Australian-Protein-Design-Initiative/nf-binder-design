@@ -45,6 +45,7 @@ include { FOLD_PULLDOWN_CORE } from './fold_pulldown_core'
 include { FOLD as FOLD_BINDER_MONOMER } from './fold'
 include { SELECT_FOR_REFOLD } from './refold_select'
 include { REFOLD_PREPARE_INPUTS } from '../../modules/local/refold/refold_prepare_inputs'
+include { REFOLD_SPEC } from '../../modules/local/refold/refold_spec'
 include { COMPARE_TO_REFERENCE } from './compare_to_reference'
 include { REFOLD_COMPARE_MONOMER } from '../../modules/local/refold/refold_compare_monomer'
 include { REFOLD_STRUCTURE_TO_PDB } from '../../modules/local/refold/refold_structure_to_pdb'
@@ -98,6 +99,24 @@ workflow REFOLD {
     def ch_target_fasta = params.refold_target_fasta
         ? Channel.value(file(params.refold_target_fasta, checkIfExists: true))
         : Channel.value(file("${projectDir}/assets/dummy_files/no_refold_target.fasta"))
+
+    // The whole designed assembly, with its non-polymer entities and bonds - everything
+    // the FASTA below cannot say. mmCIF only: a PDB has no CCD codes and no _struct_conn,
+    // so there is nothing to read a glycan out of. See plans/folding-spec-tool.md.
+    // --refold_bonds_from names the structure the designs were built from; --input_pdb
+    // is it for every workflow that takes one. Nothing to inherit from is allowed - the
+    // design's own _struct_conn is then taken as it stands.
+    def bonds_from = params.refold_bonds_from ?: params.input_pdb
+    def ch_bonds_from = bonds_from
+        ? Channel.value(file(bonds_from, checkIfExists: true))
+        : Channel.value(file("${projectDir}/assets/dummy_files/no_refold_bonds.cif"))
+
+    REFOLD_SPEC(
+        ch_refold_inputs
+            .map { structures, _ids -> structures.find { it.name.endsWith('.cif') } }
+            .filter { design -> design != null },
+        ch_bonds_from,
+    )
 
     REFOLD_PREPARE_INPUTS(
         ch_refold_inputs.map { structures, _ids -> structures },
@@ -301,6 +320,7 @@ workflow REFOLD {
 
     emit:
     scores = REFOLD_SCORES_WIDE.out.scores
+    spec = REFOLD_SPEC.out.spec
     sample_scores = REFOLD_SAMPLE_SCORES.out.scores
     fold_scores = FOLD_PULLDOWN_CORE.out.scores
     summary = FOLD_PULLDOWN_CORE.out.summary

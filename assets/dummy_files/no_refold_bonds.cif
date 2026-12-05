@@ -1,0 +1,3 @@
+# Placeholder for --refold_bonds_from: no input structure to inherit bond topology from.
+data_no_refold_bonds
+#
