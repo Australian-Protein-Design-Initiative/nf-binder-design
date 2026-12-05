@@ -45,6 +45,9 @@ process ESMFOLD2 {
 
     input:
     tuple val(meta), path(fasta), path(a3ms)
+    // REFOLD_SPEC's refold_spec.json, or the placeholder when this run has none.
+    // One file for the whole run, so it arrives on a value channel.
+    path spec
 
     output:
     tuple val(meta), path('output/**'), emit: predictions
@@ -72,6 +75,7 @@ process ESMFOLD2 {
         foldParams(params, 'esmfold2_msa_max_depth') ? "--msa-max-depth ${foldParams(params, 'esmfold2_msa_max_depth')}" : '',
     ].findAll { it }.join(' ')
     def subsample_target = a3m_names ? a3m_names[0] : ''
+    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}'"
     """
     set -euo pipefail
 
@@ -137,6 +141,7 @@ process ESMFOLD2 {
         --num-diffusion-samples ${n_samples} \\
         --kernel-backend '${params.esmfold2_kernel_backend}' \\
         ${a3m_arg} \\
+        ${spec_arg} \\
         ${opt_args} \\
         ${task.ext.args ?: ''}
 

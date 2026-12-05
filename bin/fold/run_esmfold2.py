@@ -61,6 +61,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence
 
+from fold_spec import Overlay, build_overlay
 from make_af3_input import _match_per_chain, parse_fasta_records, read_a3m_records
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s", stream=sys.stderr)
@@ -115,6 +116,71 @@ def build_chain_specs(
                     )
         specs.append(ChainSpec(chain_id=cid, sequence=seq, a3m=Path(a3m) if a3m is not None else None))
     return specs
+
+
+def resolve_covalent_bonds(spi, bonds):
+    """Overlay bonds, which name an atom, as ESMFold2 `CovalentBond`s, which index one.
+
+    `CovalentBond` takes 0-based indices into the residue's *tokenised* atom list,
+    and that list is not the CCD's: a standard protein residue uses
+    `PROTEIN_HEAVY_ATOMS`, a modified one uses the CCD minus its leaving atoms, and
+    a CCD ligand residue drops its leaving atoms whenever its chain carries any
+    bond. Rather than reimplement those rules, tokenise the input once with the
+    bonded chains declared - the chain ids are all `build_chains_from_input` reads
+    the bond list for, so placeholder indices are enough - and look each atom name
+    up in the lists it produced.
+    """
+    from esm.models.esmfold2.prepare_input import build_chains_from_input
+    from esm.utils.structure.input_builder import CovalentBond, StructurePredictionInput
+
+    probe = StructurePredictionInput(
+        sequences=spi.sequences,
+        covalent_bonds=[
+            CovalentBond(b.chain_id1, 0, 0, b.chain_id2, 0, 0) for b in bonds
+        ],
+    )
+    chains, tokens, atoms = build_chains_from_input(probe)
+    asym_by_chain = {c.chain_id: c.asym_id for c in chains}
+    names_by_residue: Dict[tuple, List[str]] = {}
+    for atom in atoms:
+        if not atom.is_valid or atom.token_index >= len(tokens):
+            continue
+        token = tokens[atom.token_index]
+        names_by_residue.setdefault((token.asym_id, token.residue_index), []).append(atom.name)
+
+    def atom_index(chain_id: str, position: int, atom_name: str) -> int:
+        if chain_id not in asym_by_chain:
+            raise ValueError(f"bond names chain {chain_id}, which this input has no chain for")
+        names = names_by_residue.get((asym_by_chain[chain_id], position - 1))
+        if not names:
+            raise ValueError(
+                f"bond names residue {position} of chain {chain_id}, which does not exist"
+            )
+        if atom_name not in names:
+            raise ValueError(
+                f"bond names atom {atom_name} in residue {position} of chain {chain_id}, "
+                f"which has {', '.join(names)}. A leaving atom is removed from a bonded "
+                f"residue, so a bond to one of those cannot be made."
+            )
+        return names.index(atom_name)
+
+    resolved = []
+    for b in bonds:
+        resolved.append(
+            CovalentBond(
+                chain_id1=b.chain_id1,
+                res_idx1=b.res1 - 1,
+                atom_idx1=atom_index(b.chain_id1, b.res1, b.atom1),
+                chain_id2=b.chain_id2,
+                res_idx2=b.res2 - 1,
+                atom_idx2=atom_index(b.chain_id2, b.res2, b.atom2),
+            )
+        )
+        log.info(
+            "bond %s:%d:%s - %s:%d:%s",
+            b.chain_id1, b.res1, b.atom1, b.chain_id2, b.res2, b.atom2,
+        )
+    return resolved
 
 
 def atom_plddts_from_cif(cif_text: str) -> List[float]:
@@ -235,6 +301,12 @@ def main() -> int:
         "--single-sequence", action="store_true",
         help="Ignore --a3m and fold from sequence alone (ESMFold2's single-sequence mode).",
     )
+    p.add_argument(
+        "--spec", type=Path,
+        help="AlphaFold3 input JSON (REFOLD_SPEC's refold_spec.json) whose non-polymer "
+             "entities, modifications and covalent bonds are folded alongside the FASTA's "
+             "chains. Chains are matched by sequence; see bin/fold/fold_spec.py.",
+    )
     p.add_argument("--model", default="biohub/ESMFold2", help="HuggingFace repo id or local snapshot dir.")
     p.add_argument(
         "--seed", default="42",
@@ -264,12 +336,25 @@ def main() -> int:
         p.error("--seed needs at least one value")
 
     specs = build_chain_specs(args.fasta, args.a3m, args.single_sequence)
+    overlay = (
+        build_overlay(json.loads(args.spec.read_text()), [s.sequence for s in specs])
+        if args.spec
+        else Overlay()
+    )
     n_with_msa = sum(1 for s in specs if s.a3m is not None)
     log.info(
         "ESMFold2 %s: %d chain(s), %d with an MSA, %d diffusion sample(s), seed(s) %s",
         args.name, len(specs), n_with_msa, args.num_diffusion_samples,
         ",".join(str(s) for s in seeds),
     )
+    if overlay:
+        log.info(
+            "spec %s: %d non-polymer entity(ies), %d bond(s), %d modified residue(s)",
+            args.spec.name,
+            len(overlay.entities),
+            len(overlay.bonds),
+            sum(len(m) for m in overlay.modifications.values()),
+        )
     if n_with_msa and "fast" in str(args.model).lower():
         log.warning(
             "--model %s looks like the -Fast checkpoint, which has no MSA encoder and "
@@ -280,10 +365,12 @@ def main() -> int:
     from esm.models.esmfold2 import (
         ESMFold2InputBuilder,
         EsmFold2Model,
+        LigandInput,
         ProteinInput,
         StructurePredictionInput,
     )
     from esm.utils.msa import MSA
+    from esm.utils.structure.input_builder import Modification
 
     model = EsmFold2Model.from_pretrained(
         args.model,
@@ -296,16 +383,27 @@ def main() -> int:
         model.set_chunk_size(None if args.chunk_size == 0 else args.chunk_size)
 
     builder = ESMFold2InputBuilder(ccd_cache=args.ccd_cache)
-    spi = StructurePredictionInput(
-        sequences=[
-            ProteinInput(
-                id=s.chain_id,
-                sequence=s.sequence,
-                msa=MSA.from_a3m(str(s.a3m)) if s.a3m is not None else None,
-            )
-            for s in specs
-        ]
-    )
+    sequences = [
+        ProteinInput(
+            id=s.chain_id,
+            sequence=s.sequence,
+            msa=MSA.from_a3m(str(s.a3m)) if s.a3m is not None else None,
+            modifications=[
+                Modification(position=pos - 1, ccd=ccd)
+                for pos, ccd in overlay.modifications.get(s.chain_id, [])
+            ] or None,
+        )
+        for s in specs
+    ]
+    # The spec's non-polymer entities take the chain ids after the FASTA's, which
+    # is the lettering build_overlay already put its bonds in.
+    sequences += [
+        LigandInput(id=e.chain_id, ccd=e.ccd_codes, smiles=e.smiles)
+        for e in overlay.entities
+    ]
+    spi = StructurePredictionInput(sequences=sequences)
+    if overlay.bonds:
+        spi.covalent_bonds = resolve_covalent_bonds(spi, overlay.bonds)
 
     fold_kwargs = {"num_diffusion_samples": args.num_diffusion_samples}
     for key, value in (

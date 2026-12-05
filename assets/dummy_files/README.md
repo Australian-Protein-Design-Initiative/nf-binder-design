@@ -9,3 +9,9 @@ None of this seems ideal, but the alternative would seem to be duplicating the p
 `no_refold_target.fasta` means "no `--refold_target_fasta`": `REFOLD_PREPARE_INPUTS` then reads the target back out of the design structures. It has its own name rather than reusing `empty.fa` so that a user's own file called `empty.fa` cannot be mistaken for the placeholder, which is decided on the staged basename.
 
 `empty_pae.npz` means "no PAE matrix for this Boltz sample". `bin/parse_boltz_confidence.py --pae-npz` treats a zero-byte file as absent and leaves the `pae` column empty, rather than failing the task.
+
+`no_fold_spec.json` means "no AlphaFold3 input spec for this fold run". A refold
+hands `REFOLD_SPEC`'s `refold_spec.json` down to the engines that can carry its
+non-polymer entities and bonds; every other fold run gets this instead, and the
+engine folds the FASTA's chains alone. Its empty `sequences` list makes it a valid
+spec that overlays nothing, so an engine that reads it needs no special case.
