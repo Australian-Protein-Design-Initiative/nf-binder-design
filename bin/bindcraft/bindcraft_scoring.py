@@ -199,11 +199,14 @@ def unrecognized_residues(pdb_file, pose):
 
 
 # Rosetta interface scores
-def score_interface(pdb_file, binder_chain="A", target_chains_str=""):
+def score_interface(pdb_file, binder_chain="A", target_chains_str="", source_pdb=None):
     # load pose
     pose = pr.pose_from_pdb(pdb_file)
 
-    ignored = unrecognized_residues(pdb_file, pose)
+    # A residue Rosetta has no params for is already gone from the relaxed file, so
+    # diffing that against its own pose finds nothing. `source_pdb` is the structure as
+    # it arrived, before relax dropped anything.
+    ignored = unrecognized_residues(source_pdb or pdb_file, pose)
     if ignored:
         logging.warning(
             "Rosetta has no params for %s, so %s left out of the scored pose. Every "
@@ -821,7 +824,10 @@ def score_pdb(
     # 3. Score the interface
     logging.info("Scoring interface...")
     interface_scores, interface_AA, interface_residues_str = score_interface(
-        relaxed_pdb_path, binder_chain, target_chains_str=model_target_chains_str
+        relaxed_pdb_path,
+        binder_chain,
+        target_chains_str=model_target_chains_str,
+        source_pdb=pdb_file,
     )
     scores.update(interface_scores)
     scores["interface_AAs"] = interface_AA
