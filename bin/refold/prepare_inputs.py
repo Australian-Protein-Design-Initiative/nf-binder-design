@@ -105,7 +105,10 @@ def collect_sequences(
 
 
 def target_polymer_chains(
-    sequences: Dict[str, Dict[str, object]], target_chains: List[str], on_unsupported: str = "error"
+    sequences: Dict[str, Dict[str, object]],
+    target_chains: List[str],
+    on_unsupported: str = "error",
+    entities_missing_from: List[str] = None,
 ) -> tuple:
     """(kept chains, dropped chains) among the requested target chains, in order.
 
@@ -113,30 +116,47 @@ def target_polymer_chains(
     non-polymer entity (an N-glycan, say). A protein FASTA cannot express it, so
     refolding without it scores a complex the binder was not designed against. That
     is the failure this work exists to remove, so it is an error by default and
-    proceeding without the entity has to be asked for. Carrying such entities through
-    instead needs the folding spec; see plans/refold-whole-target-structure.md phase 3.
+    proceeding without the entity has to be asked for.
+
+    `entities_missing_from` names the selected engines that do NOT read REFOLD_SPEC's
+    folding spec, which is how those chains reach the engines that do. None of them
+    means every engine in this run folds the whole assembly, so the chain is absent
+    from the FASTA without being absent from the prediction, and nothing is dropped.
     """
     present = [
         c for c in target_chains if any(c in v["targets"] for v in sequences.values())
     ]
     missing = [c for c in target_chains if c not in present]
-    if missing and on_unsupported == "error":
+    if not missing:
+        return present, []
+
+    engines = list(entities_missing_from or [])
+    if entities_missing_from is not None and not engines:
+        logging.info(
+            "target chain(s) %s have no amino-acid sequence, so they are not in "
+            "targets.fasta. Every engine in this run folds them from the spec instead.",
+            ",".join(missing),
+        )
+        return present, []
+
+    where = f" with {', '.join(engines)}" if engines else ""
+    if on_unsupported == "error":
         raise SystemExit(
             f"ERROR: target chain(s) {','.join(missing)} have no amino-acid sequence. A "
             "nucleic acid, glycan, ligand or ion cannot be carried in a protein FASTA, so "
-            "the refolded complex would be missing it and the interface scores would "
-            "describe a complex the binder was not designed against. Pass "
+            f"the refolded complex{where} would be missing it and the interface scores "
+            "would describe a complex the binder was not designed against. Pass "
             "--refold_drop_unsupported_entities to refold without them anyway; the score "
             "rows are stamped with what was dropped. Re-run with -resume: the designs are "
             "already in the work directory."
         )
-    if missing:
-        logging.warning(
-            "target chain(s) %s have no amino-acid sequence and are left out of the "
-            "refold. A nucleic acid, glycan, ligand or ion cannot be carried in a protein "
-            "FASTA, so the refolded complex will not contain it.",
-            ",".join(missing),
-        )
+    logging.warning(
+        "target chain(s) %s have no amino-acid sequence and are left out of the "
+        "refold%s. A nucleic acid, glycan, ligand or ion cannot be carried in a protein "
+        "FASTA, so the refolded complex will not contain it.",
+        ",".join(missing),
+        where,
+    )
     return present, missing
 
 
@@ -253,6 +273,14 @@ def main() -> int:
         help="What to do with a requested target chain that holds no amino-acid "
         "sequence [default: error]",
     )
+    parser.add_argument(
+        "--entities-missing-from",
+        default=None,
+        help="Comma-separated engines in this run that do NOT fold REFOLD_SPEC's "
+        "folding spec, and so really would be missing a chain that has no sequence. "
+        "Empty means every engine folds it and nothing is dropped; unset means the "
+        "question was not asked and a missing chain is unsupported for all of them.",
+    )
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
@@ -285,7 +313,12 @@ def main() -> int:
         return 1
 
     polymer_chains, dropped_chains = target_polymer_chains(
-        sequences, target_chains, args.on_unsupported
+        sequences,
+        target_chains,
+        args.on_unsupported,
+        None
+        if args.entities_missing_from is None
+        else [e for e in args.entities_missing_from.split(",") if e],
     )
     design_targets = consensus_targets(sequences, polymer_chains)
 
