@@ -43,6 +43,12 @@ import sys
 from pathlib import Path
 from typing import List, Optional, Tuple
 
+_HERE = str(Path(__file__).resolve().parent)
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
+from fold_spec import build_overlay
+
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s", stream=sys.stderr)
 log = logging.getLogger(__name__)
 
@@ -148,6 +154,7 @@ def make_af3_input(
     template_chains: Optional[List[str]] = None,
     paired_msa_mode: str = "path",
     templates_mode: str = "inline",
+    spec_path: Optional[Path] = None,
 ) -> dict:
     # `seed` accepts a single int or a list; AF3 runs --num_diffusion_samples
     # structures for each entry of modelSeeds.
@@ -158,6 +165,12 @@ def make_af3_input(
         raise ValueError(f"No FASTA records found in {fasta_path}")
     if len(sequences) > len(CHAIN_IDS):
         raise ValueError(f"{len(sequences)} chains exceeds the {len(CHAIN_IDS)} supported")
+
+    spec_data = None
+    overlay = None
+    if spec_path is not None and spec_path.exists() and spec_path.stat().st_size > 0:
+        spec_data = json.loads(spec_path.read_text())
+        overlay = build_overlay(spec_data, sequences)
 
     n = len(sequences)
     unpaired = _match_per_chain(unpaired_a3m_paths, n, "--a3m")
@@ -196,15 +209,47 @@ def make_af3_input(
                 log.info("chain %s: %d template(s)", cid, len(templates))
             protein["templates"] = templates
 
+        if overlay is not None and cid in overlay.modifications:
+            protein["modifications"] = [
+                {"ptmType": code, "ptmPosition": pos}
+                for pos, code in overlay.modifications[cid]
+            ]
+
         entries.append({"protein": protein})
 
-    return {
+    if overlay is not None:
+        for ent in overlay.entities:
+            if ent.kind == "ligand":
+                lig = {"id": ent.chain_id}
+                if ent.ccd_codes:
+                    lig["ccdCodes"] = ent.ccd_codes
+                elif ent.smiles:
+                    lig["smiles"] = ent.smiles
+                entries.append({"ligand": lig})
+            elif ent.kind in ("dna", "rna"):
+                nuc = {"id": ent.chain_id, "sequence": ent.sequence}
+                if ent.modifications:
+                    nuc["modifications"] = [
+                        {"modificationType": code, "basePosition": pos}
+                        for pos, code in ent.modifications
+                    ]
+                entries.append({ent.kind: nuc})
+
+    result = {
         "name": sanitised_name(name),
         "modelSeeds": seeds,
         "sequences": entries,
         "dialect": "alphafold3",
         "version": 2,
     }
+    if overlay is not None and overlay.bonds:
+        result["bondedAtomPairs"] = [
+            [[b.chain_id1, b.res1, b.atom1], [b.chain_id2, b.res2, b.atom2]]
+            for b in overlay.bonds
+        ]
+    if spec_data and spec_data.get("userCCD"):
+        result["userCCD"] = spec_data["userCCD"]
+    return result
 
 
 def main() -> int:
@@ -233,13 +278,12 @@ def main() -> int:
         help="path: write a paired a3m per chain and reference it (default). "
              "empty: emit \"pairedMsa\": \"\" so AF3 does no cross-chain pairing, as Germinal does.",
     )
-    parser.add_argument(
-        "--templates-mode", dest="templates_mode", choices=["inline", "none", "search"], default="inline",
-        help="inline: embed templates matched by --templates-dir (default). "
-             "none: emit \"templates\": []. "
-             "search: omit the key so AF3's own data pipeline searches for templates "
-             "(needs --run_data_pipeline=true), as Germinal does.",
-    )
+    parser.add_argument("--templates-mode", dest="templates_mode", choices=["inline", "none", "search"], default="inline",
+                        help="inline: embed templates matched by --templates-dir (default). "
+                             "none: emit \"templates\": []. "
+                             "search: omit the key so AF3's own data pipeline searches for templates "
+                             "(needs --run_data_pipeline=true), as Germinal does.")
+    parser.add_argument("--spec", default=None, help="Optional AF3 folding-spec JSON to overlay non-polymer entities and bonds")
     parser.add_argument("-o", "--output", required=True, help="Output JSON path (a3m files are written alongside)")
     args = parser.parse_args()
 
@@ -256,6 +300,7 @@ def main() -> int:
         template_chains=args.template_chains,
         paired_msa_mode=args.paired_msa_mode,
         templates_mode=args.templates_mode,
+        spec_path=Path(args.spec) if args.spec else None,
     )
     with open(out_path, "w") as f:
         json.dump(spec, f, indent=2)

@@ -63,7 +63,7 @@ include { foldParams } from '../../modules/local/fold/common/fold_params'
 // outright (NotImplementedError), so it has to keep failing the capability check
 // rather than fold a glycan it cannot represent.
 def foldSpecEngines() {
-    return ['esmfold2', 'esmfold2_fast']
+    return ['esmfold2', 'esmfold2_fast', 'af3', 'protenix']
 }
 
 workflow REFOLD {

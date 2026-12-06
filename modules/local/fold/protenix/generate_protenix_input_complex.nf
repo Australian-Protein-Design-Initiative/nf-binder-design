@@ -16,6 +16,7 @@ process GENERATE_PROTENIX_INPUT_COMPLEX {
     input:
     tuple val(meta), path(fasta), path(a3ms)
     path templates
+    path spec
 
     output:
     tuple val(meta), path(fasta), path(a3ms), path('protenix_input.json'), path('protenix_templates'), emit: with_json
@@ -30,6 +31,7 @@ process GENERATE_PROTENIX_INPUT_COMPLEX {
     def templates_arg = foldParams(params, 'templates') \
         ? "--templates-dir ${templates}" + (template_chains ? " --template-chains ${template_chains.join(' ')}" : '') \
         : ''
+    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}'"
     """
     python ${projectDir}/bin/fold/make_protenix_input.py \
         --fasta ${fasta} \
@@ -37,6 +39,7 @@ process GENERATE_PROTENIX_INPUT_COMPLEX {
         --a3m ${unpaired_arg} \
         --paired-a3m ${paired_arg} \
         ${templates_arg} \
+        ${spec_arg} \
         -o protenix_input.json
     """
 }

@@ -43,6 +43,7 @@ workflow ALPHAFOLD3_FOLD {
     take:
     ch_for_af3 // monomer: tuple(meta, fasta, a3m); multimer: tuple(meta, fasta, [paired...+unpaired...])
     ch_templates // value: FOLD_TEMPLATES directory (or placeholder)
+    ch_spec      // value: REFOLD_SPEC's AF3 JSON, or no_fold_spec.json placeholder
     // publish_label keeps two fold runs that share an output directory apart: the refold
     // folds the complexes and then the binder monomers, and both write their per-engine
     // score table to the same storeDir. Without a label the second overwrites the first,
@@ -100,7 +101,7 @@ workflow ALPHAFOLD3_FOLD {
     }
 
     GENERATE_AF3_INPUT(ch_batched.filter { meta, _fasta, _msa -> (meta.n_chains ?: 1) == 1 }, ch_templates)
-    GENERATE_AF3_INPUT_COMPLEX(ch_batched.filter { meta, _fasta, _msa -> (meta.n_chains ?: 1) > 1 }, ch_templates)
+    GENERATE_AF3_INPUT_COMPLEX(ch_batched.filter { meta, _fasta, _msa -> (meta.n_chains ?: 1) > 1 }, ch_templates, ch_spec)
     ch_with_json = GENERATE_AF3_INPUT.out.with_json.mix(GENERATE_AF3_INPUT_COMPLEX.out.with_json)
 
     // The databases are only read when the data pipeline runs; otherwise stage a
