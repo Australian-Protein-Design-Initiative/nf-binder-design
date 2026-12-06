@@ -34,7 +34,7 @@ CANON = [
     "tool", "id", "model", "batch", "msa_depth", "original_file", "predictions_file",
     "ranking_score", "ptm", "iptm", "plddt", "pae", "pde", "has_clash",
     "ipsae", "ipsae_d0chn", "ipsae_d0dom", "pdockq", "pdockq2", "lis",
-    "iptm_binder",
+    "iptm_binder", "ipsae2",
 ]
 
 
@@ -396,3 +396,46 @@ def test_iptm_binder_populated_for_protenix(tmp_path):
     }
     r = _rows(_parse(tmp_path, "protenix", payload, **{"binder-chain": "D"}))[0]
     assert r["iptm_binder"] == "0.52"
+
+
+def test_read_ipsae2_prefers_virtual_assembly_pair(tmp_path):
+    tsv = tmp_path / "ipsae2.tsv"
+    tsv.write_text(
+        "chn1\tchn2\ttype1\ttype2\tmol1\tmol2\tiptm\tipsae\n"
+        "A\tB\tprot\tprot\tAA_71\tAA_74\t0.85\t0.72\n"
+        "A\tC\tprot\tprot\tAA_71\tAA_43\t0.20\t0.31\n"
+        "A+B\tC+D\tgroup\tgroup\ttarget\tbinder\tNA\t0.284\n"
+        "C\tD\tprot\tprot\tAA_43\tAA_46\t0.80\t0.79\n"
+    )
+    payload = {"ptm": 0.7, "iptm": 0.5, "plddt": 0.8}
+    r = _rows(_parse(tmp_path, "esmfold2", payload, **{"binder-chain": "C,D", "ipsae2-tsv": str(tsv)}))[0]
+    assert r["ipsae2"] == "0.284"
+
+
+def test_read_ipsae2_handles_two_chain_and_na(tmp_path):
+    tsv = tmp_path / "ipsae2_two.tsv"
+    tsv.write_text(
+        "chn1\tchn2\ttype1\ttype2\tmol1\tmol2\tiptm\tipsae\n"
+        "A\tB\tprot\tprot\tAA_100\tAA_60\t0.62\t0.415\n"
+    )
+    payload = {"ptm": 0.7, "iptm": 0.62, "plddt": 0.8}
+    r = _rows(_parse(tmp_path, "esmfold2", payload, **{"binder-chain": "B", "ipsae2-tsv": str(tsv)}))[0]
+    assert r["ipsae2"] == "0.415"
+
+    tsv_na = tmp_path / "ipsae2_na.tsv"
+    tsv_na.write_text(
+        "chn1\tchn2\ttype1\ttype2\tmol1\tmol2\tiptm\tipsae\n"
+        "A\tB\tprot\tprot\tAA_100\tAA_60\t0.10\tNA\n"
+    )
+    r_na = _rows(_parse(tmp_path, "esmfold2", payload, **{"binder-chain": "B", "ipsae2-tsv": str(tsv_na)}))[0]
+    assert r_na["ipsae2"] == ""
+
+
+def test_run_ipsae2_build_group_args():
+    if str(BIN) not in sys.path:
+        sys.path.insert(0, str(BIN))
+    from run_ipsae2 import build_group_args
+
+    assert build_group_args(["A", "B", "C", "D"], "C,D") == ["--group", "A+B=target", "--group", "C+D=binder"]
+    assert build_group_args(["A", "B", "C", "D"], "D") == ["--group", "A+B+C=target"]
+    assert build_group_args(["A", "B"], "B") == []

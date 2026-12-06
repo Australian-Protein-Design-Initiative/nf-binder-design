@@ -43,6 +43,15 @@ process FOLD_PARSE_CONFIDENCE {
         if [[ -n "\${tsv}" ]]; then
             ipsae_args=(--ipsae-tsv "\${tsv}")
         fi
+        python3 ${projectDir}/bin/fold/run_ipsae2.py \\
+            "${ipsae_structure}" "${ipsae_pae}" \\
+            --summary "${json_file}" \\
+            --binder-chain "${binder_chain}" \\
+            --output ipsae2.tsv >&2 \\
+            || echo "ipsae2 failed for ${ipsae_structure}" >&2
+        if [[ -s ipsae2.tsv ]]; then
+            ipsae_args+=(--ipsae2-tsv ipsae2.tsv)
+        fi
     fi
     python3 ${projectDir}/bin/fold/parse_fold_confidence.py \\
         --tool "${tool}" \\

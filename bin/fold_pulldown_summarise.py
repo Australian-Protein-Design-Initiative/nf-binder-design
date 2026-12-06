@@ -54,7 +54,7 @@ from typing import Dict, List, Optional, Tuple
 # RF3) leave it empty, and a consensus metric that some engines cannot supply would
 # rank their designs against nothing.
 EXTRA_METRICS = (
-    "plddt", "ptm", "pae", "ranking_score", "pdockq", "pdockq2", "lis", "iptm_binder",
+    "plddt", "ptm", "pae", "ranking_score", "pdockq", "pdockq2", "lis", "iptm_binder", "ipsae2",
 )
 
 
