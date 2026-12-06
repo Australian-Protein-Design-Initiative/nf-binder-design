@@ -334,3 +334,27 @@ def test_iptm_binder_falls_back_to_positional_chain_ids(tmp_path):
                "chain_pair_iptm": [[0.0, 0.74], [0.74, 0.0]]}
     r = _rows(_parse(tmp_path, "af3", payload, **{"binder-chain": "B"}))[0]
     assert r["iptm_binder"] == "0.74"
+
+
+def test_iptm_binder_handles_openfold3_dict_over_26_entries(tmp_path):
+    # OpenFold3 writes chain_pair_iptm as a "(A, B)" dict; 8 chains give 28 pairs (>26).
+    chains = ["A", "B", "C", "D", "E", "F", "G", "H"]
+    pair_iptm = {}
+    for i, a in enumerate(chains):
+        for b in chains[i + 1:]:
+            pair_iptm[f"({a}, {b})"] = 0.05
+    # Target-target and binder-internal pairs are higher than the interface and must be excluded.
+    pair_iptm["(A, B)"] = 0.91
+    pair_iptm["(C, D)"] = 0.88
+    pair_iptm["(B, D)"] = 0.73
+    payload = {
+        "avg_plddt": 84.0,
+        "gpde": 1.1,
+        "iptm": 0.61,
+        "ptm": 0.70,
+        "has_clash": 0.0,
+        "sample_ranking_score": 0.64,
+        "chain_pair_iptm": pair_iptm,
+    }
+    r = _rows(_parse(tmp_path, "openfold3", payload, **{"binder-chain": "C,D"}))[0]
+    assert r["iptm_binder"] == "0.73"
