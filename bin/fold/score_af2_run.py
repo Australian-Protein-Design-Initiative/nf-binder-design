@@ -90,6 +90,22 @@ def _run_ipsae(pae, pdb, pae_cut, dist_cut):
     return (tsv if os.path.exists(tsv) else None), tmp
 
 
+def _run_ipsae2(pae, pdb, pae_cut, binder_chain, work_dir):
+    """Run IPSAE2 alongside ipsae.py; return path to the output TSV (or None)."""
+    out_tsv = os.path.join(work_dir, "ipsae2.tsv")
+    cmd = [
+        sys.executable, os.path.join(BIN, "run_ipsae2.py"),
+        pdb, pae, "--pae-cutoff", str(pae_cut), "--output", out_tsv,
+    ]
+    if binder_chain:
+        cmd += ["--binder-chain", binder_chain]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.stderr.write(f"ipsae2 failed for {pdb}:\n{r.stderr}\n")
+        return None
+    return out_tsv if os.path.exists(out_tsv) and os.path.getsize(out_tsv) > 0 else None
+
+
 def main():
     p = argparse.ArgumentParser(description="Score one AF2 run into normalized TSV rows")
     p.add_argument("--run-dir", required=True, help="AF2 out/<id> directory")
@@ -117,8 +133,11 @@ def main():
         pae = os.path.join(args.run_dir, f"pae_model_{suf}.json")
         pkl = os.path.join(args.run_dir, f"result_model_{suf}.pkl")
         ipsae_tsv, tmp = (None, None)
+        ipsae2_tsv = None
         if os.path.exists(pae) and os.path.exists(pdb):
             ipsae_tsv, tmp = _run_ipsae(pae, pdb, args.pae_cutoff, args.dist_cutoff)
+            if tmp:
+                ipsae2_tsv = _run_ipsae2(pae, pdb, args.pae_cutoff, args.binder_chain, tmp)
         cmd = [
             sys.executable, os.path.join(BIN, "parse_fold_confidence.py"),
             "--tool", args.tool, "--id", args.id, "--model", str(model_n),
@@ -128,6 +147,8 @@ def main():
         ]
         if ipsae_tsv:
             cmd += ["--ipsae-tsv", ipsae_tsv]
+        if ipsae2_tsv:
+            cmd += ["--ipsae2-tsv", ipsae2_tsv]
         if args.binder_chain:
             cmd += ["--binder-chain", args.binder_chain]
         if not first:
