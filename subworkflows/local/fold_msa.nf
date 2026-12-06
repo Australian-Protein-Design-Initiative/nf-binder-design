@@ -35,6 +35,7 @@ include { SPLIT_COMPLEX_FASTA } from '../../modules/local/fold/common/split_comp
 include { ANNOTATE_MSA } from '../../modules/local/fold/common/annotate_msa'
 include { AF2_STAGE_COLABFOLD_MULTIMER_MSAS } from '../../modules/local/fold/af2/af2_stage_colabfold_multimer_msas'
 include { SINGLE_SEQ_A3M } from '../../modules/local/fold/common/single_seq_a3m'
+include { SINGLE_SEQ_A3M as SINGLE_SEQ_A3M_PERCHAIN } from '../../modules/local/fold/common/single_seq_a3m'
 include { foldValidationValidMethods } from '../../modules/local/fold/common/fold_validation'
 include { msaSubsampleIsEnabled } from '../../modules/local/fold/common/msa_subsample'
 include { foldParams } from '../../modules/local/fold/common/fold_params'
@@ -65,9 +66,9 @@ workflow FOLD_MSA {
     // needs one plain a3m per chain too, same split as need_paired, but AF2's own
     // multimer pairing ('af2') under mmseqs2_colabfold is rejected up front by
     // fold_validation - only af2_mono reaches this branch.
-    def need_af2_colabfold_multi = need_af2_msas && msa_method == 'mmseqs2_colabfold'
+    def need_af2_colabfold_multi = need_af2_msas && (single_sequence || msa_method == 'mmseqs2_colabfold')
     def need_chain_split = need_paired || need_af2_colabfold_multi
-    def af2_complex_search = need_af2_msas && msa_method == 'jackhmmer_af2'
+    def af2_complex_search = !single_sequence && need_af2_msas && msa_method == 'jackhmmer_af2'
 
     ch_mono = ch_input.filter { meta, fasta -> (meta.n_chains ?: 1) == 1 }
     ch_multi = ch_input.filter { meta, fasta -> (meta.n_chains ?: 1) > 1 }
@@ -168,7 +169,11 @@ workflow FOLD_MSA {
 
         // 2. Per-chain MSA search (same route as the monomer path, one query each).
         ch_chain_a3m = Channel.empty()
-        if (af2_complex_search) {
+        if (single_sequence) {
+            SINGLE_SEQ_A3M_PERCHAIN(ch_chain)
+            ch_chain_a3m = SINGLE_SEQ_A3M_PERCHAIN.out.a3m
+        }
+        else if (af2_complex_search) {
             // Reuse the complex run's per-chain MSAs. AF2 writes msas/<chain>/ only
             // for the first chain with each sequence, so repeated chains (homomers)
             // point at that chain's dir (chain_id_map.json maps chain -> sequence).

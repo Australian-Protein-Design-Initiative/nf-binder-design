@@ -32,23 +32,30 @@ process REFOLD_COMPARE_MONOMER {
     def pred_b_list = (pred_b_raw instanceof List) ? pred_b_raw : [pred_b_raw.toString()]
     def design_binder_str = design_b_list.join(',')
     def pred_binder_str = pred_b_list.join(',')
+    def mono_raw = (monomer_chain instanceof List)
+        ? monomer_chain.collect { it.toString() }
+        : monomer_chain.toString().split(',').collect { it.trim() }.findAll { it }
+    def mono_list = (mono_raw.size() == 1 && design_b_list.size() > 1)
+        ? (0..<design_b_list.size()).collect { i -> "${(((mono_raw[0].charAt(0) as int) + i) as char)}" }
+        : mono_raw
+    def monomer_chains_str = mono_list.join(',')
     """
     set -euo pipefail
 
     python ${projectDir}/bin/rmsd4all.py \\
         --tm-score \\
         --superimpose-chains ${design_binder_str} \\
-        --mobile-superimpose-chains ${monomer_chain} \\
+        --mobile-superimpose-chains ${monomer_chains_str} \\
         --score-chains ${design_binder_str} \\
-        --mobile-score-chains ${monomer_chain} \\
+        --mobile-score-chains ${monomer_chains_str} \\
         design/ monomers/ > rmsd_monomer_vs_design.tsv
 
     python ${projectDir}/bin/rmsd4all.py \\
         --tm-score \\
         --superimpose-chains ${pred_binder_str} \\
-        --mobile-superimpose-chains ${monomer_chain} \\
+        --mobile-superimpose-chains ${monomer_chains_str} \\
         --score-chains ${pred_binder_str} \\
-        --mobile-score-chains ${monomer_chain} \\
+        --mobile-score-chains ${monomer_chains_str} \\
         complex/ monomers/ > rmsd_monomer_vs_complex.tsv
 
     python ${projectDir}/bin/refold/rmsd_rows.py \\
