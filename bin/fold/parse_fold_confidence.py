@@ -109,6 +109,18 @@ def _iptm_binder(d, binder_chain):
     if not matrix or not binder_chain:
         return None
     binders = {c for c in str(binder_chain).split(",") if c}
+    if isinstance(matrix, dict):
+        values = []
+        for key, val in matrix.items():
+            pair = [part.strip(" '\"") for part in str(key).strip("() ").split(",")]
+            if len(pair) != 2:
+                continue
+            a, b = pair
+            if a != b and ((a in binders) != (b in binders)):
+                v = _num(val)
+                if v is not None:
+                    values.append(v)
+        return max(values) if values else None
     # chain_ids when the engine names them (run_esmfold2.py does); otherwise the
     # matrix is in input chain order, which is A, B, C... for every engine here.
     chain_ids = d.get("chain_ids") or [
