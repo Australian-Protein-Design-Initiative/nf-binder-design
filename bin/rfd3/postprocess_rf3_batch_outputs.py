@@ -89,6 +89,8 @@ def main() -> int:
         if not full_conf or not model_cif:
             raise SystemExit(f"Missing full confidences or model CIF in {outdir}")
 
+        first_binder = args.binder_chain.split(",")[0].strip()
+        first_target = args.target_chain.split(",")[0].strip()
         subprocess.run(
             [
                 sys.executable,
@@ -98,9 +100,9 @@ def main() -> int:
                 "--update-summary",
                 summary_path.name,
                 "--binder-chain",
-                args.binder_chain,
+                first_binder,
                 "--target-chain",
-                args.target_chain,
+                first_target,
                 full_conf.name,
                 model_cif.name,
                 "10",

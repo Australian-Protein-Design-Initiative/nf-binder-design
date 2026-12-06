@@ -186,6 +186,52 @@ List<String> resolveRfd3TargetBinderChainLetters(String contig, String explicitB
     return [target, binder]
 }
 
+/**
+ * Target and binder chain letter lists in RFD3 polymer order (A, B, C, ...).
+ * Returns [targetChains, binderChains], supporting multi-chain targets and binders.
+ */
+List<List<String>> resolveRfd3TargetBinderChainLists(String contig, List<String> explicitBinders = null) {
+    def v3 = normaliseContigForChainInfer(contig)
+    if (!v3) {
+        throw new Exception('Empty contig after normalisation')
+    }
+    def polymers = splitPolymersV3(v3).findAll { it }
+    if (polymers.size() < 2) {
+        throw new Exception(
+            "Expected at least two contig polymers for RFD3 target/binder chain IDs; got ${polymers.size()} in contig '${contig}' (v3='${v3}')"
+        )
+    }
+    def allLetters = (0..<polymers.size()).collect { ('A'..'Z')[it] as String }
+    List<String> binderChains
+    if (explicitBinders && !explicitBinders.isEmpty()) {
+        binderChains = explicitBinders.collect { it.trim().toUpperCase() }.findAll { it }.unique()
+        def bad = binderChains.findAll { !(it in allLetters) }
+        if (bad) {
+            throw new Exception(
+                "Explicit binder chain(s) ${bad.join(',')} not in contig polymers ${allLetters.join(',')} for contig '${contig}'"
+            )
+        }
+    } else {
+        def binderIndices = []
+        polymers.eachWithIndex { p, i ->
+            if (isBinderPolymer(p)) {
+                binderIndices << i
+            }
+        }
+        if (!binderIndices) {
+            throw new Exception(
+                "Expected at least one binder polymer (length-only segments); found 0 in contig '${contig}' (v3='${v3}')"
+            )
+        }
+        binderChains = binderIndices.collect { ('A'..'Z')[it] as String }
+    }
+    def targetChains = allLetters.findAll { !(it in binderChains) }
+    if (!targetChains) {
+        throw new Exception("Contig '${contig}' has no target chain left outside binder chain(s) ${binderChains.join(',')}")
+    }
+    return [targetChains, binderChains]
+}
+
 String contigFromRfd3ConfigPath(String configPath) {
     def pathObj = file(configPath)
     if (!pathObj.exists()) {
@@ -286,6 +332,26 @@ List<String> resolveRfd3TargetBinderChains(params) {
         ? mpnnDesignedChainsFirst(mpnnRaw)
         : null
     return resolveRfd3TargetBinderChainLetters(contig, explicitBinder)
+}
+
+/**
+ * RFD3 target and binder chain lists in polymer order ([targetChains, binderChains]).
+ * Passes all comma-separated letters from --mpnn_designed_chains when not 'auto'.
+ */
+List<List<String>> resolveRfd3ChainLists(params) {
+    String contig
+    if (params.rfd3_config) {
+        contig = contigFromRfd3ConfigPath(params.rfd3_config.toString())
+    } else if (params.contigs?.toString()?.trim()) {
+        contig = params.contigs.toString().trim()
+    } else {
+        throw new Exception('Cannot infer RFD3 target/binder chains without --rfd3_config or --contigs')
+    }
+    def mpnnRaw = params.mpnn_designed_chains?.toString()?.trim()
+    def explicitBinders = (mpnnRaw && !mpnnRaw.equalsIgnoreCase('auto'))
+        ? mpnnRaw.split(',').collect { it.trim().toUpperCase() }.findAll { it }
+        : null
+    return resolveRfd3TargetBinderChainLists(contig, explicitBinders)
 }
 
 /**

@@ -75,8 +75,8 @@ def _chain_ptm_indices_for_target_binder(
     """Map target/binder chain IDs to chain_ptm indices (two-chain models)."""
     if not target_chain or not binder_chain or len(chain_ptm) < 2:
         return None, None
-    tc = target_chain.strip()
-    bc = binder_chain.strip()
+    tc = target_chain.split(",")[0].strip()
+    bc = binder_chain.split(",")[0].strip()
     cids = data.get("chain_ids")
     if isinstance(cids, list) and len(cids) == len(chain_ptm):
 

@@ -36,8 +36,9 @@ workflow FOLD_PREDICT {
     publish_label  // String: prefix for the merged scores file ('' for the only fold run)
     // The whole designed assembly as an AF3 JSON: the non-polymer entities, bonds and
     // modifications a pair FASTA cannot carry. Handed to the engines that can fold them
-    // (esmfold2, esmfold2_fast, af3, protenix), so every other engine is untouched by it.
-    // A fold run with nothing to overlay passes assets/dummy_files/no_fold_spec.json.
+    // (esmfold2, esmfold2_fast, af3, protenix, openfold3), so every other engine is
+    // untouched by it. A fold run with nothing to overlay passes
+    // assets/dummy_files/no_fold_spec.json.
     ch_spec
 
     main:
@@ -92,7 +93,7 @@ workflow FOLD_PREDICT {
         ch_scores = ch_scores.mix(ALPHAFOLD3_FOLD.out.tsv)
     }
     if ('openfold3' in methods) {
-        OPENFOLD3_FOLD(ch_for_openfold3, ch_templates, publish_label)
+        OPENFOLD3_FOLD(ch_for_openfold3, ch_templates, ch_spec, publish_label)
         ch_openfold3_pred = OPENFOLD3_FOLD.out.predictions.map { meta, files -> [meta + [fold_tool: 'openfold3'], files] }
         ch_scores = ch_scores.mix(OPENFOLD3_FOLD.out.tsv)
     }

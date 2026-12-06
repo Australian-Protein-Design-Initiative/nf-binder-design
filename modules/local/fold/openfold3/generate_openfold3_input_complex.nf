@@ -14,6 +14,7 @@ process GENERATE_OPENFOLD3_INPUT_COMPLEX {
     input:
     tuple val(meta), path(fasta), path(a3ms)
     path templates
+    path spec
 
     output:
     tuple val(meta), path(fasta), path('msa_*'), path('openfold3_query.json'), path('of3_templates'), emit: with_json
@@ -26,6 +27,9 @@ process GENERATE_OPENFOLD3_INPUT_COMPLEX {
     def templates_arg = foldParams(params, 'templates') \
         ? "--templates-dir ${templates}" + (template_chains ? " --template-chains ${template_chains.join(' ')}" : '') \
         : ''
+    def spec_arg = spec.name == 'no_fold_spec.json' \
+        ? '' \
+        : "--spec '${spec}' --on-unsupported '${params.refold_drop_unsupported_entities ? 'drop' : 'error'}'"
     def pairing_arg = unpaired.collect { it.name.replaceFirst(/\.protenix_unpaired\.a3m$/, '.of3_pairing.a3m') }.join(' ')
     """
     set -euo pipefail
@@ -43,6 +47,7 @@ process GENERATE_OPENFOLD3_INPUT_COMPLEX {
         --a3m ${unpaired_arg} \\
         --pairing-a3m ${pairing_arg} \\
         ${templates_arg} \\
+        ${spec_arg} \\
         -o openfold3_query.json
     """
 }
