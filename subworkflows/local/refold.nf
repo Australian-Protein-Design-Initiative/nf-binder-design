@@ -57,13 +57,13 @@ include { foldNamingTaskSamples } from '../../modules/local/fold/common/fold_nam
 include { foldParams } from '../../modules/local/fold/common/fold_params'
 
 // The FOLD_PREDICT engines that read REFOLD_SPEC's folding spec, and so fold the
-// target's non-polymer entities and the bonds holding them on. Everything else gets
-// the polymer chains alone, which is what makes a glycan chain "unsupported" for it.
-// openfold3 is deliberately absent: its input format rejects a multi-CCD entity
-// outright (NotImplementedError), so it has to keep failing the capability check
-// rather than fold a glycan it cannot represent.
+// target's non-polymer entities and DNA/RNA chains (and bonds for engines that take them).
+// openfold3 accepts DNA, RNA, modifications and single-CCD ligands via the spec, but
+// cannot represent multi-CCD entities (e.g. glycans) or covalent ligand bonds;
+// REFOLD_PREPARE_INPUTS inspects refold_spec.json when openfold3 is selected and
+// gates it specifically on those unsupported features.
 def foldSpecEngines() {
-    return ['esmfold2', 'esmfold2_fast', 'af3', 'protenix']
+    return ['esmfold2', 'esmfold2_fast', 'af3', 'protenix', 'openfold3']
 }
 
 workflow REFOLD {
@@ -143,6 +143,8 @@ workflow REFOLD {
         params.refold_target_id,
         ch_target_fasta,
         engines.findAll { !(it in foldSpecEngines()) },
+        ch_fold_spec,
+        engines.findAll { it == 'openfold3' },
     )
 
     // The design chains that actually made it into targets.fasta, in record order.

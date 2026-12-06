@@ -87,6 +87,22 @@ nextflow_function {
         }
     }
 
+    test("multi-chain target and multi-chain binder lists resolve in polymer order") {
+        function "resolveRfd3TargetBinderChainLists"
+        when {
+            function {
+                """
+                input[0] = 'A1-71,/0,B1-74,/0,C1-19,/0,D1-19,/0,40-50,/0,40-50'
+                input[1] = null
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [['A', 'B', 'C', 'D'], ['E', 'F']]
+        }
+    }
+
     // convertOmitAas read a @Field map, which the strict syntax does not allow; the
     // table is now returned by aa1To3().
     test("omit string converts to the mpnn three-letter JSON list") {

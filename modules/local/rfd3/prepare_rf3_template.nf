@@ -43,18 +43,51 @@ process PREPARE_RF3_TEMPLATE {
         cp "\${work}" trimmed.pdb
     fi
 
-    # Step 2: Rename all chains to target_chain (matches RFD3 target polymer letter from contig order)
+    # Step 2: Rename chains to target_chain list (single or comma-separated) to match RFD3 polymer order
     chains=\$(python3 ${projectDir}/bin/rfd3/gemmi_list_chains.py trimmed.pdb || true)
-    rename_args=""
-    for ch in \$chains; do
-        if [[ "\$ch" != "${target_chain}" ]]; then
-            rename_args="\${rename_args} --rename-chain=\${ch}:${target_chain}"
+    IFS=',' read -ra src_arr <<< "\$(echo \$chains | tr ' ' ',')"
+    IFS=',' read -ra dst_arr <<< "${target_chain}"
+    if [[ "\${#dst_arr[@]}" -le 1 ]]; then
+        rename_args=""
+        for ch in \$chains; do
+            if [[ "\$ch" != "${target_chain}" ]]; then
+                rename_args="\${rename_args} --rename-chain=\${ch}:${target_chain}"
+            fi
+        done
+        if [[ -n "\${rename_args}" ]]; then
+            gemmi convert trimmed.pdb template_rf3.pdb \${rename_args}
+        else
+            cp trimmed.pdb template_rf3.pdb
         fi
-    done
-    if [[ -n "\${rename_args}" ]]; then
-        gemmi convert trimmed.pdb template_rf3.pdb \${rename_args}
-    else
+    elif [[ "\$(IFS=,; echo "\${src_arr[*]:-}")" == "\$(IFS=,; echo "\${dst_arr[*]:-}")" ]]; then
         cp trimmed.pdb template_rf3.pdb
+    else
+        # Collision-free two-pass rename via unused temporary chain letters
+        tmp_letters=(Z Y X W V U T S R Q P O N M L K J I H G F E D C B A)
+        tmp_args=""
+        final_args=""
+        used_tmp=()
+        n=\${#dst_arr[@]}
+        if [[ "\${#src_arr[@]}" -lt "\$n" ]]; then
+            n=\${#src_arr[@]}
+        fi
+        for (( i=0; i<n; i++ )); do
+            if [[ "\${src_arr[\$i]}" != "\${dst_arr[\$i]}" ]]; then
+                # Pick an unused single-char temp chain ID
+                tch=""
+                for cand in "\${tmp_letters[@]}"; do
+                    if [[ ! " \${src_arr[*]:-} \${dst_arr[*]:-} \${used_tmp[*]:-} " =~ " \${cand} " ]]; then
+                        tch="\${cand}"
+                        used_tmp+=("\${cand}")
+                        break
+                    fi
+                done
+                tmp_args="\${tmp_args} --rename-chain=\${src_arr[\$i]}:\${tch}"
+                final_args="\${final_args} --rename-chain=\${tch}:\${dst_arr[\$i]}"
+            fi
+        done
+        gemmi convert trimmed.pdb tmp_renamed.pdb \${tmp_args}
+        gemmi convert tmp_renamed.pdb template_rf3.pdb \${final_args}
     fi
     """
 }
