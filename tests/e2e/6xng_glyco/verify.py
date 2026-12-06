@@ -104,8 +104,7 @@ class Verify6XngGlycoE2E(unittest.TestCase):
         self.assertTrue(sample_rows)
         self.assertEqual({r["tool"] for r in sample_rows}, set(self.engines))
         for row in sample_rows:
-            self.assertIn("BMAx1", row["interface_ignored_residues"], row)
-            self.assertIn("V8Px1", row["interface_ignored_residues"], row)
+            self.assertEqual(row["interface_ignored_residues"], "BMAx1", row)
             self.assertTrue(row["iptm_binder"], f"Empty iptm_binder in {row}")
             float(row["interface_dG"])
             self.assertTrue(row["interface_residues"], row)
