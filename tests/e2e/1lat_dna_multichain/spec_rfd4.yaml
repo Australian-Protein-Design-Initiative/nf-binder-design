@@ -1,0 +1,32 @@
+1lat_mcbinder_test:
+  input: 1LAT_clean.cif
+  contig: "BINDER1:40-50, /0, BINDER2:40-50, /0, A1-71, /0, B1-74, /0, C1-19, /0, D1-19, /0, E1-1, /0, F1-1, /0, G1-1, /0, H1-1"
+  conditions:
+    C_CRDGRP:
+      "1":
+        - select: "sel('A/*/*/[N,CA,C,O]')"
+        - select: "sel('B/*/*/[N,CA,C,O]')"
+        - select: "sel('C/*/*/[N1,C2,C4,C5,C6]')"
+        - select: "sel('D/*/*/[N1,C2,C4,C5,C6]')"
+        - select: "sel('E')"
+        - select: "sel('F')"
+        - select: "sel('G')"
+        - select: "sel('H')"
+    C_SEQ:
+      "true":
+        - select: "sel('A')"
+        - select: "sel('B')"
+        - select: "sel('C')"
+        - select: "sel('D')"
+        - select: "sel('E')"
+        - select: "sel('F')"
+        - select: "sel('G')"
+        - select: "sel('H')"
+    C_SEQ_PROB_CYS:
+      "0.0":
+        - select: "sel('*/BINDER1')"
+        - select: "sel('*/BINDER2')"
+    C_HOT:
+      "true":
+        - select: "sel('A/*/10')"
+        - select: "sel('A/*/11')"
