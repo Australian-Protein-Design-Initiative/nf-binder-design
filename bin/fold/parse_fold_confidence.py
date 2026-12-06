@@ -87,6 +87,7 @@ def parse_af2(args):
     }
     if args.ipsae_tsv:
         row.update(_read_ipsae_min(args.ipsae_tsv, args.binder_chain))
+    row["iptm_binder"] = _iptm_binder(d, args.binder_chain)
     return row
 
 
@@ -121,11 +122,15 @@ def _iptm_binder(d, binder_chain):
                 if v is not None:
                     values.append(v)
         return max(values) if values else None
-    # chain_ids when the engine names them (run_esmfold2.py does); otherwise the
-    # matrix is in input chain order, which is A, B, C... for every engine here.
-    chain_ids = d.get("chain_ids") or [
-        string.ascii_uppercase[i] for i in range(len(matrix))
-    ]
+    # AF3 writes chain_ids per token (e.g. 570 entries for 7 chains); ESMFold2 writes one
+    # per chain. Deduplicating in order gives the matrix axis labels for both, falling back
+    # to positional A, B, C... when chain_ids is absent.
+    raw_ids = d.get("chain_ids")
+    chain_ids = (
+        list(dict.fromkeys(raw_ids))
+        if raw_ids
+        else [string.ascii_uppercase[i] for i in range(len(matrix))]
+    )
     if len(chain_ids) != len(matrix):
         return None
     values = [
@@ -215,6 +220,7 @@ def parse_rf3(args):
     }
     if args.ipsae_tsv:
         row.update(_read_ipsae_min(args.ipsae_tsv, args.binder_chain))
+    row["iptm_binder"] = _iptm_binder(d, args.binder_chain)
     return row
 
 
@@ -232,6 +238,7 @@ def parse_protenix(args):
     }
     if args.ipsae_tsv:
         row.update(_read_ipsae_min(args.ipsae_tsv, args.binder_chain))
+    row["iptm_binder"] = _iptm_binder(d, args.binder_chain)
     return row
 
 

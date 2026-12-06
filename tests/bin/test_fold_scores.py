@@ -358,3 +358,41 @@ def test_iptm_binder_handles_openfold3_dict_over_26_entries(tmp_path):
     }
     r = _rows(_parse(tmp_path, "openfold3", payload, **{"binder-chain": "C,D"}))[0]
     assert r["iptm_binder"] == "0.73"
+
+
+def test_iptm_binder_deduplicates_af3_per_token_chain_ids(tmp_path):
+    # AF3 summary_confidences.json emits per-token chain_ids alongside an N x N chain_pair_iptm.
+    payload = {
+        "ptm": 0.40,
+        "iptm": 0.29,
+        "has_clash": 0.0,
+        "ranking_score": 0.32,
+        "chain_ids": ["A"] * 5 + ["B"] * 4 + ["C"] * 3 + ["D"] * 2,
+        "chain_pair_iptm": [
+            [0.80, 0.85, 0.70, 0.21],
+            [0.85, 0.82, 0.72, 0.64],
+            [0.70, 0.72, 0.79, 0.15],
+            [0.21, 0.64, 0.15, 0.75],
+        ],
+    }
+    r = _rows(_parse(tmp_path, "af3", payload, **{"binder-chain": "D"}))[0]
+    assert r["iptm_binder"] == "0.64"
+
+
+def test_iptm_binder_populated_for_protenix(tmp_path):
+    payload = {
+        "plddt": 54.6,
+        "gpde": 2.06,
+        "ptm": 0.33,
+        "iptm": 0.30,
+        "has_clash": False,
+        "ranking_score": 0.31,
+        "chain_pair_iptm": [
+            [0.81, 0.86, 0.69, 0.19],
+            [0.86, 0.80, 0.74, 0.52],
+            [0.69, 0.74, 0.78, 0.11],
+            [0.19, 0.52, 0.11, 0.72],
+        ],
+    }
+    r = _rows(_parse(tmp_path, "protenix", payload, **{"binder-chain": "D"}))[0]
+    assert r["iptm_binder"] == "0.52"

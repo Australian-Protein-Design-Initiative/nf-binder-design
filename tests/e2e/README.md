@@ -1,0 +1,32 @@
+# End-to-End Tests (`tests/e2e`)
+
+Minimal end-to-end GPU regression tests kept separate from `tests/bin/` and `nf-test` compilation checks because they run full design and refolding containers across GPU nodes.
+
+Each `<case>/` directory holds:
+- Minimal trimmed input structure(s) (`.cif`) and design spec (`spec*.yaml` / `spec*.json`)
+- `run.sh`: minimal runner accepting environment overrides (`CONFIG`, `OUTDIR`, `WORKDIR`, `SLURM_ACCOUNT`, `REFOLD_WITH`, `AF3_MODEL_DIR`) and extra `nextflow run` arguments
+- `verify.py`: `unittest` + `gemmi` verification script inspecting the published outputs (spec entities, zero bond-check errors, predicted CIF chain IDs, sequences/nucleic acids/ligands/glycans, covalent bond distances, and score tables)
+
+## Cases
+
+| Case | Target features | Workflows / engines |
+|---|---|---|
+| `1lat_dna_multichain` | Homodimer (`A,B`) + dsDNA (`C,D`) + `ZN` (`E..H`) + 2-chain binder | `rfd4_proteina`, `rfd3`; `esmfold2,esmfold2_fast,af3,protenix,openfold3` |
+| `6xng_glyco` | 3-chain target (`A,C,D`) + 3 N-glycans (`E,F` NAG-NAG, `G` NAG-NAG-BMA) + inherited Asn-NAG bonds | `rfd4_proteina`; `esmfold2,esmfold2_fast,af3,protenix` |
+
+## Running and verifying
+
+```bash
+# 1. Run a case (example on M3)
+OUTDIR=/scratch/$USER/e2e-6xng \
+WORKDIR=/scratch/$USER/work-e2e-6xng \
+CONFIG=conf/platforms/m3.config \
+./tests/e2e/6xng_glyco/run.sh
+
+# 2. Verify outputs using nf-binder-design-utils (contains gemmi) or uv
+singularity exec nf-binder-design-utils_0.1.11.sif \
+  python3 tests/e2e/6xng_glyco/verify.py /scratch/$USER/e2e-6xng
+
+# Or locally via uv (installs gemmi in an isolated env)
+uv run tests/e2e/1lat_dna_multichain/verify.py --method rfd4_proteina /path/to/outdir
+```
