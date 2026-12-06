@@ -12,7 +12,7 @@ Each `<case>/` directory holds:
 | Case | Target features | Workflows / engines |
 |---|---|---|
 | `1lat_dna_multichain` | Homodimer (`A,B`) + dsDNA (`C,D`) + `ZN` (`E..H`) + 2-chain binder | `rfd4_proteina`, `rfd3`; `esmfold2,esmfold2_fast,af3,protenix,openfold3` |
-| `6xng_glyco` | 3-chain target (`A,C,D`) + 3 N-glycans (`E,F` NAG-NAG, `G` NAG-NAG-BMA) + inherited Asn-NAG bonds | `rfd4_proteina`; `esmfold2,esmfold2_fast,af3,protenix` |
+| `6xng_glyco` | 3-chain target (`A,C,D`) + 3 N-glycans (`E,F` NAG-NAG, `G` NAG-NAG-BMA) + `V8P` glycolipid (`I`) + inherited Asn-NAG bonds | `rfd4_proteina`; `esmfold2,esmfold2_fast,af3,protenix` |
 
 ## Running and verifying
 

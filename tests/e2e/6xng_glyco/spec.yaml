@@ -16,9 +16,9 @@
 6xng_pin_rfd4_glyco:
   input: 6xng_design_target_glyco.cif
 
-  # Binder first, then the three protein chains, then the three N-glycans.
-  # E -> Asn20, F -> Asn42, G -> Asn165 (verified at 1.43 A ND2-C1 in the crystal).
-  contig: "BINDER:70-110, /0, A6-180, /0, C1-114, /0, D1-111, /0, E1-2, /0, F1-2, /0, G1-3"
+  # Binder first, then the three protein chains, the three N-glycans, and the groove V8P ligand.
+  # E -> Asn20, F -> Asn42, G -> Asn165 (verified at 1.43 A ND2-C1 in the crystal), I -> V8P antigen.
+  contig: "BINDER:70-110, /0, A6-180, /0, C1-114, /0, D1-111, /0, E1-2, /0, F1-2, /0, G1-3, /0, I1-1"
 
   conditions:
     # One free-pose rigid group holding the whole target: protein backbone plus every glycan
@@ -43,6 +43,7 @@
         - select: "sel('E')"
         - select: "sel('F')"
         - select: "sel('G')"
+        - select: "sel('I')"
 
     # Target sequence fixed. Atomized tokens (the sugars) are always sequence conditioned
     # upstream, so naming them here is consistent rather than additional.
@@ -54,6 +55,7 @@
         - select: "sel('E')"
         - select: "sel('F')"
         - select: "sel('G')"
+        - select: "sel('I')"
 
     # No cysteines in a de novo binder.
     C_SEQ_PROB_CYS:
