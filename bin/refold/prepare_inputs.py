@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import logging
 import sys
 from collections import Counter
@@ -165,6 +166,31 @@ def target_polymer_chains(
         where,
     )
     return present, missing
+
+
+def openfold3_spec_unsupported_reasons(spec_path: Path) -> List[str]:
+    """Return reasons OpenFold3 cannot carry `spec_path` (multi-CCD or covalent ligands)."""
+    if not spec_path.exists() or spec_path.stat().st_size == 0:
+        return []
+    data = json.loads(spec_path.read_text())
+    ligand_ids = set()
+    reasons: List[str] = []
+    for item in data.get("sequences", []) or []:
+        lig = item.get("ligand")
+        if not lig:
+            continue
+        ids = lig.get("id")
+        ids_list = [ids] if isinstance(ids, str) else list(ids or [])
+        ligand_ids.update(ids_list)
+        codes = lig.get("ccdCodes") or []
+        if len(codes) > 1:
+            reasons.append(f"multi-CCD ligand {','.join(ids_list)} ({'+'.join(codes)})")
+    for bond in data.get("bondedAtomPairs", []) or []:
+        (c1, _, _), (c2, _, _) = bond
+        if c1 in ligand_ids or c2 in ligand_ids:
+            reasons.append(f"covalent ligand bond {c1}--{c2}")
+            break
+    return reasons
 
 
 def consensus_targets(
@@ -304,6 +330,16 @@ def main() -> int:
         "Empty means every engine folds it and nothing is dropped; unset means the "
         "question was not asked and a missing chain is unsupported for all of them.",
     )
+    parser.add_argument(
+        "--spec",
+        default=None,
+        help="Optional REFOLD_SPEC AF3 JSON to check engine-specific spec limits (e.g. openfold3 multi-CCD ligands).",
+    )
+    parser.add_argument(
+        "--spec-limited-engines",
+        default="",
+        help="Comma-separated spec-capable engines with narrower support (e.g. openfold3).",
+    )
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
@@ -341,13 +377,28 @@ def main() -> int:
         )
         return 1
 
+    entities_missing_from = (
+        None
+        if args.entities_missing_from is None
+        else [e for e in args.entities_missing_from.split(",") if e]
+    )
+    spec_limited = [e for e in args.spec_limited_engines.split(",") if e]
+    if "openfold3" in spec_limited and args.spec:
+        of3_reasons = openfold3_spec_unsupported_reasons(Path(args.spec))
+        if of3_reasons:
+            logging.warning(
+                "openfold3 cannot carry refold spec feature(s): %s",
+                "; ".join(of3_reasons),
+            )
+            entities_missing_from = list(entities_missing_from or [])
+            if "openfold3" not in entities_missing_from:
+                entities_missing_from.append("openfold3")
+
     polymer_chains, dropped_chains = target_polymer_chains(
         sequences,
         target_chains,
         args.on_unsupported,
-        None
-        if args.entities_missing_from is None
-        else [e for e in args.entities_missing_from.split(",") if e],
+        entities_missing_from,
     )
     design_targets = consensus_targets(sequences, polymer_chains)
 

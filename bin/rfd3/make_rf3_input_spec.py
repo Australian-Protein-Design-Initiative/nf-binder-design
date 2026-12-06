@@ -73,9 +73,20 @@ def generate_rf3_input(
     (defaults to ``binder_chain``). JSON ``chain_id`` values use ``target_chain`` and ``binder_chain``
     so RosettaFold3 matches RFDiffusion3 polymer order (template trimmed/renamed to ``target_chain``).
     """
-    seq_chain = binder_sequence_chain if binder_sequence_chain else binder_chain
-    binder_seq = get_chain_sequence_from_cif(structure_cif, seq_chain, pdb_to_fasta_script)
-    binder_comp: dict = {"seq": binder_seq, "chain_id": binder_chain}
+    seq_chains = [c.strip() for c in (binder_sequence_chain or binder_chain).split(",") if c.strip()]
+    binder_chains = [c.strip() for c in binder_chain.split(",") if c.strip()]
+    target_chains = [c.strip() for c in target_chain.split(",") if c.strip()]
+    if len(seq_chains) == 1 and len(binder_chains) > 1:
+        seq_chains = binder_chains
+    if len(seq_chains) != len(binder_chains):
+        raise ValueError(
+            f"binder_chain ({binder_chains}) and binder_sequence_chain ({seq_chains}) lengths differ"
+        )
+
+    binder_comps: list[dict] = []
+    for bc, sc in zip(binder_chains, seq_chains):
+        bseq = get_chain_sequence_from_cif(structure_cif, sc, pdb_to_fasta_script)
+        binder_comps.append({"seq": bseq, "chain_id": bc})
     components: list[dict] = []
 
     def make_path(p: Path) -> str:
@@ -91,15 +102,16 @@ def generate_rf3_input(
 
     has_template = template_structure is not None and template_structure.exists()
     if has_template:
-        components.append(binder_comp)
+        components.extend(binder_comps)
         components.append({"path": make_path(template_structure)})
     else:
-        target_seq = get_chain_sequence_from_cif(structure_cif, target_chain, pdb_to_fasta_script)
-        target_comp: dict = {"seq": target_seq, "chain_id": target_chain}
-        if target_msa_path is not None and target_msa_path.exists():
-            target_comp["msa_path"] = msa_path_str()
-        components.append(target_comp)
-        components.append(binder_comp)
+        for i, tc in enumerate(target_chains):
+            tseq = get_chain_sequence_from_cif(structure_cif, tc, pdb_to_fasta_script)
+            target_comp: dict = {"seq": tseq, "chain_id": tc}
+            if i == 0 and target_msa_path is not None and target_msa_path.exists():
+                target_comp["msa_path"] = msa_path_str()
+            components.append(target_comp)
+        components.extend(binder_comps)
 
     config: dict = {
         "name": name,
@@ -107,8 +119,8 @@ def generate_rf3_input(
     }
     if has_template and template_selection:
         config["template_selection"] = list(template_selection)
-    if has_template and target_msa_path is not None and target_msa_path.exists():
-        config["msa_paths"] = {target_chain: msa_path_str()}
+    if has_template and target_msa_path is not None and target_msa_path.exists() and target_chains:
+        config["msa_paths"] = {target_chains[0]: msa_path_str()}
 
     return config
 

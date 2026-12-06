@@ -291,3 +291,60 @@ def test_make_protenix_input_with_and_without_spec(tmp_path):
             "atom2": "C1",
         }
     ]
+
+
+def test_make_openfold3_input_dna_and_single_ccd_supported(tmp_path):
+    import json
+
+    make_of3 = _load_bin_fold("make_openfold3_input")
+    fasta = tmp_path / "pair.fasta"
+    fasta.write_text(f">t\n{TARGET_1}\n>b\n{OTHER_BINDER}\n")
+    spec = {
+        "sequences": [
+            {
+                "protein": {
+                    "id": "A",
+                    "sequence": "MKNYTFRCLQMSSFANRCLQX",
+                    "modifications": [{"ptmType": "SEP", "ptmPosition": 21}],
+                }
+            },
+            {"dna": {"id": "C", "sequence": "GATTACA"}},
+            {"ligand": {"id": "D", "ccdCodes": ["ZN"]}},
+        ]
+    }
+    spec_path = tmp_path / "spec.json"
+    spec_path.write_text(json.dumps(spec))
+
+    q = make_of3.make_openfold3_input(fasta, "lat", tmp_path, spec_path=spec_path)
+    chains = q["queries"]["lat"]["chains"]
+    assert len(chains) == 4
+    assert chains[0]["non_canonical_residues"] == {"21": "SEP"}
+    assert chains[2] == {"molecule_type": "dna", "chain_ids": ["C"], "sequence": "GATTACA"}
+    assert chains[3] == {"molecule_type": "ligand", "chain_ids": ["D"], "ccd_codes": ["ZN"]}
+
+
+def test_make_openfold3_input_rejects_or_drops_multi_ccd(tmp_path):
+    import json
+
+    make_of3 = _load_bin_fold("make_openfold3_input")
+    fasta = tmp_path / "pair.fasta"
+    fasta.write_text(f">t\n{TARGET_1}\n>b\n{OTHER_BINDER}\n")
+    spec = {
+        "sequences": [
+            {"protein": {"id": "A", "sequence": TARGET_1}},
+            {"dna": {"id": "C", "sequence": "GATTACA"}},
+            {"ligand": {"id": "E", "ccdCodes": ["NAG", "NAG"]}},
+        ],
+        "bondedAtomPairs": [[["A", 3, "ND2"], ["E", 1, "C1"]]],
+    }
+    spec_path = tmp_path / "spec.json"
+    spec_path.write_text(json.dumps(spec))
+
+    with pytest.raises(ValueError, match="multi-CCD"):
+        make_of3.make_openfold3_input(fasta, "glyco", tmp_path, spec_path=spec_path)
+
+    dropped = make_of3.make_openfold3_input(
+        fasta, "glyco", tmp_path, spec_path=spec_path, on_unsupported="drop"
+    )
+    chains = dropped["queries"]["glyco"]["chains"]
+    assert [c["molecule_type"] for c in chains] == ["protein", "protein", "dna"]

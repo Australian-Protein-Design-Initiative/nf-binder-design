@@ -42,6 +42,11 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional
 
+_HERE = str(Path(__file__).resolve().parent)
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
+from fold_spec import build_overlay
 from make_af3_input import CHAIN_IDS, _match_per_chain, clean_a3m, parse_fasta_records
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s", stream=sys.stderr)
@@ -82,12 +87,56 @@ def make_openfold3_input(
     pairing_a3m_paths: Optional[List[Path]] = None,
     templates_dir: Optional[Path] = None,
     template_chains: Optional[List[str]] = None,
+    spec_path: Optional[Path] = None,
+    on_unsupported: str = "error",
 ) -> dict:
     sequences = parse_fasta_records(fasta_path)
     if not sequences:
         raise ValueError(f"No FASTA records found in {fasta_path}")
     if len(sequences) > len(CHAIN_IDS):
         raise ValueError(f"{len(sequences)} chains exceeds the {len(CHAIN_IDS)} supported")
+
+    overlay = None
+    if spec_path is not None and spec_path.exists() and spec_path.stat().st_size > 0:
+        overlay = build_overlay(json.loads(spec_path.read_text()), sequences)
+
+    multi_ccd_ids = set()
+    covalent_ligand_ids = set()
+    if overlay is not None:
+        carried_kinds = {ent.chain_id: ent.kind for ent in overlay.entities}
+        for ent in overlay.entities:
+            if ent.kind == "ligand" and ent.ccd_codes and len(ent.ccd_codes) > 1:
+                multi_ccd_ids.add(ent.chain_id)
+        for bond in overlay.bonds:
+            if carried_kinds.get(bond.chain_id1) == "ligand":
+                covalent_ligand_ids.add(bond.chain_id1)
+            if carried_kinds.get(bond.chain_id2) == "ligand":
+                covalent_ligand_ids.add(bond.chain_id2)
+        if multi_ccd_ids or covalent_ligand_ids:
+            reasons = []
+            if multi_ccd_ids:
+                details = [
+                    f"{ent.chain_id} ({'+'.join(ent.ccd_codes)})"
+                    for ent in overlay.entities
+                    if ent.chain_id in multi_ccd_ids
+                ]
+                reasons.append(f"multi-CCD ligand(s): {', '.join(details)}")
+            if covalent_ligand_ids:
+                reasons.append(
+                    f"covalent ligand bond(s) on chain(s): {', '.join(sorted(covalent_ligand_ids))}"
+                )
+            msg = (
+                "OpenFold3 cannot represent " + "; ".join(reasons)
+                + ". Pass --refold_drop_unsupported_entities to drop those chains and fold the rest."
+            )
+            if on_unsupported == "error":
+                raise ValueError(msg)
+            log.warning("%s (dropping unsupported ligand chains)", msg)
+        elif overlay.bonds:
+            log.info(
+                "OpenFold3 query JSON does not encode %d polymer crosslink(s); omitting bonds",
+                len(overlay.bonds),
+            )
 
     n = len(sequences)
     main = _match_per_chain(main_a3m_paths, n, "--a3m")
@@ -117,7 +166,38 @@ def make_openfold3_input(
             chain["template_cif_paths"] = [f"{TEMPLATE_DIR_NAME}/{h['cif']}" for h in hits]
             chain["template_cif_chain_ids"] = [h["template_chain"] for h in hits]
             log.info("chain %s: %d template(s)", cid, len(hits))
+        if overlay is not None and cid in overlay.modifications:
+            chain["non_canonical_residues"] = {
+                str(pos): code for pos, code in overlay.modifications[cid]
+            }
         chains.append(chain)
+
+    if overlay is not None:
+        skip_ids = multi_ccd_ids | covalent_ligand_ids
+        for ent in overlay.entities:
+            if ent.chain_id in skip_ids:
+                continue
+            if ent.kind in ("dna", "rna"):
+                nuc = {
+                    "molecule_type": ent.kind,
+                    "chain_ids": [ent.chain_id],
+                    "sequence": ent.sequence,
+                }
+                if ent.modifications:
+                    nuc["non_canonical_residues"] = {
+                        str(pos): code for pos, code in ent.modifications
+                    }
+                chains.append(nuc)
+            elif ent.kind == "ligand":
+                lig = {
+                    "molecule_type": "ligand",
+                    "chain_ids": [ent.chain_id],
+                }
+                if ent.ccd_codes:
+                    lig["ccd_codes"] = list(ent.ccd_codes)
+                elif ent.smiles:
+                    lig["smiles"] = ent.smiles
+                chains.append(lig)
 
     return {"queries": {sanitised_name(name): {"chains": chains}}}
 
@@ -141,6 +221,9 @@ def main() -> int:
     )
     parser.add_argument("--templates-dir", dest="templates_dir", default=None, help="Matched-templates directory (bin/fold/match_templates.py)")
     parser.add_argument("--template-chains", dest="template_chains", nargs="+", default=None, help="Chain ID(s) that may be templated (default: all)")
+    parser.add_argument("--spec", default=None, help="Optional AF3 folding-spec JSON to overlay DNA/RNA and single-CCD ligands")
+    parser.add_argument("--on-unsupported", dest="on_unsupported", choices=("error", "drop"), default="error",
+                        help="How to handle multi-CCD ligands or covalent ligands unsupported by OpenFold3 [default: error]")
     parser.add_argument("-o", "--output", required=True, help="Output JSON path (MSA dirs are written alongside)")
     args = parser.parse_args()
 
@@ -154,6 +237,8 @@ def main() -> int:
         pairing_a3m_paths=[Path(p) for p in args.pairing_a3m] if args.pairing_a3m else None,
         templates_dir=Path(args.templates_dir) if args.templates_dir else None,
         template_chains=args.template_chains,
+        spec_path=Path(args.spec) if args.spec else None,
+        on_unsupported=args.on_unsupported,
     )
     with open(out_path, "w") as f:
         json.dump(spec, f, indent=2)

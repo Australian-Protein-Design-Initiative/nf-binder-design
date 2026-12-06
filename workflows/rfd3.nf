@@ -109,6 +109,7 @@ include {
     normaliseContigToV3;
     mpnnDesignedChainsFirst;
     extractRfd3InputPaths;
+    resolveRfd3ChainLists;
     resolveRfd3TargetBinderChains;
     validateRfd3MpnnPresetParams;
 } from '../modules/local/rfd3/rfd3_utils'
@@ -320,12 +321,15 @@ workflow RFD3 {
     def n_batches = Math.ceil((rfd3_n_designs as double) / rfd3_batch_size).toInteger()
     if (n_batches < 1) { n_batches = 1 }
 
-    def rf3ChainPair = resolveRfd3TargetBinderChains(params)
-    def rfd3TargetChain = rf3ChainPair[0]
-    def rfd3BinderChain = rf3ChainPair[1]
+    def rf3ChainLists = resolveRfd3ChainLists(params)
+    def rfd3TargetChains = rf3ChainLists[0]
+    def rfd3BinderChains = rf3ChainLists[1]
+    def rfd3TargetChain = rfd3TargetChains.join(',')
+    def rfd3BinderChain = rfd3BinderChains.join(',')
+    def rfd3FirstBinderChain = rfd3BinderChains[0]
     def mpnnRaw = params.mpnn_designed_chains?.toString()?.trim()
     def effectiveMpnnDesignedChains = (mpnnRaw && !mpnnRaw.equalsIgnoreCase('auto')) ? mpnnRaw : rfd3BinderChain
-    def mpnnBinderSeqChain = mpnnDesignedChainsFirst(effectiveMpnnDesignedChains)
+    def mpnnBinderSeqChain = effectiveMpnnDesignedChains
     def mpnn_args = buildMpnnArgs(params, effectiveMpnnDesignedChains, mpnn_weights_noise)
     def rf3TemplateSelection = params.rf3_template_selection ? params.rf3_template_selection.toString() : rfd3TargetChain
     def rf3UserTemplateSelectionRaw = params.rf3_template_selection ? params.rf3_template_selection.toString() : ''
@@ -393,7 +397,7 @@ workflow RFD3 {
         RFD3_FILTER_DESIGNS(
             ch_rfd3_cifs,
             params.rfd3_filters,
-            rfd3BinderChain,
+            rfd3FirstBinderChain,
             'filter',
         )
         ch_backbones = RFD3_FILTER_DESIGNS.out.accepted
@@ -458,7 +462,7 @@ workflow RFD3 {
             // rfd3TargetChain by PREPARE_RF3_TEMPLATE / RENAME_RF3_TEMPLATE_CHAINS. This keeps the
             // MSA query in sync with the structure RF3 actually folds, regardless of the input
             // PDB's original target chain ID (which is whatever the contig specifies, e.g. "C").
-            PDB_TO_FASTA(ch_rf3_template_val, rfd3TargetChain)
+            PDB_TO_FASTA(ch_rf3_template_val, rfd3TargetChains[0])
             ch_target_fasta_with_meta = PDB_TO_FASTA.out.map { f -> tuple([id: 'target'], f) }
         }
         rf3_msa_db = params.rf3_use_msa_server ? file("${projectDir}/assets/dummy_files/empty") : params.colabfold_envdb
@@ -525,8 +529,8 @@ workflow RFD3 {
     if (refold_engines) {
         REFOLD(
             ch_rf3_scored,
-            [rfd3BinderChain],
-            [rfd3TargetChain],
+            rfd3BinderChains,
+            rfd3TargetChains,
             refold_selection,
             refold_engines,
             foldParams(params, 'msa_method'),
@@ -611,7 +615,7 @@ workflow RFD3 {
 
     // Binder chain before MPNN list: matches COMBINE_RFD3_SCORES input order (val then path list).
     ch_combine_input = ch_combine_core
-        .combine(Channel.value(rfd3BinderChain))
+        .combine(Channel.value(rfd3FirstBinderChain))
         .combine(ch_mpnn_cifs)
         .map { scores, binder_chain, mpnn_cifs_wrapped ->
             // collect()+wrap may arrive as [[cif, ...]] or flat [cif, ...]; [0] alone kept only one CIF.
