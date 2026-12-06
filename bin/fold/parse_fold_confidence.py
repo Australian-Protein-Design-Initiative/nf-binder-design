@@ -56,7 +56,7 @@ COLUMNS = [
     "tool", "id", "model", "batch", "msa_depth", "original_file", "predictions_file",
     "ranking_score", "ptm", "iptm", "plddt", "pae", "pde", "has_clash",
     "ipsae", "ipsae_d0chn", "ipsae_d0dom", "pdockq", "pdockq2", "lis",
-    "iptm_binder",
+    "iptm_binder", "ipsae2",
 ]
 
 
@@ -87,6 +87,8 @@ def parse_af2(args):
     }
     if args.ipsae_tsv:
         row.update(_read_ipsae_min(args.ipsae_tsv, args.binder_chain))
+    if args.ipsae2_tsv:
+        row.update(_read_ipsae2(args.ipsae2_tsv, args.binder_chain))
     row["iptm_binder"] = _iptm_binder(d, args.binder_chain)
     return row
 
@@ -206,6 +208,53 @@ def _read_ipsae_min(path, binder_chain=None):
     }
 
 
+def _read_ipsae2(path, binder_chain=None):
+    """Return DunbrackLab IPSAE2 score from its TSV output.
+
+    When `binder_chain` is given, prefers the virtual-assembly row pairing
+    `binder` (or the single binder chain) with `target` (or the single target
+    chain), falling back to the best pairwise row across the binder boundary.
+    Without `binder_chain`, returns the best `ipsae` across all reported pairs.
+    """
+    with open(path, newline="") as f:
+        rows = list(csv.DictReader(f, delimiter="\t"))
+    if not rows:
+        return {"ipsae2": None}
+
+    binders = {c.strip() for c in str(binder_chain or "").split(",") if c.strip()}
+    if not binders:
+        vals = [v for v in (_num(r.get("ipsae")) for r in rows) if v is not None]
+        return {"ipsae2": max(vals) if vals else None}
+
+    has_target_group = any(r.get("mol1") == "target" or r.get("mol2") == "target" for r in rows)
+
+    def _is_binder_side(chn, mol):
+        return mol == "binder" or (len(binders) == 1 and chn in binders)
+
+    def _is_target_side(chn, mol):
+        return mol == "target" or (not has_target_group and "+" not in chn and chn not in binders)
+
+    assembly_vals = []
+    cross_vals = []
+    for r in rows:
+        val = _num(r.get("ipsae"))
+        if val is None:
+            continue
+        c1, c2 = r.get("chn1", ""), r.get("chn2", "")
+        m1, m2 = r.get("mol1", ""), r.get("mol2", "")
+        if (_is_binder_side(c1, m1) and _is_target_side(c2, m2)) or (
+            _is_target_side(c1, m1) and _is_binder_side(c2, m2)
+        ):
+            assembly_vals.append(val)
+        s1 = {x for x in c1.split("+") if x}
+        s2 = {x for x in c2.split("+") if x}
+        if (s1 <= binders and not (s2 & binders)) or (s2 <= binders and not (s1 & binders)):
+            cross_vals.append(val)
+
+    chosen = assembly_vals if assembly_vals else cross_vals
+    return {"ipsae2": max(chosen) if chosen else None}
+
+
 def parse_rf3(args):
     with open(args.json) as f:
         d = json.load(f)
@@ -220,6 +269,8 @@ def parse_rf3(args):
     }
     if args.ipsae_tsv:
         row.update(_read_ipsae_min(args.ipsae_tsv, args.binder_chain))
+    if args.ipsae2_tsv:
+        row.update(_read_ipsae2(args.ipsae2_tsv, args.binder_chain))
     row["iptm_binder"] = _iptm_binder(d, args.binder_chain)
     return row
 
@@ -238,6 +289,8 @@ def parse_protenix(args):
     }
     if args.ipsae_tsv:
         row.update(_read_ipsae_min(args.ipsae_tsv, args.binder_chain))
+    if args.ipsae2_tsv:
+        row.update(_read_ipsae2(args.ipsae2_tsv, args.binder_chain))
     row["iptm_binder"] = _iptm_binder(d, args.binder_chain)
     return row
 
@@ -265,6 +318,8 @@ def parse_af3(args):
             row["pae"] = float(np.nanmean(np.asarray(pae, dtype=float)))
     if args.ipsae_tsv:
         row.update(_read_ipsae_min(args.ipsae_tsv, args.binder_chain))
+    if args.ipsae2_tsv:
+        row.update(_read_ipsae2(args.ipsae2_tsv, args.binder_chain))
     row["iptm_binder"] = _iptm_binder(d, args.binder_chain)
     return row
 
@@ -299,6 +354,8 @@ def parse_openfold3(args):
             row["pae"] = float(np.nanmean(np.asarray(pae, dtype=float)))
     if args.ipsae_tsv:
         row.update(_read_ipsae_min(args.ipsae_tsv, args.binder_chain))
+    if args.ipsae2_tsv:
+        row.update(_read_ipsae2(args.ipsae2_tsv, args.binder_chain))
     row["iptm_binder"] = _iptm_binder(d, args.binder_chain)
     return row
 
@@ -325,6 +382,8 @@ def parse_esmfold2(args):
             row["pae"] = float(np.nanmean(np.asarray(pae, dtype=float)))
     if args.ipsae_tsv:
         row.update(_read_ipsae_min(args.ipsae_tsv, args.binder_chain))
+    if args.ipsae2_tsv:
+        row.update(_read_ipsae2(args.ipsae2_tsv, args.binder_chain))
     row["iptm_binder"] = _iptm_binder(d, args.binder_chain)
     return row
 
@@ -363,6 +422,7 @@ def main():
     p.add_argument("--full-json", help="AF3 / OpenFold3 / ESMFold2 / Chai-1 *_confidences.json (per-atom pLDDT, PAE)")
     p.add_argument("--pkl", help="AF2 result_model_N.pkl")
     p.add_argument("--ipsae-tsv", help="ipsae.py output TSV (optional; Type==min row)")
+    p.add_argument("--ipsae2-tsv", help="IPSAE2 output TSV (optional; virtual group/best interface ipsae)")
     p.add_argument(
         "--binder-chain",
         default="",
