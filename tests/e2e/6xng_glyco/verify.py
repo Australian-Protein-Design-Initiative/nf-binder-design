@@ -44,6 +44,7 @@ class Verify6XngGlycoE2E(unittest.TestCase):
         ligands = [entry["ligand"] for entry in spec["sequences"] if "ligand" in entry]
         self.assertIn({"ccdCodes": ["NAG", "NAG"], "id": ["E", "F"]}, ligands)
         self.assertIn({"ccdCodes": ["NAG", "NAG", "BMA"], "id": "G"}, ligands)
+        self.assertIn({"ccdCodes": ["V8P"], "id": "I"}, ligands)
         self.assertEqual(len(spec.get("bondedAtomPairs", [])), 7)
 
         inherited = [(tuple(b["mapped_atom1"]), tuple(b["mapped_atom2"])) for b in bonds.get("inherited_bonds", [])]
@@ -78,6 +79,7 @@ class Verify6XngGlycoE2E(unittest.TestCase):
                 self.assertEqual(summary["E"][1], ["NAG", "NAG"], cif_path.name)
                 self.assertEqual(summary["F"][1], ["NAG", "NAG"], cif_path.name)
                 self.assertEqual(summary["G"][1], ["NAG", "NAG", "BMA"], cif_path.name)
+                self.assertEqual(summary["H"][1], ["V8P"], cif_path.name)
 
                 for gly_chain, asn_num in (("E", 15), ("F", 37), ("G", 160)):
                     dist = closest_atom_distance(
@@ -102,7 +104,9 @@ class Verify6XngGlycoE2E(unittest.TestCase):
         self.assertTrue(sample_rows)
         self.assertEqual({r["tool"] for r in sample_rows}, set(self.engines))
         for row in sample_rows:
-            self.assertEqual(row["interface_ignored_residues"], "BMAx1", row)
+            self.assertIn("BMAx1", row["interface_ignored_residues"], row)
+            self.assertIn("V8Px1", row["interface_ignored_residues"], row)
+            self.assertTrue(row["iptm_binder"], f"Empty iptm_binder in {row}")
             float(row["interface_dG"])
             self.assertTrue(row["interface_residues"], row)
             for tok in row["interface_residues"].split(","):
