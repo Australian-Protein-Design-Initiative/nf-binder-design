@@ -43,8 +43,16 @@ process REFOLD_SPEC {
     """
     set -euo pipefail
 
+    # Some design engines (e.g. RosettaFold3 / atomworks) write minimal mmCIFs
+    # without _entity or _entity_poly; gemmi convert reconstructs them for pxm.
+    spec_input='${design}'
+    if ! grep -q '^_entity_poly\\.' '${design}'; then
+        gemmi convert '${design}' _refold_spec_input.cif
+        spec_input='_refold_spec_input.cif'
+    fi
+
     pxm gen-input \\
-        -i '${design}' \\
+        -i "\${spec_input}" \\
         -it cif \\
         -ot af3 \\
         -ns 1 \\
