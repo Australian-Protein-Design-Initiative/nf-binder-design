@@ -21,9 +21,25 @@ def load_tsv(path: Path) -> List[Dict[str, str]]:
         return list(csv.DictReader(handle, delimiter="\t"))
 
 
+def _read_structure(cif_path: Path) -> gemmi.Structure:
+    """Read an mmCIF structure, filling default occupancy when an engine omits it."""
+    st = gemmi.read_structure(str(cif_path))
+    if len(st) > 0:
+        return st
+    doc = gemmi.cif.read_file(str(cif_path))
+    block = doc.sole_block()
+    atom_site = block.get_mmcif_category("_atom_site.")
+    if atom_site and "occupancy" not in atom_site and atom_site.get("id"):
+        # OpenFold3's biotite writer omits _atom_site.occupancy, which causes gemmi to skip models.
+        atom_site["occupancy"] = ["1.0"] * len(atom_site["id"])
+        block.set_mmcif_category("_atom_site.", atom_site)
+        st = gemmi.make_structure_from_block(block)
+    return st
+
+
 def chain_summary(cif_path: Path) -> Dict[str, Tuple[int, List[str]]]:
     """Return {chain_id: (residue_count, [residue_names])} for model 0 of a structure."""
-    st = gemmi.read_structure(str(cif_path))
+    st = _read_structure(cif_path)
     model = st[0]
     return {
         chain.name: (len(chain), [res.name for res in chain])
@@ -33,7 +49,7 @@ def chain_summary(cif_path: Path) -> Dict[str, Tuple[int, List[str]]]:
 
 def chain_sequence(cif_path: Path, chain_id: str) -> str:
     """Return the one-letter polymer sequence observed in model 0 for chain_id."""
-    st = gemmi.read_structure(str(cif_path))
+    st = _read_structure(cif_path)
     chain = st[0][chain_id]
     return gemmi.one_letter_code([res.name for res in chain])
 
@@ -50,7 +66,7 @@ def closest_atom_distance(
     resnum2: Optional[int] = None,
 ) -> float:
     """Measure shortest Euclidean distance (A) between matching atom pairs in model 0."""
-    st = gemmi.read_structure(str(cif_path))
+    st = _read_structure(cif_path)
     model = st[0]
     c1 = model[chain1]
     c2 = model[chain2]
