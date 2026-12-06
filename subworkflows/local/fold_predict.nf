@@ -35,9 +35,9 @@ workflow FOLD_PREDICT {
     methods        // List<String>
     publish_label  // String: prefix for the merged scores file ('' for the only fold run)
     // The whole designed assembly as an AF3 JSON: the non-polymer entities, bonds and
-    // modifications a pair FASTA cannot carry. Handed only to the engines that can fold
-    // them - esmfold2 today - so every other engine is untouched by it. A fold run with
-    // nothing to overlay passes assets/dummy_files/no_fold_spec.json.
+    // modifications a pair FASTA cannot carry. Handed to the engines that can fold them
+    // (esmfold2, esmfold2_fast, af3, protenix), so every other engine is untouched by it.
+    // A fold run with nothing to overlay passes assets/dummy_files/no_fold_spec.json.
     ch_spec
 
     main:
@@ -80,12 +80,12 @@ workflow FOLD_PREDICT {
         ch_scores = ch_scores.mix(ROSETTAFOLD3_FOLD.out.tsv)
     }
     if ('protenix' in methods) {
-        PROTENIX_FOLD(ch_for_protenix, ch_templates, publish_label)
+        PROTENIX_FOLD(ch_for_protenix, ch_templates, ch_spec, publish_label)
         ch_protenix_pred = PROTENIX_FOLD.out.predictions.map { meta, files -> [meta + [fold_tool: 'protenix'], files] }
         ch_scores = ch_scores.mix(PROTENIX_FOLD.out.tsv)
     }
     if ('af3' in methods) {
-        ALPHAFOLD3_FOLD(ch_for_af3, ch_templates, publish_label)
+        ALPHAFOLD3_FOLD(ch_for_af3, ch_templates, ch_spec, publish_label)
         // AF3 and RF3 share *_seed-S_sample-N_model.cif naming, so tag the tool
         // for ENGENS_CLUSTER's collision-free renaming.
         ch_af3_pred = ALPHAFOLD3_FOLD.out.predictions.map { meta, files -> [meta + [fold_tool: 'af3'], files] }

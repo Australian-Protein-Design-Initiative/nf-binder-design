@@ -38,6 +38,7 @@ workflow PROTENIX_FOLD {
     take:
     ch_for_protenix // monomer: tuple(meta, fasta, a3m); multimer: tuple(meta, fasta, [paired...+unpaired...])
     ch_templates // value: FOLD_TEMPLATES directory (or placeholder)
+    ch_spec      // value: REFOLD_SPEC's AF3 JSON, or no_fold_spec.json placeholder
     // publish_label keeps two fold runs that share an output directory apart: the refold
     // folds the complexes and then the binder monomers, and both write their per-engine
     // score table to the same storeDir. Without a label the second overwrites the first,
@@ -48,7 +49,7 @@ workflow PROTENIX_FOLD {
     ch_mono = ch_for_protenix.filter { meta, fasta, msa -> (meta.n_chains ?: 1) == 1 }
     ch_multi = ch_for_protenix.filter { meta, fasta, msa -> (meta.n_chains ?: 1) > 1 }
     GENERATE_PROTENIX_INPUT(ch_mono, ch_templates)
-    GENERATE_PROTENIX_INPUT_COMPLEX(ch_multi, ch_templates)
+    GENERATE_PROTENIX_INPUT_COMPLEX(ch_multi, ch_templates, ch_spec)
     ch_with_json = GENERATE_PROTENIX_INPUT.out.with_json.mix(GENERATE_PROTENIX_INPUT_COMPLEX.out.with_json)
 
     // Via foldParams so --refold_protenix_* overrides these in a design workflow, with

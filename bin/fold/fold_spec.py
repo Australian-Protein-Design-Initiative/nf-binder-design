@@ -112,6 +112,25 @@ def sequences_match(a: str, b: str) -> bool:
     return len(a) == len(b) and all(x == y or "X" in (x, y) for x, y in zip(a, b))
 
 
+def find_subsequence_offset(sub: str, full: str) -> Optional[int]:
+    """0-based start of `sub` inside longer `full` (`X` wildcards), or None if absent/ambiguous."""
+    if not sub or len(sub) >= len(full):
+        return None
+    hits = [
+        i
+        for i in range(len(full) - len(sub) + 1)
+        if sequences_match(sub, full[i : i + len(sub)])
+    ]
+    if len(hits) > 1:
+        log.warning(
+            "spec subsequence (%d aa) matched fold sequence (%d aa) at %d positions %s - "
+            "skipping ambiguous shift",
+            len(sub), len(full), len(hits), hits,
+        )
+        return None
+    return hits[0] if hits else None
+
+
 def _modifications(entity: dict) -> List[Tuple[int, str]]:
     """(1-based position, CCD code) per modification on a polymer entity.
 
@@ -152,6 +171,8 @@ def build_overlay(
 
     overlay = Overlay()
     matched: Dict[str, dict] = {}
+    residue_offsets: Dict[str, int] = {}
+    still_unmatched_runs: List[Tuple[str, str]] = []
     for run_id, sequence in zip(chain_ids, run_sequences):
         for spec_id, entity in proteins:
             if spec_id in matched:
@@ -159,6 +180,25 @@ def build_overlay(
             if sequences_match(str(entity.get("sequence", "")), sequence):
                 overlay.chain_map[spec_id] = run_id
                 matched[spec_id] = entity
+                break
+        else:
+            still_unmatched_runs.append((run_id, sequence))
+
+    # Pass 2: unique subsequence match (--refold_target_fasta extending a cropped construct).
+    for run_id, sequence in still_unmatched_runs:
+        for spec_id, entity in proteins:
+            if spec_id in matched:
+                continue
+            spec_seq = str(entity.get("sequence", ""))
+            offset = find_subsequence_offset(spec_seq, sequence)
+            if offset is not None:
+                overlay.chain_map[spec_id] = run_id
+                matched[spec_id] = entity
+                residue_offsets[spec_id] = offset
+                log.info(
+                    "spec chain %s (%d aa) matched inside fold chain %s (%d aa) at offset +%d",
+                    spec_id, len(spec_seq), run_id, len(sequence), offset,
+                )
                 break
         else:
             overlay.unmatched_run_chains.append(run_id)
@@ -182,7 +222,10 @@ def build_overlay(
     for spec_id, entity in matched.items():
         mods = _modifications(entity)
         if mods:
-            overlay.modifications[overlay.chain_map[spec_id]] = mods
+            shift = residue_offsets.get(spec_id, 0)
+            overlay.modifications[overlay.chain_map[spec_id]] = [
+                (pos + shift, code) for pos, code in mods
+            ]
 
     for bond in spec.get("bondedAtomPairs", []) or []:
         (c1, r1, a1), (c2, r2, a2) = bond
@@ -190,8 +233,14 @@ def build_overlay(
             overlay.dropped_bonds.append(bond)
             continue
         overlay.bonds.append(
-            SpecBond(overlay.chain_map[c1], int(r1), str(a1),
-                     overlay.chain_map[c2], int(r2), str(a2))
+            SpecBond(
+                overlay.chain_map[c1],
+                int(r1) + residue_offsets.get(c1, 0),
+                str(a1),
+                overlay.chain_map[c2],
+                int(r2) + residue_offsets.get(c2, 0),
+                str(a2),
+            )
         )
 
     _report(overlay, proteins, matched)

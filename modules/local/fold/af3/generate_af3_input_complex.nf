@@ -18,6 +18,7 @@ process GENERATE_AF3_INPUT_COMPLEX {
     input:
     tuple val(meta), path(fasta), path(a3ms)
     path templates
+    path spec
 
     output:
     tuple val(meta), path(fasta), path('chain_*_{unpaired,paired}.a3m'), path('af3_input.json'), emit: with_json
@@ -48,6 +49,7 @@ process GENERATE_AF3_INPUT_COMPLEX {
     done""" \
         : 'true'
     def seeds = (meta.af3_seeds ?: [meta.af3_seed]).join(' ')
+    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}'"
     """
     set -euo pipefail
     ${render_paired}
@@ -60,6 +62,7 @@ process GENERATE_AF3_INPUT_COMPLEX {
         --seed ${seeds} \\
         ${mode_args} \\
         ${templates_arg} \\
+        ${spec_arg} \\
         -o af3_input.json
     """
 }

@@ -153,3 +153,141 @@ def test_an_empty_spec_is_an_empty_overlay():
     ov = mod.build_overlay({"sequences": []}, [TARGET_1, OTHER_BINDER])
     assert not ov
     assert ov.unmatched_run_chains == ["A", "B"]
+
+
+def test_subsequence_match_shifts_bonds_and_modifications():
+    mod = _load()
+    full_target = "ZZZZZ" + TARGET_1 + "WWWW"
+    spec = {
+        "sequences": [
+            {
+                "protein": {
+                    "id": "A",
+                    "sequence": "MKNYTFRCLQMSSFANRCLQX",
+                    "modifications": [{"ptmType": "SEP", "ptmPosition": 21}],
+                }
+            },
+            {"protein": {"id": "B", "sequence": DESIGN_BINDER}},
+            {"ligand": {"id": "E", "ccdCodes": ["NAG", "NAG"]}},
+        ],
+        "bondedAtomPairs": [
+            [["A", 3, "ND2"], ["E", 1, "C1"]],
+            [["A", 8, "SG"], ["A", 19, "SG"]],
+        ],
+    }
+    ov = mod.build_overlay(spec, [full_target, OTHER_BINDER])
+    assert ov.chain_map["A"] == "A"
+    assert ov.unmatched_run_chains == ["B"]
+    assert ov.modifications == {"A": [(26, "SEP")]}
+    assert [(b.chain_id1, b.res1, b.atom1, b.chain_id2, b.res2, b.atom2) for b in ov.bonds] == [
+        ("A", 8, "ND2", "C", 1, "C1"),
+        ("A", 13, "SG", "A", 24, "SG"),
+    ]
+
+
+def test_ambiguous_repeated_subsequence_is_not_shifted():
+    mod = _load()
+    repeat_unit = "ACDEFGHIKL"
+    spec = {
+        "sequences": [
+            {"protein": {"id": "A", "sequence": repeat_unit}},
+            {"ligand": {"id": "E", "ccdCodes": ["NAG"]}},
+        ],
+        "bondedAtomPairs": [[["A", 2, "ND2"], ["E", 1, "C1"]]],
+    }
+    ov = mod.build_overlay(spec, [repeat_unit + repeat_unit])
+    assert "A" not in ov.chain_map
+    assert ov.unmatched_spec_chains == ["A"]
+    assert len(ov.dropped_bonds) == 1
+
+
+def _load_bin_fold(name: str):
+    bin_fold = str(Path(__file__).resolve().parents[2] / "bin" / "fold")
+    if bin_fold not in sys.path:
+        sys.path.insert(0, bin_fold)
+    return importlib.import_module(name)
+
+
+def test_make_af3_input_with_and_without_spec(tmp_path):
+    import json
+
+    make_af3 = _load_bin_fold("make_af3_input")
+    fasta = tmp_path / "pair.fasta"
+    fasta.write_text(f">t\n{'ZZZZZ' + TARGET_1}\n>b\n{OTHER_BINDER}\n")
+    spec = {
+        "sequences": [
+            {
+                "protein": {
+                    "id": "A",
+                    "sequence": "MKNYTFRCLQMSSFANRCLQX",
+                    "modifications": [{"ptmType": "SEP", "ptmPosition": 21}],
+                }
+            },
+            {"dna": {"id": "C", "sequence": "GATTACA"}},
+            {"ligand": {"id": "E", "ccdCodes": ["NAG", "NAG"]}},
+        ],
+        "bondedAtomPairs": [[["A", 3, "ND2"], ["E", 1, "C1"]]],
+    }
+    spec_path = tmp_path / "spec.json"
+    spec_path.write_text(json.dumps(spec))
+
+    plain = make_af3.make_af3_input(fasta, "job", tmp_path, seed=42)
+    assert len(plain["sequences"]) == 2
+    assert "bondedAtomPairs" not in plain
+
+    with_spec = make_af3.make_af3_input(fasta, "job", tmp_path, seed=42, spec_path=spec_path)
+    assert len(with_spec["sequences"]) == 4
+    assert with_spec["sequences"][0]["protein"]["modifications"] == [
+        {"ptmType": "SEP", "ptmPosition": 26}
+    ]
+    assert with_spec["sequences"][2] == {"dna": {"id": "C", "sequence": "GATTACA"}}
+    assert with_spec["sequences"][3] == {"ligand": {"id": "D", "ccdCodes": ["NAG", "NAG"]}}
+    assert with_spec["bondedAtomPairs"] == [[["A", 8, "ND2"], ["D", 1, "C1"]]]
+
+
+def test_make_protenix_input_with_and_without_spec(tmp_path):
+    import json
+
+    make_px = _load_bin_fold("make_protenix_input")
+    fasta = tmp_path / "pair.fasta"
+    fasta.write_text(f">t\n{'ZZZZZ' + TARGET_1}\n>b\n{OTHER_BINDER}\n")
+    spec = {
+        "sequences": [
+            {
+                "protein": {
+                    "id": "A",
+                    "sequence": "MKNYTFRCLQMSSFANRCLQX",
+                    "modifications": [{"ptmType": "SEP", "ptmPosition": 21}],
+                }
+            },
+            {"dna": {"id": "C", "sequence": "GATTACA"}},
+            {"ligand": {"id": "E", "ccdCodes": ["NAG", "NAG"]}},
+        ],
+        "bondedAtomPairs": [[["A", 3, "ND2"], ["E", 1, "C1"]]],
+    }
+    spec_path = tmp_path / "spec.json"
+    spec_path.write_text(json.dumps(spec))
+
+    plain = make_px.make_protenix_input(fasta, "job", out_dir=tmp_path)
+    assert len(plain["sequences"]) == 2
+    assert "covalent_bonds" not in plain
+
+    with_spec = make_px.make_protenix_input(fasta, "job", out_dir=tmp_path, spec_path=spec_path)
+    assert len(with_spec["sequences"]) == 4
+    assert with_spec["sequences"][0]["proteinChain"]["modifications"] == [
+        {"ptmType": "CCD_SEP", "ptmPosition": 26}
+    ]
+    assert with_spec["sequences"][2] == {"dnaSequence": {"sequence": "GATTACA", "count": 1}}
+    assert with_spec["sequences"][3] == {"ligand": {"ligand": "CCD_NAG_NAG", "count": 1}}
+    assert with_spec["covalent_bonds"] == [
+        {
+            "entity1": "1",
+            "copy1": 1,
+            "position1": "8",
+            "atom1": "ND2",
+            "entity2": "4",
+            "copy2": 1,
+            "position2": "1",
+            "atom2": "C1",
+        }
+    ]

@@ -48,6 +48,11 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
+_HERE = str(Path(__file__).resolve().parent)
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
+from fold_spec import build_overlay
 from make_af3_input import CHAIN_IDS, chain_templates
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s", stream=sys.stderr)
@@ -115,6 +120,10 @@ def _match_per_chain(paths: Optional[List[Path]], n_seq: int, flag: str) -> Opti
 TEMPLATE_DIR_NAME = "protenix_templates"
 
 
+def _ccd_prefix(code: str) -> str:
+    return code if code.startswith("CCD_") else f"CCD_{code}"
+
+
 def make_protenix_input(
     fasta_path: Path,
     name: str,
@@ -123,10 +132,15 @@ def make_protenix_input(
     out_dir: Path = Path("."),
     templates_dir: Optional[Path] = None,
     template_chains: Optional[List[str]] = None,
+    spec_path: Optional[Path] = None,
 ) -> dict:
     sequences = parse_fasta_records(fasta_path)
     if not sequences:
         raise ValueError(f"No FASTA records found in {fasta_path}")
+
+    overlay = None
+    if spec_path is not None and spec_path.exists() and spec_path.stat().st_size > 0:
+        overlay = build_overlay(json.loads(spec_path.read_text()), sequences)
 
     n = len(sequences)
     unpaired = _match_per_chain(unpaired_a3m_paths, n, "--a3m")
@@ -134,6 +148,7 @@ def make_protenix_input(
 
     (out_dir / TEMPLATE_DIR_NAME).mkdir(parents=True, exist_ok=True)
     entries = []
+    chain_to_entity_id = {}
     for i, seq in enumerate(sequences):
         protein_chain = {"sequence": seq, "count": 1}
         # Basename so fold.nf can overwrite the staged a3m in-task (MSA
@@ -146,15 +161,52 @@ def make_protenix_input(
             _check_query(paired[i], seq, i)
             protein_chain["pairedMsaPath"] = paired[i].name
         cid = CHAIN_IDS[i]
+        chain_to_entity_id[cid] = len(entries) + 1
         templates = chain_templates(templates_dir, seq) if (not template_chains or cid in template_chains) else []
         if templates:
             rel = f"{TEMPLATE_DIR_NAME}/chain_{cid}.json"
             (out_dir / rel).write_text(json.dumps(templates))
             protein_chain["templatesPath"] = rel
             log.info("chain %s: %d template(s)", cid, len(templates))
+        if overlay is not None and cid in overlay.modifications:
+            protein_chain["modifications"] = [
+                {"ptmType": _ccd_prefix(code), "ptmPosition": pos}
+                for pos, code in overlay.modifications[cid]
+            ]
         entries.append({"proteinChain": protein_chain})
 
-    return {"name": name, "sequences": entries}
+    if overlay is not None:
+        for ent in overlay.entities:
+            chain_to_entity_id[ent.chain_id] = len(entries) + 1
+            if ent.kind == "ligand":
+                lig_val = "CCD_" + "_".join(ent.ccd_codes) if ent.ccd_codes else ent.smiles
+                entries.append({"ligand": {"ligand": lig_val, "count": 1}})
+            elif ent.kind in ("dna", "rna"):
+                key = "dnaSequence" if ent.kind == "dna" else "rnaSequence"
+                nuc = {"sequence": ent.sequence, "count": 1}
+                if ent.modifications:
+                    nuc["modifications"] = [
+                        {"modificationType": _ccd_prefix(code), "basePosition": pos}
+                        for pos, code in ent.modifications
+                    ]
+                entries.append({key: nuc})
+
+    result = {"name": name, "sequences": entries}
+    if overlay is not None and overlay.bonds:
+        result["covalent_bonds"] = [
+            {
+                "entity1": str(chain_to_entity_id[b.chain_id1]),
+                "copy1": 1,
+                "position1": str(b.res1),
+                "atom1": b.atom1,
+                "entity2": str(chain_to_entity_id[b.chain_id2]),
+                "copy2": 1,
+                "position2": str(b.res2),
+                "atom2": b.atom2,
+            }
+            for b in overlay.bonds
+        ]
+    return result
 
 
 def main() -> int:
@@ -176,6 +228,7 @@ def main() -> int:
     )
     parser.add_argument("--templates-dir", dest="templates_dir", default=None, help="Matched-templates directory (bin/fold/match_templates.py)")
     parser.add_argument("--template-chains", dest="template_chains", nargs="+", default=None, help="Chain ID(s) that may be templated (default: all)")
+    parser.add_argument("--spec", default=None, help="Optional AF3 folding-spec JSON to overlay non-polymer entities and bonds")
     parser.add_argument("-o", "--output", required=True, help="Output JSON path")
     args = parser.parse_args()
 
@@ -189,6 +242,7 @@ def main() -> int:
         out_dir=out_path.parent,
         templates_dir=Path(args.templates_dir) if args.templates_dir else None,
         template_chains=args.template_chains,
+        spec_path=Path(args.spec) if args.spec else None,
     )
     # protenix pred's `-i` input is a JSON list of jobs, even for a single job
     # (see runner/inference.py's infer_predict: `if not isinstance(json_data, list)...`).
