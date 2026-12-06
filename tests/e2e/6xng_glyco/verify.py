@@ -27,7 +27,10 @@ class Verify6XngGlycoE2E(unittest.TestCase):
 
     def test_refold_spec_and_inherited_bonds(self) -> None:
         spec, bonds, drops, bond_check, dropped_txt = check_spec_dir(self._method_dir() / "refold" / "input")
-        self.assertEqual(dropped_txt, "")
+        if "openfold3" in self.engines:
+            self.assertTrue(dropped_txt, "Expected dropped_chains.txt to record openfold3 glycan drop")
+        else:
+            self.assertEqual(dropped_txt, "")
         self.assertEqual(drops.get("dropped"), [])
         self.assertEqual(bond_check.get("errors"), [])
 
@@ -76,6 +79,15 @@ class Verify6XngGlycoE2E(unittest.TestCase):
                 self.assertEqual(summary["B"][0], 113, cif_path.name)
                 self.assertEqual(summary["C"][0], 111, cif_path.name)
                 self.assertTrue(70 <= summary["D"][0] <= 110, cif_path.name)
+                if engine == "openfold3":
+                    self.assertEqual(len(summary), 5, f"{cif_path.name}: {summary}")
+                    lig_chains = [cid for cid in summary if cid not in ("A", "B", "C", "D")]
+                    self.assertEqual(len(lig_chains), 1, f"{cif_path.name}: {summary}")
+                    self.assertEqual(summary[lig_chains[0]][1], ["V8P"], cif_path.name)
+                    for _, rnames in summary.values():
+                        self.assertNotIn("NAG", rnames, cif_path.name)
+                        self.assertNotIn("BMA", rnames, cif_path.name)
+                    continue
                 self.assertEqual(summary["E"][1], ["NAG", "NAG"], cif_path.name)
                 self.assertEqual(summary["F"][1], ["NAG", "NAG"], cif_path.name)
                 self.assertEqual(summary["G"][1], ["NAG", "NAG", "BMA"], cif_path.name)
@@ -104,7 +116,8 @@ class Verify6XngGlycoE2E(unittest.TestCase):
         self.assertTrue(sample_rows)
         self.assertEqual({r["tool"] for r in sample_rows}, set(self.engines))
         for row in sample_rows:
-            self.assertEqual(row["interface_ignored_residues"], "BMAx1", row)
+            expected_ignored = "" if row["tool"] == "openfold3" else "BMAx1"
+            self.assertEqual(row["interface_ignored_residues"], expected_ignored, row)
             self.assertTrue(row["iptm_binder"], f"Empty iptm_binder in {row}")
             float(row["interface_dG"])
             self.assertTrue(row["interface_residues"], row)
@@ -120,7 +133,7 @@ def main() -> None:
     parser.add_argument("outdir", type=Path, help="Published results directory.")
     parser.add_argument(
         "--engines",
-        default="esmfold2,esmfold2_fast,af3,protenix",
+        default="esmfold2,esmfold2_fast,af3,protenix,openfold3",
         help="Comma-separated refold engines expected in predictions and scores.",
     )
     args = parser.parse_args()
