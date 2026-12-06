@@ -17,9 +17,13 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-_IPSAE2_DIR = str(Path(__file__).resolve().parent.parent / "ipsae2")
-if _IPSAE2_DIR not in sys.path:
-    sys.path.insert(0, _IPSAE2_DIR)
+# TODO: bin/ipsae2 is a temporary vendor fallback until ipsae2 (with the multi-residue
+# nonpolymer glycan patch in bin/ipsae2/ipsae/readers.py) is installed into the
+# nf-binder-design-utils container alongside our PXMeter fork. Appended rather than
+# prepended so a container-installed ipsae2 takes precedence once present.
+_IPSAE2_DIR = Path(__file__).resolve().parent.parent / "ipsae2"
+if _IPSAE2_DIR.is_dir() and str(_IPSAE2_DIR) not in sys.path:
+    sys.path.append(str(_IPSAE2_DIR))
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s", stream=sys.stderr)
 log = logging.getLogger(__name__)
