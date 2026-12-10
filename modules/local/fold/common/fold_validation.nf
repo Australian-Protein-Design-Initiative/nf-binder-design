@@ -166,9 +166,9 @@ List foldValidationValidate(params, List methods, Map opts = [:]) {
                 "is used (batches use seed, seed+1, ...)."
             )
         }
-        if (!(params.esmfold2_kernel_backend in ['fused', 'cuequivariance', 'none'])) {
+        if (!(params.esmfold2_kernel_backend in ['fused', 'fast', 'none'])) {
             errors << (
-                "--esmfold2_kernel_backend must be fused, cuequivariance or none " +
+                "--esmfold2_kernel_backend must be fused, fast or none " +
                 "(got '${params.esmfold2_kernel_backend}')"
             )
         }

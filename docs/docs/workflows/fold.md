@@ -445,13 +445,15 @@ under `/models/chai`, so no download or weights flag is needed.
 
 ## ESMFold2
 
-ESMFold2 provides two engines through the `esm` package (v3.4.1.post1).
-Select either or both, e.g. `--methods esmfold2,esmfold2_fast` to compare them:
+ESMFold2 provides two engines through the `esm` package (v3.5.1, ESMFold2.1).
+ESMFold2.1 retrains the confidence head, so pLDDT on disordered regions is
+lower than ESMFold2; the rest of the weights match. Select either or both,
+e.g. `--methods esmfold2,esmfold2_fast` to compare them:
 
 | Method | Checkpoint | Container | MSA |
 |--------|------------|-----------|-----|
-| `esmfold2` | `biohub/ESMFold2` | `esmfold2:3.4.1.post1_nv-cuda13_full_weights` | Yes (multimers paired by ESMFold2 itself) |
-| `esmfold2_fast` | `biohub/ESMFold2-Fast` | `esmfold2:3.4.1.post1_nv-cuda13_fast_weights` | None: folds from sequence alone |
+| `esmfold2` | `biohub/ESMFold2.1` | `esmfold2.1:3.5.1_nv-cuda13_full_weights` | Yes (multimers paired by ESMFold2 itself) |
+| `esmfold2_fast` | `biohub/ESMFold2.1-Fast` | `esmfold2.1:3.5.1_nv-cuda13_fast_weights` | None: folds from sequence alone |
 
 - Weights (including the ESMC-6B language-model encoder) are baked into each
   container, so weights are not downloaded at run time. `--esmfold2_weights_dir`
@@ -466,9 +468,10 @@ Select either or both, e.g. `--methods esmfold2,esmfold2_fast` to compare them:
   `esmfold2_fast`.
 - The `esm` package provides no command-line interface, so the pipeline calls its
   Python API through `bin/fold/run_esmfold2.py`.
-- `--esmfold2_kernel_backend` (`fused` default, `cuequivariance`, or `none`):
-  `fused` is roughly 3.5x faster and falls back to the reference path
-  if Triton is unavailable.
+- `--esmfold2_kernel_backend` (`fused` default, `fast`, or `none`):
+  `fused` is the bit-exact Triton path, `fast` adds approximate Triton
+  kernels, and `none` is the PyTorch reference path. This is the kernel
+  inside either checkpoint, not the `esmfold2_fast` engine.
 - The options below are shared by both engines (`--esmfold2_msa_max_depth`
   only affects `esmfold2`). `--esmfold2_batch_size` sets diffusion samples per job; `--n_predictions`
   splits across jobs as for the other diffusion engines. `--esmfold2_seeds`

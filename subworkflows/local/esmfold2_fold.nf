@@ -6,7 +6,7 @@ Consumes the same MSA bundle as PROTENIX_FOLD / ALPHAFOLD3_FOLD / OPENFOLD3_FOLD
 monomer (meta, fasta, a3m); multimer (meta, fasta, [paired...+unpaired...]).
 Multimers go through GENERATE_ESMFOLD2_INPUT_COMPLEX to get key=<taxid> headers;
 monomers need no pairing, so their a3m is passed straight through.
-esmfold2_fast (biohub/ESMFold2-Fast) has no MSA encoder: FOLD_MSA hands it a
+esmfold2_fast (biohub/ESMFold2.1-Fast) has no MSA encoder: FOLD_MSA hands it a
 placeholder instead of an MSA and it always folds from sequence alone. Each tool
 gets its own process alias so the configs can give them different containers.
 
@@ -69,7 +69,7 @@ workflow ESMFOLD2_FOLD {
 
     def is_fast = tool == 'esmfold2_fast'
     def single_sequence = is_fast || foldParams(params, 'esmfold2_single_sequence')
-    def hf_model = is_fast ? 'biohub/ESMFold2-Fast' : 'biohub/ESMFold2'
+    def hf_model = is_fast ? 'biohub/ESMFold2.1-Fast' : 'biohub/ESMFold2.1'
 
     // Only multimers with real MSAs need the key= pairing render; in
     // single-sequence mode FOLD_MSA hands over a placeholder instead of per-chain

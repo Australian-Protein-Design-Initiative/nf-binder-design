@@ -3,9 +3,10 @@
 // ships no CLI, so this drives the documented Python API through
 // bin/fold/run_esmfold2.py (see that script for the output layout).
 //
-// Weights are baked into the images under /weights/huggingface: biohub/ESMFold2
-// (~25 GB incl. the ESMC-6B encoder) in _full_weights, biohub/ESMFold2-Fast in
-// _fast_weights. --esmfold2_weights_dir points at an external HF cache instead.
+// Weights are baked into the images under /weights/huggingface: biohub/ESMFold2.1
+// (~26 GB, ESMC bundled in the checkpoint) in _full_weights, biohub/ESMFold2.1-Fast
+// in _fast_weights. The images set HF_HUB_OFFLINE, so the repo id has to be one
+// of those two. --esmfold2_weights_dir points at an external HF cache instead.
 include { foldNamingFlatPrefix; foldNamingIsModelStructure } from '../common/fold_naming'
 include { foldParams } from '../common/fold_params'
 
@@ -14,7 +15,7 @@ process ESMFOLD2 {
 
     tag "${meta.id}${meta.fold_batch ? " batch${meta.fold_batch}" : ''}${meta.msa_depth_tag ? " msa${meta.msa_depth_tag}" : ''}"
 
-    container "ghcr.io/australian-protein-design-initiative/containers/esmfold2:3.4.1.post1_nv-cuda13_${meta.esmfold2_tool == 'esmfold2_fast' ? 'fast' : 'full'}_weights"
+    container "ghcr.io/australian-protein-design-initiative/containers/esmfold2.1:3.5.1_nv-cuda13_${meta.esmfold2_tool == 'esmfold2_fast' ? 'fast' : 'full'}_weights"
 
     publishDir(
         path: { "${params.outdir}/${params.fold_publish_dir ?: 'fold'}/${meta.esmfold2_tool}" },

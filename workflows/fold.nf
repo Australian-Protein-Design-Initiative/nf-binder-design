@@ -176,7 +176,7 @@ workflow FOLD {
             --chai1_num_diffn_timesteps         Diffusion steps [default: Chai-1's own, 200]
 
             ESMFold2 (--methods includes esmfold2 and/or esmfold2_fast; weights are bundled in the containers).
-            esmfold2 is MSA-conditioned (biohub/ESMFold2); esmfold2_fast (biohub/ESMFold2-Fast) always folds
+            esmfold2 is MSA-conditioned (biohub/ESMFold2.1); esmfold2_fast (biohub/ESMFold2.1-Fast) always folds
             from sequence alone. The options below apply to both unless noted.
             --esmfold2_weights_dir              External HF cache dir (HF_HOME) instead of the in-image weights [default: unset]
             --esmfold2_batch_size               Samples per ESMFold2 job (num_diffusion_samples)
@@ -185,7 +185,7 @@ workflow FOLD {
             --esmfold2_num_loops                Trunk loops [default: esm's own, 20]
             --esmfold2_num_sampling_steps       Diffusion steps [default: esm's own, 200]
             --esmfold2_msa_max_depth            esmfold2 MSA rows kept per loop [default: esm's own, 1024]
-            --esmfold2_kernel_backend           fused (default), cuequivariance or none
+            --esmfold2_kernel_backend           fused (default), fast or none
 
             MSA subsample:
             --msa_subsample                     false (default), true (CF-random depths), or custom list

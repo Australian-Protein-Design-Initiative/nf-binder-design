@@ -6,14 +6,15 @@
 """
 ESMFold2 structure prediction driver for fold.nf's ESMFOLD2_FOLD.
 
-The `esm` package (3.4.1.post1) ships NO command-line entry point - no
+The `esm` package (3.5.1) ships NO command-line entry point - no
 `[project.scripts]`, no `__main__.py` - so unlike every other fold.nf engine this
 one is driven by our own script around the documented Python API:
 
-    model = EsmFold2Model.from_pretrained("biohub/ESMFold2", device="cuda").eval()
+    model = EsmFold2Model.from_pretrained("biohub/ESMFold2.1", device="cuda").eval()
     result = ESMFold2InputBuilder().fold(model, spi, num_diffusion_samples=N, seed=S)
 
-Conventions this script has to honour (esm 3.4.1.post1):
+Conventions this script has to honour (esm 3.5.1; the fold API is unchanged
+from 3.4.1.post1):
   - MULTIMER PAIRING IS DONE BY THE LIBRARY. We pass one a3m per chain and it
     builds the paired + block-diagonal layout itself, reading `key=<taxid>` from
     each hit header (models/esmfold2/paired_msa.py). Render those headers with
@@ -25,7 +26,7 @@ Conventions this script has to honour (esm 3.4.1.post1):
     x token matrix in Angstroms, and result.pde / .num_tokens are never
     populated by decode().
   - The `-Fast` checkpoint has no MSA encoder and silently IGNORES MSAs, so MSA
-    runs need the full `biohub/ESMFold2` (see --model).
+    runs need the full `biohub/ESMFold2.1` (see --model).
 
 --seed takes a list, and each seed is folded in turn with the model already
 resident. Several seeds in one invocation is how a run gets independent replicates
@@ -235,7 +236,7 @@ def main() -> int:
         "--single-sequence", action="store_true",
         help="Ignore --a3m and fold from sequence alone (ESMFold2's single-sequence mode).",
     )
-    p.add_argument("--model", default="biohub/ESMFold2", help="HuggingFace repo id or local snapshot dir.")
+    p.add_argument("--model", default="biohub/ESMFold2.1", help="HuggingFace repo id or local snapshot dir.")
     p.add_argument(
         "--seed", default="42",
         help="Seed, or a comma-separated list of them. Each is folded in turn with the "
@@ -246,8 +247,8 @@ def main() -> int:
     p.add_argument("--num-sampling-steps", type=int, help="esm default: 200")
     p.add_argument("--msa-max-depth", type=int, help="Rows kept per loop; esm default: 1024")
     p.add_argument(
-        "--kernel-backend", default="fused", choices=["fused", "cuequivariance", "none"],
-        help="model.set_kernel_backend(); 'fused' falls back to the reference path without Triton.",
+        "--kernel-backend", default="fused", choices=["fused", "fast", "none"],
+        help="model.set_kernel_backend(); fused is bit-exact Triton, fast adds approximate kernels, none is the reference path.",
     )
     p.add_argument("--esmc-precision", default="bf16", choices=["bf16", "fp32", "fp8"])
     p.add_argument("--chunk-size", type=int, help="model.set_chunk_size(); esm default 64, 0 disables chunking.")
@@ -273,7 +274,7 @@ def main() -> int:
     if n_with_msa and "fast" in str(args.model).lower():
         log.warning(
             "--model %s looks like the -Fast checkpoint, which has no MSA encoder and "
-            "IGNORES MSAs silently. Use biohub/ESMFold2 for MSA runs.", args.model
+            "IGNORES MSAs silently. Use biohub/ESMFold2.1 for MSA runs.", args.model
         )
 
     import torch
