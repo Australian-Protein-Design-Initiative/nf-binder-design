@@ -60,8 +60,7 @@
       "0.0":
         - select: "sel('*/BINDER')"
 
-    # Site 1 hotspots, unchanged from the BindCraft2 arms: CD1d alpha1 outer face plus the
-    # TCR-alpha framework across the junction.
+    # Hotspots: CD1d alpha1 outer face plus the TCR-alpha framework across the junction.
     C_HOT:
       "true":
         - select: "sel('A/*/60')"
