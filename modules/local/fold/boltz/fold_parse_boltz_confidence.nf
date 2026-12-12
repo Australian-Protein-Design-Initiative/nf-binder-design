@@ -9,6 +9,12 @@
 // unconditionally in boltz.nf, once per sample); for a monomer fold there are
 // no chain pairs, so the merge is a no-op (Type==min row absent).
 //
+// The seed is a channel value rather than a meta key on purpose: meta is part of the
+// BOLTZ task hash, so adding a key there would re-run every GPU prediction to record a
+// number the prediction already used. Boltz is one of only two engines that needs it
+// passed at all - every engine but Boltz and AF2 writes the seed into its own sample
+// names, and bin/fold/parse_fold_confidence.py reads it back out of them.
+//
 // The 'pae' column comes from the sample's pae_*.npz rather than the confidence
 // JSON, which has no PAE in it: without that the summariser's pae_mean was blank
 // for Boltz while every other engine filled it.
@@ -18,7 +24,7 @@ process FOLD_PARSE_BOLTZ_CONFIDENCE {
     container 'ghcr.io/australian-protein-design-initiative/containers/nf-binder-design-utils:0.1.8'
 
     input:
-    tuple val(meta), val(model), val(original_file), val(predictions_file), path(json_file), path(ipsae_tsv), path(pae_npz)
+    tuple val(meta), val(model), val(seed), val(original_file), val(predictions_file), path(json_file), path(ipsae_tsv), path(pae_npz)
 
     output:
     stdout
@@ -38,6 +44,7 @@ process FOLD_PARSE_BOLTZ_CONFIDENCE {
         --json "${json_file}" \
         --id "${meta.id}" \
         --model "${model}" \
+        --seed "${seed}" \
         --batch "${meta.fold_batch ?: ''}" \
         --msa-depth "${meta.msa_depth_tag ?: ''}" \
         --original-file "${original_file}" \

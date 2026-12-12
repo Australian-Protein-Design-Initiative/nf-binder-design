@@ -45,6 +45,7 @@ import argparse
 import csv
 import json
 import logging
+import re
 import string
 import sys
 
@@ -53,7 +54,7 @@ import sys
 # --n_predictions batches and --msa_subsample depth jobs; blank when fold.nf
 # ran a single, unbatched, full-depth job.
 COLUMNS = [
-    "tool", "id", "model", "batch", "msa_depth", "original_file", "predictions_file",
+    "tool", "id", "model", "seed", "batch", "msa_depth", "original_file", "predictions_file",
     "ranking_score", "ptm", "iptm", "plddt", "pae", "pde", "has_clash",
     "ipsae", "ipsae_d0chn", "ipsae_d0dom", "pdockq", "pdockq2", "lis",
     "iptm_binder", "ipsae2",
@@ -409,11 +410,30 @@ def _fmt(v):
     return str(v)
 
 
+def seed_from_model(model):
+    """The seed an engine wrote into its own sample label, or "" if it wrote none.
+
+    Every engine but Boltz and AF2 names each sample seed-<S>_sample-<N> (rf3, af3)
+    or seed_<S>_sample_<N> (openfold3, chai1, esmfold2, protenix via
+    foldNamingProtenixSeedBit). That label is per-structure, so it stays correct for a
+    job handed a whole seed list, where the job-level --seed is the list rather than
+    this sample's seed.
+
+    Anchored on the whole label: when an engine's label cannot be parsed the subworkflows
+    fall back to the file stem, which starts with the design id, and an id of
+    "x_seed_7_binder" would otherwise be read as seed 7.
+    """
+    m = re.match(r"seed[-_](\d+)_sample[-_]\d+$", model or "")
+    return m.group(1) if m else ""
+
+
 def main():
     p = argparse.ArgumentParser(description="Parse a fold prediction's confidence to a normalized TSV row")
     p.add_argument("--tool", required=True, choices=list(PARSERS))
     p.add_argument("--id", required=True)
     p.add_argument("--model", required=True, help="per-structure index label")
+    p.add_argument("--seed", default="", help="seed this prediction job ran with; used only "
+                   "when the engine's sample label does not already carry one (Boltz, AF2)")
     p.add_argument("--batch", default="", help="fold.nf batch index (meta.fold_batch / af2_run); blank if unbatched")
     p.add_argument("--msa-depth", default="", help="fold.nf MSA subsample depth tag (meta.msa_depth_tag); blank if full-depth")
     p.add_argument("--original-file", default="", help="engine-native structure filename")
@@ -440,6 +460,7 @@ def main():
         "tool": args.tool,
         "id": args.id,
         "model": args.model,
+        "seed": seed_from_model(args.model) or args.seed,
         "batch": args.batch,
         "msa_depth": args.msa_depth,
         "original_file": args.original_file,

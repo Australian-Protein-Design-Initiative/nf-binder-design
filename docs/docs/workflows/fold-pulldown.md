@@ -203,6 +203,7 @@ complex it came from, written to `complex_rmsd.tsv`:
 | `id` | The binder, named after the complex it came from |
 | `target` | Which target this row was folded against. With several targets a binder has one row each, and this is what tells them apart |
 | `tool`, `batch`, `model` | Which engine, seed job and sample the row describes |
+| `seed` | The seed that produced this structure. Blank only where the engine's seed was left unpinned (`--rf3_seed` / `--protenix_seeds` / `--chai1_seeds` unset, or `--boltz_seed false` / `--af2_random_seed false`) |
 | `target_aligned_binder_rmsd_all` | Superimpose on the target, then score the binder. The pose metric |
 | `target_aligned_binder_tm_score_all` | TM-score for the same comparison |
 | `target_aligned_binder_dockq` | DockQ for the predicted interface against the reference. The usual reading is <0.23 incorrect, 0.23-0.49 acceptable, 0.49-0.80 medium, >=0.80 high |

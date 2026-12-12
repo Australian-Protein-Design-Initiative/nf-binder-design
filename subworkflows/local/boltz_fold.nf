@@ -64,8 +64,14 @@ workflow BOLTZ_FOLD {
     // Via foldParams so a refolding workflow can namespace these away from its own
     // same-named design-time parameters (see modules/local/fold/common/fold_params.nf).
     def batches = foldPredictionBatches(foldParams(params, 'boltz_batch_size'), 5, foldParams(params, 'n_predictions'))
+    // Boltz writes nothing about the seed into its output file names - every other
+    // engine does - so an unpinned seed could never be recorded against the structures
+    // it produced. conf/fold_stack_common.config therefore pins one by default, and it
+    // travels to the score table as the `seed` column below. `--boltz_seed false` opts
+    // back out (Boltz draws its own, and the seed column is blank).
+    // Tested for null/Boolean rather than truthiness so that seed 0 is a seed.
     def boltz_seed = foldParams(params, 'boltz_seed')
-    def base_seed = boltz_seed ? (boltz_seed as int) : null
+    def base_seed = (boltz_seed == null || boltz_seed instanceof Boolean) ? null : (boltz_seed as int)
 
     ch_boltz_input = ch_yaml.flatMap { meta, yaml, msa ->
         def n_seq = msaSubsampleIsEnabled(foldParams(params, 'msa_subsample')) \
@@ -126,6 +132,9 @@ workflow BOLTZ_FOLD {
         .join(BOLTZ.out.ipsae_tsv)
         .join(BOLTZ.out.pae_npz)
         .flatMap { meta, jsons, ipsae_tsvs, pae_npzs ->
+            // Boltz seeds every sample in the job alike, so all of a job's rows carry
+            // the job's seed; the model index is what tells them apart.
+            def seed = meta.boltz_seed != null ? meta.boltz_seed : ''
             def files = (jsons instanceof List) ? jsons : [jsons]
             def ipsae_files = (ipsae_tsvs instanceof List) ? ipsae_tsvs : [ipsae_tsvs]
             def pae_files = (pae_npzs instanceof List) ? pae_npzs : [pae_npzs]
@@ -140,7 +149,7 @@ workflow BOLTZ_FOLD {
                 def ipsae = ipsae_files.find { it.name.startsWith("${stem}_") && it.name.endsWith('_ipsae.tsv') }
                 // Boltz names them pae_<stem>.npz, one per diffusion sample.
                 def pae_npz = pae_files.find { it.name == "pae_${stem}.npz" }
-                [meta, idx, struct, pred, j, ipsae ?: empty_ipsae_tsv, pae_npz ?: empty_pae_npz]
+                [meta, idx, seed, struct, pred, j, ipsae ?: empty_ipsae_tsv, pae_npz ?: empty_pae_npz]
             }
         }
 

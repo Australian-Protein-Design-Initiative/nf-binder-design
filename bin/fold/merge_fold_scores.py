@@ -20,7 +20,7 @@ import csv
 import sys
 
 COLUMNS = [
-    "tool", "id", "model", "batch", "msa_depth", "original_file", "predictions_file",
+    "tool", "id", "model", "seed", "batch", "msa_depth", "original_file", "predictions_file",
     "ranking_score", "ptm", "iptm", "plddt", "pae", "pde", "has_clash",
     "ipsae", "ipsae_d0chn", "ipsae_d0dom", "pdockq", "pdockq2", "lis",
     "iptm_binder", "ipsae2",
@@ -30,6 +30,7 @@ COLUMNS = [
 BOLTZ_MAP = {
     "id": "id",
     "model": "model",
+    "seed": "seed",
     "batch": "batch",
     "msa_depth": "msa_depth",
     "original_file": "original_file",

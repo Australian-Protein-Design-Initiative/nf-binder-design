@@ -40,6 +40,24 @@ def test_batch_and_msa_depth_columns(tmp_path):
     assert list(r.keys()).index("batch") == list(r.keys()).index("model") + 1
 
 
+def test_seed_column(tmp_path):
+    """Boltz names nothing after the seed, so the score table is its only record."""
+    j = tmp_path / "conf.json"
+    j.write_text(json.dumps({"confidence_score": 0.9, "ptm": 0.8}))
+    out = _run(["--json", str(j), "--id", "cx", "--model", "0",
+                "--seed", "43", "--batch", "2"]).stdout
+    r = _rows(out)[0]
+    assert r["seed"] == "43"
+    assert list(r.keys()).index("seed") == list(r.keys()).index("model") + 1
+    # Unpinned (--boltz_seed false) passes an empty string: the column stays, blank, so
+    # every row of a run has the same shape.
+    r2 = _rows(_run(["--json", str(j), "--id", "cx", "--model", "0", "--seed", ""]).stdout)[0]
+    assert r2["seed"] == ""
+    # Omitted entirely by the non-fold callers that share this script.
+    r3 = _rows(_run(["--json", str(j), "--id", "cx", "--model", "0"]).stdout)[0]
+    assert "seed" not in r3
+
+
 def test_batch_and_msa_depth_omitted_when_unset(tmp_path):
     j = tmp_path / "conf.json"
     j.write_text(json.dumps({"confidence_score": 0.9}))

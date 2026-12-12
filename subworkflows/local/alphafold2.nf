@@ -45,13 +45,19 @@ workflow ALPHAFOLD2 {
     def n_pred = foldParams(params, 'n_predictions') ? (foldParams(params, 'n_predictions') as int) : 0
     def n_runs = n_pred ? ((n_pred + kept_per_run - 1).intdiv(kept_per_run)) : 1
 
-    // Seeds. Pinned --af2_random_seed fans out deterministically
-    // (base, base+1, ...) for reproducibility. Unset -> leave each run's seed
-    // out entirely so AF2 draws its own random seed AND the task command stays
-    // seed-free (drawing a random int here would bust -resume on every re-parse).
+    // Seeds. --af2_random_seed fans out deterministically (base, base+1, ...) for
+    // reproducibility, and the run's seed is passed to FOLD_SCORE_AF2 for the score
+    // table's `seed` column - AF2 puts it in neither its output names nor its files,
+    // so a run without it pinned could never have its seed recorded. It is pinned by
+    // default for that reason; `--af2_random_seed false` leaves each run's seed out
+    // entirely so AF2 draws its own random one AND the task command stays seed-free
+    // (drawing a random int here would bust -resume on every re-parse), at the price
+    // of a blank seed column.
     // Runs stay distinct via meta.af2_run, which is part of the task input hash,
     // so omitting the seed does not collapse the N runs into one.
-    def base = foldParams(params, 'af2_random_seed') ? (foldParams(params, 'af2_random_seed') as int) : null
+    def af2_random_seed = foldParams(params, 'af2_random_seed')
+    def base = (af2_random_seed == null || af2_random_seed instanceof Boolean) \
+        ? null : (af2_random_seed as int)
     def seeds = (0..<n_runs).collect { i -> base != null ? base + i : null }
 
     ch_runs = ch_af2_input.flatMap { meta, fasta, msas, a3m ->
@@ -116,7 +122,7 @@ workflow ALPHAFOLD2 {
             def scoring = (files instanceof List ? files : [files]).findAll {
                 !it.toString().contains('/msas/') && it.name != 'features.pkl'
             }
-            [meta, scoring, foldNamingAf2Prefix(meta)]
+            [meta, scoring, foldNamingAf2Prefix(meta), meta.af2_seed != null ? meta.af2_seed : '']
         }
     FOLD_SCORE_AF2(ch_score_in)
 

@@ -84,6 +84,8 @@ process BOLTZ {
     // remain unset for callers that do not fan out (no flag added - a no-op).
     def diffusion_samples = meta.fold_batch_size ?: foldParams(params, 'boltz_batch_size')
     def seed = meta.boltz_seed != null ? meta.boltz_seed : foldParams(params, 'boltz_seed')
+    // Not truthiness: seed 0 is a seed. `--boltz_seed false` is the opt-out sentinel.
+    def seed_flag = (seed == null || seed instanceof Boolean) ? '' : "--seed ${seed}"
     def fmt = output_format.toString().toLowerCase()
     def out_fmt = (fmt in ['cif', 'mmcif']) ? 'cif' : 'pdb'
     // Boltz CLI value for mmCIF is 'mmcif' (files are still written as .cif).
@@ -94,7 +96,7 @@ process BOLTZ {
         boltz_recycling ? "--recycling_steps ${boltz_recycling}" : '',
         diffusion_samples ? "--diffusion_samples ${diffusion_samples}" : '',
         boltz_sampling_steps ? "--sampling_steps ${boltz_sampling_steps}" : '',
-        seed ? "--seed ${seed}" : '',
+        seed_flag,
     ].findAll { it }.join(' ')
     def do_subsample = meta.msa_max_seq != null
     def write_msa_ids = meta.msa_depth_tag != null

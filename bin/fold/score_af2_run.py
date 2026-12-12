@@ -113,6 +113,8 @@ def main():
     p.add_argument("--tool", default="af2", choices=("af2", "af2_mono"),
                    help="tool tag for the TSV: af2 (multimer) or af2_mono (chain break)")
     p.add_argument("--pred-prefix", required=True, help="foldNamingAf2Prefix(meta)")
+    p.add_argument("--seed", default="", help="AF2 --random_seed this run used (meta.fold_seed); "
+                   "AF2 writes it nowhere in its output, so this is the only record of it")
     p.add_argument("--batch", default="", help="fold.nf batch index (meta.af2_run); blank if unbatched")
     p.add_argument("--msa-depth", default="", help="fold.nf MSA subsample depth tag (meta.msa_depth_tag); blank if full-depth")
     p.add_argument("--keep-models", default="all", choices=("all", "best"))
@@ -141,7 +143,7 @@ def main():
         cmd = [
             sys.executable, os.path.join(BIN, "parse_fold_confidence.py"),
             "--tool", args.tool, "--id", args.id, "--model", str(model_n),
-            "--batch", args.batch, "--msa-depth", args.msa_depth,
+            "--seed", args.seed, "--batch", args.batch, "--msa-depth", args.msa_depth,
             "--original-file", cif, "--predictions-file", f"{args.pred_prefix}{cif}",
             "--pkl", pkl,
         ]

@@ -72,7 +72,9 @@ workflow FOLD {
             --af2_model_preset                  monomer|monomer_ptm|monomer_casp14|multimer [default: ${params.af2_model_preset}]
             --af2_db_preset                     full_dbs|reduced_dbs [default: ${params.af2_db_preset}]
             --af2_max_template_date             Maximum template release date [default: ${params.af2_max_template_date}]
-            --af2_random_seed                   Fix the data pipeline's random seed [default: unset]
+            --af2_random_seed                   AF2 --random_seed; run i uses seed+i. 'false' lets AF2
+                                                draw its own, and leaves the score table's seed column
+                                                blank [default: ${params.af2_random_seed}]
             --af2_keep_models                   Which of AF2's 5 models/run to keep toward --n_predictions
                                                 (also which to relax, unless --af2_no_relax):
                                                 'all'  = keep 5/run  -> ceil(N/5) runs;
@@ -114,7 +116,9 @@ workflow FOLD {
             --boltz_recycling                  Boltz --recycling_steps override [default: boltz's own default]
             --boltz_batch_size                 Samples per Boltz job (--diffusion_samples)
             --boltz_sampling_steps              Boltz --sampling_steps override [default: boltz's own default]
-            --boltz_seed                        Boltz --seed [default: unset]
+            --boltz_seed                        Boltz --seed; batch i uses seed+i. 'false' lets Boltz
+                                                draw its own, and leaves the score table's seed column
+                                                blank [default: ${params.boltz_seed}]
 
             RosettaFold3 (--methods includes rf3):
             --rf3_ckpt_path                     RF3 checkpoint path [default: ${params.rf3_ckpt_path}]

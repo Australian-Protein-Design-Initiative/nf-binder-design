@@ -334,7 +334,8 @@ with the engine name:
 
 `refold_sample_scores.tsv`, published in the same directory, records individual sample
 predictions (keyed by `id`, `tool`, `batch`, `model`) without aggregation, enabling
-custom post-processing.
+custom post-processing. It carries the `seed` column through from the fold score table,
+so each sample can be traced to the seed that produced it.
 
 ## Reporting parameters
 

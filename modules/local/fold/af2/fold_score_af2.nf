@@ -3,6 +3,10 @@
 // TSV rows (via bin/fold/parse_fold_confidence.py). One process per AF2 run; rows for
 // all kept models go to stdout, collected into af2_fold_scores.tsv by the
 // ALPHAFOLD2 subworkflow. CPU-only (ipSAE is numpy); runs on the local executor.
+//
+// AF2 records its --random_seed nowhere in its output, so the run's seed is passed in
+// for the score table's `seed` column. It is a channel value rather than a meta key
+// because meta is part of the ALPHAFOLD2_PREDICT task hash.
 include { foldParams } from '../../../../modules/local/fold/common/fold_params'
 
 process FOLD_SCORE_AF2 {
@@ -13,7 +17,7 @@ process FOLD_SCORE_AF2 {
     input:
     // run_files is the ALPHAFOLD2 predictions glob (out/<id>/**); Nextflow stages
     // it flat into this task's work dir, so score_af2_run.py reads --run-dir .
-    tuple val(meta), path(run_files), val(pred_prefix)
+    tuple val(meta), path(run_files), val(pred_prefix), val(seed)
 
     output:
     stdout
@@ -35,6 +39,7 @@ process FOLD_SCORE_AF2 {
         --id "${meta.id}" \
         --tool "${meta.af2_tool ?: 'af2'}" \
         --pred-prefix "${pred_prefix}" \
+        --seed "${seed}" \
         --batch "${meta.af2_run ?: ''}" \
         --msa-depth "${meta.msa_depth_tag ?: ''}" \
         --keep-models ${keep} \

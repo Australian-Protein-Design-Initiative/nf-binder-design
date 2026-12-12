@@ -29,6 +29,9 @@ def main():
     parser.add_argument("--target", help="Target name (optional)")
     parser.add_argument("--binder", help="Binder name (optional)")
     parser.add_argument("--model", help="Model/sample index (optional); adds a 'model' column")
+    parser.add_argument("--seed", help="Seed this Boltz job ran with; adds a 'seed' column. "
+                        "Boltz puts nothing about the seed in its output names, so this is "
+                        "the only record of it.")
     parser.add_argument("--batch", help="fold.nf batch index (optional); adds a 'batch' column")
     parser.add_argument("--msa-depth", help="fold.nf MSA subsample depth tag (optional); adds a 'msa_depth' column")
     parser.add_argument("--original-file", help="Engine-native structure filename (optional); adds 'original_file'")
@@ -144,6 +147,9 @@ def main():
         insert_at += 1
     if args.model is not None:
         df_flat.insert(insert_at, "model", args.model)
+        insert_at += 1
+    if args.seed is not None:
+        df_flat.insert(insert_at, "seed", args.seed)
         insert_at += 1
     if args.batch:
         df_flat.insert(insert_at, "batch", args.batch)

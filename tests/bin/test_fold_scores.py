@@ -31,7 +31,7 @@ import numpy as np
 
 BIN = Path(__file__).resolve().parents[2] / "bin" / "fold"
 CANON = [
-    "tool", "id", "model", "batch", "msa_depth", "original_file", "predictions_file",
+    "tool", "id", "model", "seed", "batch", "msa_depth", "original_file", "predictions_file",
     "ranking_score", "ptm", "iptm", "plddt", "pae", "pde", "has_clash",
     "ipsae", "ipsae_d0chn", "ipsae_d0dom", "pdockq", "pdockq2", "lis",
     "iptm_binder", "ipsae2",
@@ -202,17 +202,18 @@ def test_rf3_ipsae_tsv_merged(tmp_path):
     with canon.open("w") as f:
         w = csv.writer(f, delimiter="\t")
         w.writerow(CANON)
-        w.writerow(["rf3", "cx", "s0", "1", "", "o.cif", "rf3_o.cif", "0.8", "0.78",
-                    "0.81", "0.819", "9.4", "2.5", "false", "", "", "", "", "", ""])
+        w.writerow(["rf3", "cx", "seed-7_sample-0", "7", "1", "", "o.cif", "rf3_o.cif",
+                    "0.8", "0.78", "0.81", "0.819", "9.4", "2.5", "false",
+                    "", "", "", "", "", ""])
     # native boltz table (batch/msa_depth optional columns present here)
     boltz = tmp_path / "boltz_fold_scores.tsv"
     with boltz.open("w") as f:
         w = csv.writer(f, delimiter="\t")
-        w.writerow(["id", "model", "batch", "msa_depth", "original_file", "predictions_file",
+        w.writerow(["id", "model", "seed", "batch", "msa_depth", "original_file", "predictions_file",
                     "confidence_score", "ptm", "iptm", "complex_plddt",
                     "complex_pde", "ipsae_min", "ipSAE_d0chn", "ipSAE_d0dom",
                     "pDockQ", "pDockQ2", "LIS", "pair_chains_iptm_0_1"])
-        w.writerow(["cx", "0", "2", "512", "cm0.cif", "boltz_cm0.cif", "0.875", "0.82",
+        w.writerow(["cx", "0", "43", "2", "512", "cm0.cif", "boltz_cm0.cif", "0.875", "0.82",
                     "0.88", "0.874", "0.48", "0.63", "0.60", "0.59", "0.31", "0.22", "0.15", "0.72"])
     out = tmp_path / "master.tsv"
     _run([str(BIN / "merge_fold_scores.py"), "--input", str(canon),
@@ -225,10 +226,46 @@ def test_rf3_ipsae_tsv_merged(tmp_path):
     assert b["ipsae_d0chn"] == "0.60" and b["ipsae_d0dom"] == "0.59"
     assert b["pdockq"] == "0.31" and b["pdockq2"] == "0.22" and b["lis"] == "0.15"
     assert b["batch"] == "2" and b["msa_depth"] == "512"
+    assert b["seed"] == "43"            # Boltz's seed survives the merge
     assert b["predictions_file"] == "boltz_cm0.cif"
     r_rf3 = next(r for r in rows if r["tool"] == "rf3")
     assert r_rf3["batch"] == "1" and r_rf3["msa_depth"] == ""
+    assert r_rf3["seed"] == "7"
     assert list(rows[0].keys()) == CANON                    # master is canonical
+
+
+def test_seed_column(tmp_path):
+    """The seed is read off the sample label, falling back to --seed.
+
+    Every engine but Boltz and AF2 names each sample seed-<S>_sample-<N> (rf3, af3) or
+    seed_<S>_sample_<N> (openfold3, chai1, esmfold2, and protenix once
+    foldNamingProtenixSeedBit has put the directory's seed back on the front). Reading
+    the label rather than the job's seed is what keeps the column right for a job handed
+    a whole seed list, where one job writes several seeds' samples.
+    """
+    payload = {"ranking_score": 0.5, "ptm": 0.5, "iptm": 0.5}
+
+    def seed_for(model, **flags):
+        j = tmp_path / "conf.json"
+        j.write_text(json.dumps(payload))
+        args = [str(BIN / "parse_fold_confidence.py"), "--tool", "rf3", "--id", "cx",
+                "--model", model, "--json", str(j)]
+        for k, v in flags.items():
+            args += [f"--{k}", str(v)]
+        return _rows(_run(args).stdout)[0]["seed"]
+
+    assert seed_for("seed-42_sample-0") == "42"          # rf3 / af3
+    assert seed_for("seed_7_sample_3") == "7"            # openfold3 / chai1 / esmfold2
+    assert seed_for("seed_19_sample_0") == "19"          # protenix (seed from its dir)
+    # The label wins over the job's seed: one job, several seeds.
+    assert seed_for("seed_44_sample_0", seed="42,43,44") == "44"
+    # No seed in the label (Boltz, AF2) -> the job's seed, and blank when unpinned.
+    assert seed_for("0", seed="43") == "43"
+    assert seed_for("0") == ""
+    assert seed_for("0", seed="0") == "0"                # seed 0 is a seed
+    # A design id that happens to contain "seed_N" is not a sample label: when an
+    # engine's label cannot be parsed the subworkflows fall back to the file stem.
+    assert seed_for("x_seed_7_binder_model", seed="42") == "42"
 
 
 def test_batch_and_msa_depth_columns(tmp_path):

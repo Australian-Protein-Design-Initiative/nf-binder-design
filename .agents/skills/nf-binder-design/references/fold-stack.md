@@ -57,7 +57,7 @@ What stays unprefixed, deliberately:
 
 ## Seeds
 
-In `fold` / `fold_pulldown`, seeds are unset by default and each engine draws its own, so pin `--af2_random_seed` / `--boltz_seed` / `--rf3_seed` / `--protenix_seeds` / `--chai1_seeds` when you want reproducibility. Do not inject a fresh random seed on every invocation if you intend to `-resume`: the changed value re-runs the tasks.
+In `fold` / `fold_pulldown`, AF2, Boltz, AF3, OpenFold3 and ESMFold2 pin a base seed by default (batch *i* runs `seed + i`); `--rf3_seed` / `--protenix_seeds` / `--chai1_seeds` are unset and those engines draw their own, writing it into their output file names. The seed behind every structure is in the `seed` column of the fold score tables. Do not inject a fresh random seed on every invocation if you intend to `-resume`: the changed value re-runs the tasks.
 
 AlphaFold3, OpenFold3 and ESMFold2 require a seed, so they have fixed base defaults (`--af3_seeds 1`, `--openfold3_seeds 42`, `--esmfold2_seeds 42`). `--protenix_seeds` and `--chai1_seeds` follow the same `seed + i` per-batch convention. Without `--chai1_seeds`, each Chai-1 job makes its own seed and records it in the output filenames.
 

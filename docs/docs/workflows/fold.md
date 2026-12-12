@@ -634,14 +634,21 @@ how many executions are required to produce N predictions (`best` keeps the
 top-ranked model per run, requiring N runs; `all` keeps all 5 per run, requiring
 `ceil(N/5)` runs).
 
-Seeds are unset by default so each engine draws its own random seed (pin
-`--af2_random_seed` / `--boltz_seed` / `--rf3_seed` / `--protenix_seeds` /
-`--chai1_seeds` for reproducibility; avoid injecting a fresh random seed on every
-CLI invocation when using `-resume`). AlphaFold3, OpenFold3, and ESMFold2 require
-seed inputs and default to fixed base seeds (`--af3_seeds 1`, `--openfold3_seeds 42`,
-`--esmfold2_seeds 42`); batch *i* uses `seed + i`. `--protenix_seeds` and
-`--chai1_seeds` use the same convention. Without `--chai1_seeds`, each Chai-1 job
-generates its own seed and records it in output filenames.
+Every engine takes a base seed, and batch *i* uses `seed + i`. AlphaFold2, Boltz,
+AlphaFold3, OpenFold3 and ESMFold2 pin one by default (`--af2_random_seed 42`,
+`--boltz_seed 42`, `--af3_seeds 1`, `--openfold3_seeds 42`, `--esmfold2_seeds 42`);
+`--rf3_seed`, `--protenix_seeds` and `--chai1_seeds` are unset by default, and those
+engines then draw their own and write it into their output file names. Avoid injecting
+a fresh random seed on every CLI invocation when using `-resume`: the changed value
+re-runs the tasks.
+
+The seed each structure was produced with is recorded in the `seed` column of
+`fold_scores.tsv` and of each engine's `<tool>_fold_scores.tsv`. For every engine but
+AF2 and Boltz it is also in the structure's own file name (`..._seed-42_sample-0_...`),
+which is why those two are the engines whose seed is pinned by default: they record it
+nowhere themselves, so an unpinned random seed could not be reported. Passing
+`--af2_random_seed false` / `--boltz_seed false` restores each engine's own random seed
+and leaves the `seed` column blank for its rows.
 
 ## Output
 
@@ -669,10 +676,11 @@ results/
 One row per generated structure across all engines. Each engine also writes a
 per-tool table (`fold/<tool>/<tool>_fold_scores.tsv`); the master merges them,
 **normalizing column names** for equivalent scores. Provenance columns name the
-`tool`, input `id`, `model`/sample index, `batch` (which predict job produced
-it) and `msa_depth` (MSA subsample depth, blank unless `--msa_subsample` was
-used), the engine-native `original_file`, and the renamed `predictions_file` in
-`fold/predictions/` (unique per structure).
+`tool`, input `id`, `model`/sample index, `seed` (the seed this structure was
+produced with), `batch` (which predict job produced it) and `msa_depth` (MSA
+subsample depth, blank unless `--msa_subsample` was used), the engine-native
+`original_file`, and the renamed `predictions_file` in `fold/predictions/`
+(unique per structure).
 
 | Column | Meaning | AF2 | Boltz | Protenix | RF3 | AF3 | OpenFold3 | Chai-1 | ESMFold2 / ESMFold2-Fast |
 |--------|---------|-----|-------|----------|-----|-----|-----------|--------|----------|
