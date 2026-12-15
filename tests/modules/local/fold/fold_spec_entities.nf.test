@@ -1,0 +1,45 @@
+nextflow_function {
+
+    name "Test Function foldSpecNonProteinEntities"
+    script "modules/local/fold/common/fold_spec_entities.nf"
+    function "foldSpecNonProteinEntities"
+
+    tag "fold"
+    tag "fold_spec"
+
+    // What this guards: --method fold gates engines that cannot carry entities on this
+    // list being non-empty. If a glycan or a DNA chain came back as "no entities", af2
+    // would fold the protein chains alone and report scores for a different molecule
+    // with no warning - the silent degradation the folding spec exists to prevent.
+    test("plain protein chains hold nothing a FASTA would lose") {
+        when {
+            function {
+                """
+                input[0] = file("\${projectDir}/tests/data/fold/spec_protein_only.json")
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == []
+        }
+    }
+
+    test("glycans, nucleic acids, modifications and bonds are all reported") {
+        when {
+            function {
+                """
+                input[0] = file("\${projectDir}/tests/data/fold/spec_assembly.json")
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.size() == 4
+            assert function.result.contains('dna chain C')
+            assert function.result.contains('ligand chain D')
+            assert function.result.contains('modified residue(s) on chain B')
+            assert function.result.contains('1 covalent bond(s)')
+        }
+    }
+}

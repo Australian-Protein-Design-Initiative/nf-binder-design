@@ -17,13 +17,9 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-# TODO: bin/ipsae2 is a temporary vendor fallback until ipsae2 (with the multi-residue
-# nonpolymer glycan patch in bin/ipsae2/ipsae/readers.py) is installed into the
-# nf-binder-design-utils container alongside our PXMeter fork. Appended rather than
-# prepended so a container-installed ipsae2 takes precedence once present.
-_IPSAE2_DIR = Path(__file__).resolve().parent.parent / "ipsae2"
-if _IPSAE2_DIR.is_dir() and str(_IPSAE2_DIR) not in sys.path:
-    sys.path.append(str(_IPSAE2_DIR))
+# ipsae2 comes from nf-binder-design-utils:0.1.11 or later, installed from the APDI
+# fork of DunbrackLab/IPSAE2. It was vendored under bin/ipsae2/ until that image
+# existed; a process that runs this script must use an image that carries it.
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s", stream=sys.stderr)
 log = logging.getLogger(__name__)

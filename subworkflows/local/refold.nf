@@ -55,6 +55,7 @@ include { REFOLD_SAMPLE_SCORES } from '../../modules/local/refold/refold_sample_
 include { foldNamingTaskSamples } from '../../modules/local/fold/common/fold_naming'
 
 include { foldParams } from '../../modules/local/fold/common/fold_params'
+include { foldSpecEngines } from '../../modules/local/fold/common/fold_spec_entities'
 
 // The FOLD_PREDICT engines that read REFOLD_SPEC's folding spec, and so fold the
 // target's non-polymer entities and DNA/RNA chains (and bonds for engines that take them).
@@ -62,9 +63,7 @@ include { foldParams } from '../../modules/local/fold/common/fold_params'
 // cannot represent multi-CCD entities (e.g. glycans) or covalent ligand bonds;
 // REFOLD_PREPARE_INPUTS inspects refold_spec.json when openfold3 is selected and
 // gates it specifically on those unsupported features.
-def foldSpecEngines() {
-    return ['esmfold2', 'esmfold2_fast', 'af3', 'protenix', 'openfold3']
-}
+// foldSpecEngines() is shared with --method fold - see fold_spec_entities.nf.
 
 workflow REFOLD {
 
@@ -126,6 +125,8 @@ workflow REFOLD {
             .map { structures, _ids -> structures.find { it.name.endsWith('.cif') } }
             .filter { design -> design != null },
         ch_bonds_from,
+        params.refold_publish_dir ?: 'refold',
+        'refold',
     )
 
     // A value channel, two ways: .first() so the one spec broadcasts to every fold task
@@ -280,6 +281,9 @@ workflow REFOLD {
             // binder chain and how the Boltz monomer refold did it before: a de novo
             // binder has no homologs to find.
             params.refold_monomer_single_sequence,
+            // The spec describes the whole designed assembly, and this folds the binder
+            // without its target, so there is nothing in it that belongs here.
+            Channel.value(file("${projectDir}/assets/dummy_files/no_fold_spec.json")),
         )
 
         ch_monomer_models = FOLD_BINDER_MONOMER.out.predictions

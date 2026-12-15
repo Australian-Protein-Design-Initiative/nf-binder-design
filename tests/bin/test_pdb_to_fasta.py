@@ -73,3 +73,37 @@ def test_requested_protein_chain_still_writes(structure: Path, tmp_path: Path) -
     out = tmp_path / "out.fasta"
     mod.write_fasta([str(structure)], ["A"], str(out))
     assert out.read_text() == ">design\nAMXSG\n"
+
+
+def test_per_chain_writes_one_record_per_protein_chain(structure: Path, tmp_path: Path) -> None:
+    """--method fold reads a complex as one record per chain.
+
+    Without --per-chain the all-chains path also emits a combined '*'-joined record,
+    which a fold would take as an extra chain on top of the real ones.
+    """
+    mod = _load()
+    out = tmp_path / "out.fasta"
+    # Two protein chains, so the combined record exists to be suppressed.
+    lines = structure.read_text().splitlines()[:-1]
+    lines.append(_atom(8, "CA", "TRP", "D", 1, 30.0))
+    lines.append("END")
+    multi = tmp_path / "complex.pdb"
+    multi.write_text("\n".join(lines) + "\n")
+
+    mod.write_fasta([str(multi)], None, str(out), per_chain=True)
+    assert out.read_text() == ">complex_A\nAMXSG\n>complex_D\nW\n"
+
+
+def test_without_per_chain_the_combined_record_is_still_written(
+    structure: Path, tmp_path: Path
+) -> None:
+    mod = _load()
+    out = tmp_path / "out.fasta"
+    lines = structure.read_text().splitlines()[:-1]
+    lines.append(_atom(8, "CA", "TRP", "D", 1, 30.0))
+    lines.append("END")
+    multi = tmp_path / "complex.pdb"
+    multi.write_text("\n".join(lines) + "\n")
+
+    mod.write_fasta([str(multi)], None, str(out))
+    assert out.read_text().startswith(">complex\nAMXSG*W\n")

@@ -199,8 +199,10 @@ homo-oligomer is expressed as **repeated identical records** (a `count:`
 shorthand is not implemented yet). Boltz-2 treats those copies as one protein
 and requires them to name the same MSA, so every copy is given the first
 chain's file — or one server MSA, when that is what any copy would have used.
-Ligands and nucleic acids are not supported in
-this release: protein complexes only.
+A FASTA carries protein sequences and nothing else, so ligands, glycans, ions and
+nucleic acid chains cannot be expressed this way. Fold those from an mmCIF instead,
+as [Assemblies with entities a FASTA cannot carry](#assemblies-with-entities)
+describes.
 
 ```bash
 nextflow run /path/to/nf-binder-design --method fold \
@@ -209,6 +211,64 @@ nextflow run /path/to/nf-binder-design --method fold \
   --msa_method jackhmmer_af2 \
   -profile slurm,m3
 ```
+
+## Assemblies with entities a FASTA cannot carry {#assemblies-with-entities}
+
+Give `--input` a single **mmCIF** and the whole assembly is folded, not just its
+protein sequences:
+
+```bash
+nextflow run /path/to/nf-binder-design --method fold \
+  --input input/glycosylated_complex.cif \
+  --methods esmfold2,af3,protenix \
+  -profile slurm,m3
+```
+
+Two things are built from that file. The protein chains become the complex FASTA,
+one record per chain, published to `fold/input/<name>.fasta`. Everything a FASTA
+cannot say - N-glycans, ligands, ions, DNA and RNA chains, modified residues, and
+the covalent bonds holding them together - becomes a **folding spec**, an
+AlphaFold3 input JSON published to `fold/input/fold_spec.json`. This is the same
+artifact, and the same conversion, the refold uses; see
+[the refold's folding spec](../subworkflows/refold.md) for what it can and cannot
+express.
+
+`esmfold2`, `esmfold2_fast`, `af3`, `protenix` and `openfold3` read the spec.
+`af2`, `boltz`, `rf3` and `chai1` fold from the FASTA alone, so naming one of them
+for an assembly that has entities stops the run:
+
+```
+ERROR: fold: complex.cif holds dna chain C; ligand chain D; 1 covalent bond(s),
+which af2 cannot fold - those engines would fold the protein chains alone and
+report scores for a different molecule.
+```
+
+Refolding without those entities measures a different molecule, which is why it has
+to be asked for with `--fold_drop_unsupported_entities`. With it set the engines that
+cannot carry them fold the protein chains alone and the run warns which entities they
+lost.
+
+### Bond topology
+
+Every bond in the spec is checked against the component dictionary before it is used:
+asparagine has an ND2 and arginine does not, so a bond whose residue numbering
+disagrees with the sequence in the same file fails the task rather than attaching a
+glycan to the wrong residue. `fold_spec_bond_check.json` records every endpoint, and
+`fold_spec_drops.json` lists anything the conversion could not express.
+
+`--fold_bonds_from` names a structure whose `_struct_conn` is trusted over the input's
+own. This matters for files written by a design tool: RFD4-Proteina's mmCIF declares
+the bonds inside each N-glycan but not the Asn-NAG bonds attaching them. Usually there
+is nothing to inherit and the input's own bonds stand.
+
+### Limits
+
+- **One structure per run, and not mixed with FASTAs.** The spec describes a single
+  assembly and is handed to every fold task, so a second structure's entities would be
+  overlaid on the first structure's chains. Fold several assemblies as several runs.
+- **mmCIF only.** A PDB has no CCD codes and no `_struct_conn`, so its glycans, ligands
+  and bonds cannot be read. A PDB input is refused rather than folded without them.
+  Use a FASTA if you only want the protein chains.
 
 ### Paired MSAs by prediction engine {#paired-msas-how-each-engine-differs}
 

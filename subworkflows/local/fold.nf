@@ -18,6 +18,9 @@ workflow FOLD {
     msa_method    // 'jackhmmer_af2' | 'mmseqs2_colabfold'
     publish_label // String: prefix for the merged scores file ('' for the only fold run)
     single_sequence // Boolean: fold from sequence alone, with no MSA search
+    // value: the assembly's non-polymer entities, bonds and nucleic acid chains as an
+    // AF3 JSON, or assets/dummy_files/no_fold_spec.json when there is nothing to overlay.
+    ch_spec
 
     main:
     FOLD_MSA(ch_input, methods, msa_method, single_sequence)
@@ -50,8 +53,7 @@ workflow FOLD {
         FOLD_TEMPLATES.out.templates,
         methods,
         publish_label,
-        // No assembly to overlay: --method fold folds the chains it is given.
-        Channel.value(file("${projectDir}/assets/dummy_files/no_fold_spec.json")),
+        ch_spec,
     )
 
     emit:

@@ -1,0 +1,9 @@
+{
+  "sequences": [
+    {"protein": {"id": ["A"], "sequence": "AAAA"}},
+    {"protein": {"id": ["B"], "sequence": "CCCC", "modifications": [{"ptmType": "SEP", "ptmPosition": 2}]}},
+    {"dna": {"id": ["C"], "sequence": "ACGT"}},
+    {"ligand": {"id": ["D"], "ccdCodes": ["NAG", "NAG"]}}
+  ],
+  "bondedAtomPairs": [[["A", 1, "ND2"], ["D", 1, "C1"]]]
+}

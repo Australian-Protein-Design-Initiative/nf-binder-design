@@ -273,8 +273,8 @@ This option allows testing binders against full-length targets when initial desi
 were generated against truncated domains, assessing whether binding geometry is
 maintained in the complete protein context.
 
-The FASTA file must contain **exactly one record**. Because each binder is folded
-against the target and scores are recorded one row per design in `refold_scores.tsv`,
+The FASTA describes **one target assembly**. Because each binder is folded against
+that target and scores are recorded one row per design in `refold_scores.tsv`,
 evaluating multiple target variants requires separate pipeline executions with
 distinct `--outdir` locations.
 
@@ -288,7 +288,7 @@ Three fold-stack parameters configure target inputs:
 | Parameter | Description |
 |-----------|-------------|
 | `--refold_templates` | Template structures matched to folded chains by sequence. Providing a full-length target structure enables prediction engines to model regions omitted during initial design. Only the target chain is templated unless `--refold_binder_templates` is set. |
-| `--refold_target_msa` | Precomputed A3M alignment for the target. The first record must match the target sequence. Mutually exclusive with `--refold_create_target_msa`. |
+| `--refold_target_msa` | Precomputed A3M alignment for the target. The first record must match the target sequence. One A3M describes one chain, so a multi-chain target stops the run rather than reusing it for every chain - use `--refold_create_target_msa` there. Mutually exclusive with `--refold_create_target_msa`. |
 | `--refold_create_target_msa` | Generates a target MSA using `--refold_msa_method` alongside `--refold_use_msa_server`, `--colabfold_envdb`, or `--uniref30`. |
 
 In a design workflow the fold stack only ever runs for the refold, so these carry the

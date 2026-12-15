@@ -15,24 +15,31 @@
 // them either: a 2.0 A cutoff finds none of the three and a 4.5 A cutoff would invent
 // bonds on any other structure. The input structure declares all of them correctly, so
 // the topology is inherited from there and mapped onto the design's residues.
+// --method fold uses this too, against the structure it was handed rather than a design,
+// so the publish location and the file prefix are inputs: 'refold' keeps the refold's
+// published names, 'fold' gives fold/input/fold_spec.json.
 process REFOLD_SPEC {
-    tag "refold_spec"
+    tag "${prefix}_spec"
 
     container 'ghcr.io/australian-protein-design-initiative/containers/nf-binder-design-utils:0.1.11'
 
-    publishDir path: "${params.outdir}/${params.refold_publish_dir ?: 'refold'}/input", mode: 'copy'
+    // A closure, not a plain string: a publishDir interpolating one of the process's own
+    // inputs fails on Nextflow 26 before any task runs when written as a string.
+    publishDir path: { "${params.outdir}/${publish_dir}/input" }, mode: 'copy'
 
     input:
     path design
     // The structure the designs were built from, whose _struct_conn is trusted over the
     // design's own. The empty placeholder means "take the design's bonds as they are".
     path bonds_from
+    val publish_dir
+    val prefix
 
     output:
-    path 'refold_spec.json', emit: spec
-    path 'refold_spec_bonds.json', emit: bond_report
-    path 'refold_spec_drops.json', emit: drop_report
-    path 'refold_spec_bond_check.json', emit: bond_check
+    path "${prefix}_spec.json", emit: spec
+    path "${prefix}_spec_bonds.json", emit: bond_report
+    path "${prefix}_spec_drops.json", emit: drop_report
+    path "${prefix}_spec_bond_check.json", emit: bond_check
 
     script:
     def bonds_arg = bonds_from.name == 'no_refold_bonds.cif' ? '' : "--bonds-from '${bonds_from}'"
@@ -43,25 +50,25 @@ process REFOLD_SPEC {
     """
     set -euo pipefail
 
-    python3 ${projectDir}/bin/refold/normalize_spec_cif.py '${design}' _refold_spec_input.cif
+    python3 ${projectDir}/bin/refold/normalize_spec_cif.py '${design}' _spec_input.cif
 
     pxm gen-input \\
-        -i _refold_spec_input.cif \\
+        -i _spec_input.cif \\
         -it cif \\
         -ot af3 \\
         -ns 1 \\
         --keep_polymer_crosslinks \\
         --on-unsupported fail \\
         ${bonds_arg} \\
-        --report refold_spec_bonds.json \\
-        --drop-report refold_spec_drops.json \\
-        -o refold_spec.json
+        --report ${prefix}_spec_bonds.json \\
+        --drop-report ${prefix}_spec_drops.json \\
+        -o ${prefix}_spec.json
 
     # A bond carries a residue position and an atom name, and nothing in the file makes
     # them agree. An off-by-N in the numbering gives a spec that parses, converts and
     # folds - against the wrong residue. Asparagine has an ND2 and arginine does not, so
     # the component dictionary settles it.
-    python ${projectDir}/bin/refold/check_spec_bonds.py refold_spec.json \\
-        --report refold_spec_bond_check.json
+    python ${projectDir}/bin/refold/check_spec_bonds.py ${prefix}_spec.json \\
+        --report ${prefix}_spec_bond_check.json
     """
 }

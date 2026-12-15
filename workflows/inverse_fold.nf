@@ -363,6 +363,9 @@ workflow INVERSE_FOLD {
             foldParams(params, 'msa_method'),
             'whole',
             !foldParams(params, 'create_binder_msa'),
+            // Inverse folding redesigns sequence on a given backbone; the fold here is
+            // of those sequences, with no assembly to overlay.
+            Channel.value(file("${projectDir}/assets/dummy_files/no_fold_spec.json")),
         )
 
         ch_whole_models = FOLD_COMPLEX.out.predictions.flatMap { meta, files ->

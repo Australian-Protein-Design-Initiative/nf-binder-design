@@ -80,6 +80,45 @@ nextflow_pipeline {
         }
     }
 
+    // An mmCIF --input folds the assembly: FOLD_STRUCTURE_TO_FASTA makes the complex
+    // FASTA and FOLD_SPEC the entities and bonds beside it.
+    test("fold method compiles with a structure input") {
+        options "-preview"
+        when {
+            params {
+                method = "fold"
+                input = "${projectDir}/tests/e2e/1lat_dna_multichain/1LAT_clean.cif"
+                methods = "esmfold2"
+                skip_engens = true
+                outdir = "${outputDir}"
+            }
+        }
+        then {
+            assert workflow.success
+        }
+    }
+
+    // A PDB has no CCD codes and no _struct_conn, so folding it would drop the very
+    // entities a structure input is for. Better to refuse than to fold a different
+    // molecule and report scores for it.
+    test("fold method refuses a PDB structure input") {
+        options "-preview"
+        when {
+            params {
+                method = "fold"
+                input = "${projectDir}/tests/data/fold/plain.pdb"
+                methods = "esmfold2"
+                skip_engens = true
+                outdir = "${outputDir}"
+            }
+        }
+        then {
+            assert workflow.failed
+            assert workflow.stdout.any { it.contains('carries no CCD codes') } ||
+                workflow.errorReport.contains('carries no CCD codes')
+        }
+    }
+
     test("fold_pulldown method compiles") {
         options "-preview"
         when {

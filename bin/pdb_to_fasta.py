@@ -213,9 +213,9 @@ def format_score_string(scores_data: Dict[str, Any], score_columns: List[str]) -
         return ""
 
 
-def write_fasta(pdb_files: List[str], chain_ids: Optional[List[str]] = None, 
+def write_fasta(pdb_files: List[str], chain_ids: Optional[List[str]] = None,
                 output_file: Optional[str] = None, scores_file: Optional[str] = None,
-                score_columns: Optional[List[str]] = None):
+                score_columns: Optional[List[str]] = None, per_chain: bool = False):
     """Extract sequences from PDB files and write them in FASTA format.
     
     Args:
@@ -259,7 +259,9 @@ def write_fasta(pdb_files: List[str], chain_ids: Optional[List[str]] = None,
             for chain_id in chain_ids:
                 if chain_id in sequences:
                     seen_chains.add(chain_id)
-                    seq_id = f"{seq_id_base}"
+                    # Without --per-chain every requested chain shares the file's name,
+                    # which is what the refold's binder FASTAs rely on.
+                    seq_id = f"{seq_id_base}_{chain_id}" if per_chain else f"{seq_id_base}"
                     output_lines.append(f">{seq_id}{score_string}")
                     output_lines.append(f"{sequences[chain_id]}")
                 else:
@@ -267,8 +269,15 @@ def write_fasta(pdb_files: List[str], chain_ids: Optional[List[str]] = None,
         else:
             # Output all chains, either combined or separate
             chain_ids_sorted = sorted(sequences.keys())
-            
-            if len(chain_ids_sorted) == 1:
+
+            if per_chain:
+                # One record per chain and nothing else: --method fold reads a complex
+                # as one record per chain, so the combined chain-break record below
+                # would be folded as an extra, duplicate chain.
+                for chain_id in chain_ids_sorted:
+                    output_lines.append(f">{seq_id_base}_{chain_id}{score_string}")
+                    output_lines.append(f"{sequences[chain_id]}")
+            elif len(chain_ids_sorted) == 1:
                 # Single chain, output without chain ID suffix
                 chain_id = chain_ids_sorted[0]
                 output_lines.append(f">{seq_id_base}{score_string}|chain={chain_id}")
@@ -324,6 +333,12 @@ def main():
         default=None,
     )
     parser.add_argument(
+        "--per-chain",
+        action="store_true",
+        help="One record per protein chain, named <file>_<chain>, and no combined "
+        "chain-break record. This is the shape --method fold takes as a complex.",
+    )
+    parser.add_argument(
         "--tsv",
         action="store_true",
         help="Output sequences TSV (filename, sequence, length, chain) instead of FASTA",
@@ -368,7 +383,10 @@ def main():
     if args.scores_table:
         score_columns = [c.strip() for c in args.scores.split(",")]
 
-    write_fasta(structure_files, chain_ids, args.output, args.scores_table, score_columns)
+    write_fasta(
+        structure_files, chain_ids, args.output, args.scores_table, score_columns,
+        per_chain=args.per_chain,
+    )
 
 
 if __name__ == "__main__":

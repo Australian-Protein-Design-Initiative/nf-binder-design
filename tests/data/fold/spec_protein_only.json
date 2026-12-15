@@ -1,0 +1,6 @@
+{
+  "sequences": [
+    {"protein": {"id": ["A"], "sequence": "AAAA"}},
+    {"protein": {"id": ["B"], "sequence": "CCCC"}}
+  ]
+}

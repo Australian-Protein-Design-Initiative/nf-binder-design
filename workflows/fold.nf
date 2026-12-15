@@ -18,7 +18,10 @@ Usage via main.nf:
 // included script, so the subworkflows and modules below would see null.
 
 include { FOLD as FOLD_CORE } from '../subworkflows/local/fold'
+include { FOLD_STRUCTURE_TO_FASTA } from '../modules/local/fold/common/fold_structure_to_fasta'
+include { REFOLD_SPEC as FOLD_SPEC } from '../modules/local/refold/refold_spec'
 include { foldIdsValidateFoldIds } from '../modules/local/fold/common/fold_ids'
+include { foldSpecEngines; foldSpecNonProteinEntities } from '../modules/local/fold/common/fold_spec_entities'
 include { foldValidationCountFastaChains; foldValidationParseMethods; foldValidationValidate } from '../modules/local/fold/common/fold_validation'
 workflow FOLD {
 
@@ -46,6 +49,11 @@ workflow FOLD {
             --input                            Single FASTA file, glob, or directory of FASTA files.
                                                 Each file is one prediction unit (multi-record = one
                                                 complex, folded as chains A, B, C, ...).
+                                                Or one mmCIF, to fold that whole assembly: its protein
+                                                chains become the complex and its glycans, ligands,
+                                                ions, DNA/RNA chains and covalent bonds are folded too
+                                                by esmfold2, esmfold2_fast, af3, protenix and openfold3.
+                                                One structure per run, and not mixed with FASTAs.
 
         Optional arguments:
             --outdir                           Output directory [default: ${params.outdir}]
@@ -102,6 +110,13 @@ workflow FOLD {
                                                 relative-position clip of 32 [default: ${params.af2_chain_break_offset}]
 
             Templates (every engine except esmfold2 / esmfold2_fast):
+            --fold_bonds_from                  Structure whose _struct_conn is trusted over the --input
+                                               mmCIF's own, for a writer that declares a glycan's internal
+                                               bonds but not the one attaching it [default: ${params.fold_bonds_from}]
+            --fold_drop_unsupported_entities   Allow an engine that cannot carry the assembly's entities
+                                               to fold the protein chains alone. It then measures a
+                                               different molecule [default: ${params.fold_drop_unsupported_entities}]
+
             --templates                        Template structures (.pdb/.cif; dir or glob), matched to chains
                                                by sequence alignment; not used by esmfold2 [default: ${params.templates}]
             --template_min_identity            Min identity over aligned residues [default: ${params.template_min_identity}]
@@ -229,16 +244,56 @@ workflow FOLD {
     def p = params.input
     // A glob makes file() return a List, which has no isDirectory().
     def given = file(p)
-    def resolved = (!(given instanceof List) && given.isDirectory()) ? file("${p}/*.{fasta,fa,faa}") : given
+    def resolved = (!(given instanceof List) && given.isDirectory()) ? file("${p}/*.{fasta,fa,faa,cif}") : given
     List input_paths = (resolved instanceof List) ? resolved : [resolved]
 
     if (!input_paths) {
-        error("fold: no FASTA files found for --input '${p}'")
+        error("fold: no input files found for --input '${p}'")
+    }
+
+    // A structure input folds the assembly rather than a sequence: its protein chains
+    // become the FASTA and everything else - glycans, ligands, ions, DNA, RNA, the bonds
+    // between them - becomes the folding spec. See the entity section of docs/workflows/fold.md.
+    List structure_paths = input_paths.findAll { f -> f.name.toLowerCase() ==~ /.*\.(cif|mmcif|pdb)(\.gz)?/ }
+    List fasta_paths = input_paths - structure_paths
+
+    if (structure_paths && fasta_paths) {
+        error(
+            "fold: --input '${p}' mixes structures (${structure_paths.collect { it.name }.join(', ')}) " +
+            "with FASTAs (${fasta_paths.collect { it.name }.join(', ')}). Run them separately: a " +
+            "structure input folds one assembly, including its non-polymer entities."
+        )
+    }
+
+    // ponytail: one structure per run. The spec is a broadcast value channel all the way
+    // down to the engine processes, which is the right model for a refold (one designed
+    // assembly, many designs) but caps --method fold at a single assembly. Lifting it
+    // means keying the spec per input and joining it into each engine's input tuple in
+    // FOLD_PREDICT and the five spec-reading engine subworkflows; the refold would then
+    // need its pair ids to key on, which it does not have before FOLD_PULLDOWN_CORE
+    // builds them. Until then, several assemblies are several runs.
+    if (structure_paths.size() > 1) {
+        error(
+            "fold: --input '${p}' resolves to ${structure_paths.size()} structures. One per run: " +
+            "the folding spec describes a single assembly and is handed to every fold task, so a " +
+            "second structure's entities would be overlaid on the first's chains."
+        )
+    }
+
+    def structure = structure_paths ? structure_paths[0] : null
+    if (structure && !(structure.name.toLowerCase() ==~ /.*\.(cif|mmcif)(\.gz)?/)) {
+        error(
+            "fold: --input ${structure.name} is a PDB. A PDB carries no CCD codes and no " +
+            "_struct_conn, so its glycans, ligands and bonds cannot be read; folding it would " +
+            "silently drop them. Give an mmCIF, or a FASTA to fold the protein chains alone."
+        )
     }
 
     def MAX_CHAINS = 26
     def chain_counts = [:]
-    input_paths.each { f ->
+    // A structure's chain count is only known once it has been converted, so these
+    // checks run over the FASTAs. The converted FASTA is counted in the channel below.
+    fasta_paths.each { f ->
         def (n_chains, empty_records) = foldValidationCountFastaChains(f)
         if (n_chains == 0) {
             error("fold: ${f} contains no FASTA records.")
@@ -255,7 +310,9 @@ workflow FOLD {
         chain_counts[f.toString()] = n_chains
     }
 
-    def has_multimer = chain_counts.values().any { it > 1 }
+    // A structure is taken as a complex: its chain count is not known here, and the
+    // multimer-only checks are the conservative side to be on for an assembly.
+    def has_multimer = chain_counts.values().any { it > 1 } || structure != null
     def (errors, warnings) = foldValidationValidate(params, methods, [
         hasMultimer: has_multimer,
         af2DbPath: params.af2_db_path,
@@ -270,11 +327,61 @@ workflow FOLD {
         error("fold: ${id_errors.join('\nfold: ')}")
     }
 
-    ch_input = Channel.fromList(input_paths).map { f ->
-        [[id: f.baseName, n_chains: chain_counts[f.toString()]], f]
+    def no_spec = file("${projectDir}/assets/dummy_files/no_fold_spec.json")
+
+    // --fold_bonds_from names a structure whose _struct_conn is trusted over the
+    // input's own, for the case the refold hit: a writer that declares the bonds
+    // inside a glycan but not the ones attaching it. Usually there is nothing to
+    // inherit and the input's own bonds stand.
+    // Declared out here, not inside the branch below: the 24.04.3 parser rejects a
+    // `def` holding a Channel inside a conditional block in a workflow body.
+    def bonds_from_file = params.fold_bonds_from
+        ? file(params.fold_bonds_from, checkIfExists: true)
+        : file("${projectDir}/assets/dummy_files/no_refold_bonds.cif")
+    def unsupported = methods.findAll { !(it in foldSpecEngines()) }
+
+    if (structure) {
+        FOLD_STRUCTURE_TO_FASTA(Channel.value(structure))
+
+        FOLD_SPEC(Channel.value(structure), Channel.value(bonds_from_file), 'fold', 'fold')
+
+        // n_chains comes off the converted FASTA rather than the structure: only the
+        // protein chains reach the FASTA, and those are the chains FOLD_MSA routes on.
+        ch_input = FOLD_STRUCTURE_TO_FASTA.out.fasta.map { f ->
+            [[id: structure.baseName, n_chains: f.countFasta()], f]
+        }
+
+        ch_spec = FOLD_SPEC.out.spec.map { spec ->
+            def entities = foldSpecNonProteinEntities(spec)
+            if (entities && unsupported && !params.fold_drop_unsupported_entities) {
+                error(
+                    "fold: ${structure.name} holds ${entities.join('; ')}, which " +
+                    "${unsupported.join(', ')} cannot fold - those engines would fold the protein " +
+                    "chains alone and report scores for a different molecule. Fold with " +
+                    "${foldSpecEngines().join(', ')} instead, or pass " +
+                    "--fold_drop_unsupported_entities to accept the partial fold."
+                )
+            }
+            if (entities && unsupported) {
+                log.warn(
+                    "fold: ${unsupported.join(', ')} will fold without ${entities.join('; ')} " +
+                    "(--fold_drop_unsupported_entities)."
+                )
+            }
+            spec
+        }
+        // .first() so the one spec broadcasts to every fold task rather than being
+        // consumed by the first of them.
+        .first()
+    }
+    else {
+        ch_input = Channel.fromList(input_paths).map { f ->
+            [[id: f.baseName, n_chains: chain_counts[f.toString()]], f]
+        }
+        ch_spec = Channel.value(no_spec)
     }
 
-    FOLD_CORE(ch_input, methods, params.msa_method, '', false)
+    FOLD_CORE(ch_input, methods, params.msa_method, '', false, ch_spec)
 
     emit:
     scores = FOLD_CORE.out.scores
