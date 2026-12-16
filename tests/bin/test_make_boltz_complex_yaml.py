@@ -146,5 +146,88 @@ def test_only_identical_chains_share_an_msa(tmp_path):
     assert [e["protein"]["msa"] for e in data["sequences"]] == [a.name, a.name, c.name]
 
 
+# --- folding spec ------------------------------------------------------------
+
+
+def _spec_yaml(tmp_path, spec: dict, sequences=(TARGET,)):
+    import json
+
+    fasta = _write(tmp_path / "in.fasta", "".join(f">c{i}\n{s}\n" for i, s in enumerate(sequences)))
+    spec_path = _write(tmp_path / "spec.json", json.dumps(spec))
+    return mbcy.make_boltz_complex_yaml(fasta, use_msa_server=True, spec_path=spec_path)
+
+
+def _entities(data, kind):
+    return [e[kind] for e in data["sequences"] if kind in e]
+
+
+def test_spec_single_ccd_ligand_keeps_its_code(tmp_path):
+    """Boltz takes CCD codes directly, so nothing is converted to SMILES here."""
+    spec = {"sequences": [{"protein": {"id": "A", "sequence": TARGET}}, {"ligand": {"id": "L", "ccdCodes": ["V8P"]}}]}
+    data = _spec_yaml(tmp_path, spec)
+    assert _entities(data, "ligand") == [{"id": ["B"], "ccd": "V8P"}]
+
+
+def test_spec_multi_ccd_ligand_becomes_one_entity_with_a_code_list(tmp_path):
+    spec = {
+        "sequences": [
+            {"protein": {"id": "A", "sequence": TARGET}},
+            {"ligand": {"id": "L", "ccdCodes": ["NAG", "NAG", "BMA"]}},
+        ]
+    }
+    data = _spec_yaml(tmp_path, spec)
+    assert _entities(data, "ligand") == [{"id": ["B"], "ccd": ["NAG", "NAG", "BMA"]}]
+
+
+def test_spec_nucleic_acid_chain(tmp_path):
+    spec = {"sequences": [{"protein": {"id": "A", "sequence": TARGET}}, {"dna": {"id": "N", "sequence": "ACGT"}}]}
+    data = _spec_yaml(tmp_path, spec)
+    assert _entities(data, "dna") == [{"id": ["B"], "sequence": "ACGT"}]
+
+
+def test_spec_modifications_land_on_the_protein_entry(tmp_path):
+    spec = {
+        "sequences": [
+            {"protein": {"id": "A", "sequence": TARGET, "modifications": [{"ptmType": "SEP", "ptmPosition": 3}]}}
+        ]
+    }
+    data = _spec_yaml(tmp_path, spec)
+    assert _entities(data, "protein")[0]["modifications"] == [{"position": 3, "ccd": "SEP"}]
+
+
+def test_spec_bonds_become_constraints(tmp_path):
+    spec = {
+        "sequences": [
+            {"protein": {"id": "A", "sequence": TARGET}},
+            {"ligand": {"id": "L", "ccdCodes": ["NAG", "NAG"]}},
+        ],
+        "bondedAtomPairs": [[["L", 1, "O4"], ["L", 2, "C1"]], [["A", 5, "ND2"], ["L", 1, "C1"]]],
+    }
+    data = _spec_yaml(tmp_path, spec)
+    assert data["constraints"] == [
+        {"bond": {"atom1": ["B", 1, "O4"], "atom2": ["B", 2, "C1"]}},
+        {"bond": {"atom1": ["A", 5, "ND2"], "atom2": ["B", 1, "C1"]}},
+    ]
+
+
+def test_spec_bond_to_a_smiles_ligand_is_dropped(tmp_path):
+    """Boltz documents bond constraints for CCD ligands and canonical residues only."""
+    spec = {
+        "sequences": [
+            {"protein": {"id": "A", "sequence": TARGET}},
+            {"ligand": {"id": "L", "smiles": "CCO"}},
+        ],
+        "bondedAtomPairs": [[["A", 5, "SG"], ["L", 1, "C1"]]],
+    }
+    data = _spec_yaml(tmp_path, spec)
+    assert "constraints" not in data
+
+
+def test_no_spec_leaves_the_yaml_unchanged(tmp_path):
+    fasta = _write(tmp_path / "in.fasta", f">a\n{TARGET}\n")
+    data = mbcy.make_boltz_complex_yaml(fasta, use_msa_server=True)
+    assert data == {"version": 1, "sequences": [{"protein": {"id": ["A"], "sequence": TARGET}}]}
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))

@@ -39,6 +39,7 @@ workflow BOLTZ_FOLD {
     take:
     ch_for_boltz // monomer: tuple(meta, fasta, a3m); multimer: tuple(meta, fasta, [csv...])
     ch_templates // value: FOLD_TEMPLATES directory (or placeholder)
+    ch_spec      // value: REFOLD_SPEC's AF3 JSON, or no_fold_spec.json placeholder
     // publish_label keeps two fold runs that share an output directory apart: the refold
     // folds the complexes and then the binder monomers, and both write their per-engine
     // score table to the same storeDir. Without a label the second overwrites the first,
@@ -49,8 +50,8 @@ workflow BOLTZ_FOLD {
     ch_mono = ch_for_boltz.filter { meta, fasta, msa -> (meta.n_chains ?: 1) == 1 }
     ch_multi = ch_for_boltz.filter { meta, fasta, msa -> (meta.n_chains ?: 1) > 1 }
 
-    FOLD_CREATE_BOLTZ_YAML(ch_mono, ch_templates)
-    FOLD_CREATE_BOLTZ_YAML_COMPLEX(ch_multi, ch_templates)
+    FOLD_CREATE_BOLTZ_YAML(ch_mono, ch_templates, ch_spec)
+    FOLD_CREATE_BOLTZ_YAML_COMPLEX(ch_multi, ch_templates, ch_spec)
     ch_yaml = FOLD_CREATE_BOLTZ_YAML.out.yaml.mix(FOLD_CREATE_BOLTZ_YAML_COMPLEX.out.yaml)
 
     // BOLTZ's process signature dates from a target+binder complex mode, so

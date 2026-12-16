@@ -12,6 +12,7 @@ process FOLD_CREATE_BOLTZ_YAML {
     input:
     tuple val(meta), path(fasta), path(a3m)
     path templates
+    path spec
 
     output:
     tuple val(meta), path(yaml), path(a3m), emit: yaml
@@ -28,11 +29,15 @@ process FOLD_CREATE_BOLTZ_YAML {
         template_chains ? "--template_chains ${template_chains.join(' ')}" : '',
         force ? "--template_force --template_threshold ${foldParams(params, 'boltz_template_threshold')}" : '',
     ].findAll { it }.join(' ') : ''
+    // The spec reaches the monomer path too: a single protein chain can still have
+    // a glycan or a ligand bonded to it, and n_chains counts only protein records.
+    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}'"
     """
     ${projectDir}/bin/fold/make_boltz_complex_yaml.py \
         --fasta ${fasta} \
         --msa ${a3m} \
         --output_yaml ${yaml} \
-        ${templates_flag}
+        ${templates_flag} \
+        ${spec_arg}
     """
 }

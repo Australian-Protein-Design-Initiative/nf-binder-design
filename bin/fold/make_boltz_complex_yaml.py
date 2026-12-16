@@ -31,12 +31,20 @@ MSA (the first real file, otherwise one server MSA).
 Templates: --templates is the directory written by bin/fold/match_templates.py.
 Each chain's templates are looked up in its index.json by sequence md5 and pinned
 to that chain (`chain_id`), so Boltz never assigns a target template to a binder.
+
+Folding spec: --spec is the AlphaFold3-style JSON from REFOLD_SPEC/FOLD_SPEC,
+holding everything the FASTA cannot say. Boltz takes all of it natively, so the
+mapping is direct - `ligand: {ccd:}` or `{smiles:}`, `dna:`/`rna:` entries,
+per-chain `modifications:`, and `constraints: - bond:` for covalent bonds. Boltz
+documents `bond` as supported for CCD ligands and canonical residues only, so a
+bond touching a SMILES ligand is dropped rather than written.
 """
 
 import argparse
 import csv
 import hashlib
 import json
+import logging
 import os
 import string
 import sys
@@ -44,6 +52,14 @@ from pathlib import Path
 from typing import List, Optional
 
 import yaml  # type: ignore
+
+_HERE = str(Path(__file__).resolve().parent)
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
+from fold_spec import build_overlay  # noqa: E402
+
+log = logging.getLogger(__name__)
 
 
 def parse_fasta_records(fasta_path: Path) -> List[str]:
@@ -138,6 +154,49 @@ def _share_identical_sequence_msas(entries: list) -> None:
                 protein["msa"] = chosen
 
 
+def spec_entries(overlay, chain_ids: List[str]) -> tuple:
+    """(extra `sequences:` entries, `constraints:` list) for a folding spec overlay."""
+    entries = []
+    smiles_chains = set()
+    for ent in overlay.entities:
+        if ent.kind in ("dna", "rna"):
+            body = {"id": [ent.chain_id], "sequence": ent.sequence}
+            if ent.modifications:
+                body["modifications"] = [
+                    {"position": pos, "ccd": code} for pos, code in ent.modifications
+                ]
+            entries.append({ent.kind: body})
+        elif ent.kind == "ligand":
+            body = {"id": [ent.chain_id]}
+            if ent.ccd_codes:
+                # A list is a multi-residue ligand (an N-glycan): Boltz indexes its
+                # residues 1..N, which is the numbering the spec's bonds already use.
+                body["ccd"] = ent.ccd_codes[0] if len(ent.ccd_codes) == 1 else list(ent.ccd_codes)
+            elif ent.smiles:
+                body["smiles"] = ent.smiles
+                smiles_chains.add(ent.chain_id)
+            else:
+                continue
+            entries.append({"ligand": body})
+
+    constraints = []
+    for bond in overlay.bonds:
+        if bond.chain_id1 in smiles_chains or bond.chain_id2 in smiles_chains:
+            log.info(
+                "dropping the %s-%s bond: Boltz supports bond constraints for CCD "
+                "ligands and canonical residues, not SMILES ligands",
+                bond.chain_id1, bond.chain_id2,
+            )
+            continue
+        constraints.append({
+            "bond": {
+                "atom1": [bond.chain_id1, bond.res1, bond.atom1],
+                "atom2": [bond.chain_id2, bond.res2, bond.atom2],
+            }
+        })
+    return entries, constraints
+
+
 def make_boltz_complex_yaml(
     fasta_path: Path,
     msa_paths: Optional[List[Path]] = None,
@@ -147,6 +206,7 @@ def make_boltz_complex_yaml(
     template_chains: Optional[List[str]] = None,
     template_force: bool = False,
     template_threshold: float = 1.0,
+    spec_path: Optional[Path] = None,
 ) -> dict:
     sequences = parse_fasta_records(fasta_path)
     if not sequences:
@@ -181,7 +241,23 @@ def make_boltz_complex_yaml(
 
     _share_identical_sequence_msas(entries)
 
+    overlay = None
+    if spec_path is not None and Path(spec_path).exists() and Path(spec_path).stat().st_size > 0:
+        overlay = build_overlay(json.loads(Path(spec_path).read_text()), sequences)
+        for entry in entries:
+            cid = entry["protein"]["id"][0]
+            if cid in overlay.modifications:
+                entry["protein"]["modifications"] = [
+                    {"position": pos, "ccd": code} for pos, code in overlay.modifications[cid]
+                ]
+
     data = {"version": 1, "sequences": entries}
+
+    if overlay is not None:
+        extra, constraints = spec_entries(overlay, chain_ids)
+        entries.extend(extra)
+        if constraints:
+            data["constraints"] = constraints
 
     if templates_dir:
         templates = chain_templates(
@@ -250,7 +326,10 @@ def main() -> int:
         help="Chain ID(s) (e.g. B) to force msa: empty for, even under --use_msa_server",
     )
     parser.add_argument("--output_yaml", required=True, help="Output YAML path")
+    parser.add_argument("--spec", default=None, help="AlphaFold3-style folding spec JSON (REFOLD_SPEC/FOLD_SPEC)")
     args = parser.parse_args()
+
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s", stream=sys.stderr)
 
     data = make_boltz_complex_yaml(
         fasta_path=Path(args.fasta),
@@ -261,6 +340,7 @@ def main() -> int:
         template_chains=args.template_chains,
         template_force=args.template_force,
         template_threshold=args.template_threshold,
+        spec_path=Path(args.spec) if args.spec else None,
     )
 
     out = Path(args.output_yaml)

@@ -63,6 +63,11 @@ include { foldSpecEngines } from '../../modules/local/fold/common/fold_spec_enti
 // cannot represent multi-CCD entities (e.g. glycans) or covalent ligand bonds;
 // REFOLD_PREPARE_INPUTS inspects refold_spec.json when openfold3 is selected and
 // gates it specifically on those unsupported features.
+// chai1 and boltz carry the whole spec, but each has to translate it into its own
+// input format rather than reading the AF3 JSON: make_chai1_input.py writes Chai-1's
+// typed FASTA records and bond restraints, make_boltz_complex_yaml.py writes Boltz's
+// ligand entries and bond constraints. Each raises on what it cannot express, so
+// their narrower limits surface there rather than in --spec-limited-engines.
 // foldSpecEngines() is shared with --method fold - see fold_spec_entities.nf.
 
 workflow REFOLD {

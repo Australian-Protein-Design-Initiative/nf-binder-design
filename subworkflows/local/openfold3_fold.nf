@@ -62,7 +62,7 @@ workflow OPENFOLD3_FOLD {
         batches = [batches[0]]
     }
 
-    GENERATE_OPENFOLD3_INPUT(ch_for_openfold3.filter { meta, _fasta, _msa -> (meta.n_chains ?: 1) == 1 }, ch_templates)
+    GENERATE_OPENFOLD3_INPUT(ch_for_openfold3.filter { meta, _fasta, _msa -> (meta.n_chains ?: 1) == 1 }, ch_templates, ch_spec)
     GENERATE_OPENFOLD3_INPUT_COMPLEX(ch_for_openfold3.filter { meta, _fasta, _msa -> (meta.n_chains ?: 1) > 1 }, ch_templates, ch_spec)
     ch_with_json = GENERATE_OPENFOLD3_INPUT.out.with_json.mix(GENERATE_OPENFOLD3_INPUT_COMPLEX.out.with_json)
 

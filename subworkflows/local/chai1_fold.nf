@@ -10,6 +10,7 @@ stable; with a base seed, batch i gets base+i.
 */
 
 include { CHAI1 as CHAI1_PROCESS } from '../../modules/local/fold/chai1/chai1'
+include { GENERATE_CHAI1_INPUT } from '../../modules/local/fold/chai1/generate_chai1_input'
 include { FOLD_PARSE_CONFIDENCE } from '../../modules/local/fold/common/fold_parse_confidence'
 include { foldNamingFlatSubdir; foldNamingFlatPrefix } from '../../modules/local/fold/common/fold_naming'
 include { foldParams } from '../../modules/local/fold/common/fold_params'
@@ -35,6 +36,7 @@ workflow CHAI1_FOLD {
     take:
     ch_for_chai1 // monomer: tuple(meta, fasta, a3m); multimer: tuple(meta, fasta, [paired...+unpaired...])
     ch_templates // value: FOLD_TEMPLATES directory (or placeholder)
+    ch_spec      // value: REFOLD_SPEC's AF3 JSON, or no_fold_spec.json placeholder
     // publish_label keeps two fold runs that share an output directory apart: the refold
     // folds the complexes and then the binder monomers, and both write their per-engine
     // score table to the same storeDir. Without a label the second overwrites the first,
@@ -48,7 +50,10 @@ workflow CHAI1_FOLD {
     def chai1_seeds = foldParams(params, 'chai1_seeds')
     def base_seed = chai1_seeds ? (chai1_seeds.toString().split(',')[0].trim() as int) : null
 
-    ch_batched = ch_for_chai1.flatMap { meta, fasta, a3ms ->
+    // One entity FASTA per input, built before batching so the batches share it.
+    GENERATE_CHAI1_INPUT(ch_for_chai1, ch_spec)
+
+    ch_batched = GENERATE_CHAI1_INPUT.out.with_entities.flatMap { meta, fasta, a3ms, chai_fasta, restraints, ligand_names ->
         def is_mono = (meta.n_chains ?: 1) == 1
         def main_a3m = a3ms instanceof List ? a3ms[0] : a3ms
         def n_seq = (is_mono && msaSubsampleIsEnabled(foldParams(params, 'msa_subsample'))) \
@@ -78,7 +83,7 @@ workflow CHAI1_FOLD {
                 else if (msaSubsampleIsEnabled(foldParams(params, 'msa_subsample'))) {
                     m = m + [msa_depth_tag: 'full']
                 }
-                jobs << [m, fasta, a3ms]
+                jobs << [m, fasta, a3ms, chai_fasta, restraints, ligand_names]
             }
         }
         jobs

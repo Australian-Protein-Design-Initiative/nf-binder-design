@@ -100,14 +100,114 @@ def template_rows(templates_dir: Path, seq: str, chain_id: str, cif_folder: Path
     return rows
 
 
+def chai_fasta_records(text: str) -> List[tuple]:
+    """(entity type, sequence) per record of a Chai-1 input FASTA, in file order."""
+    records: List[tuple] = []
+    kind: Optional[str] = None
+    chunk: List[str] = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if line.startswith(">"):
+            if kind is not None:
+                records.append((kind, "".join(chunk)))
+            kind = line[1:].split("|")[0].strip().lower()
+            chunk = []
+        else:
+            chunk.append(line)
+    if kind is not None:
+        records.append((kind, "".join(chunk)))
+    return records
+
+
+def msa_lookup_sequence(record_sequence: str) -> str:
+    """The sequence Chai-1 hashes to find a chain's MSA.
+
+    AllAtomEntityData.sequence encodes a modified residue as X, so a record
+    written `...T(SEP)P...` is looked up under `...TXP...`. Writing the parquet
+    under the record's own text instead would silently leave the chain MSA-less,
+    with only a log line to say so.
+    """
+    out: List[str] = []
+    depth = 0
+    for char in record_sequence:
+        if char == "(":
+            depth += 1
+            if depth == 1:
+                out.append("X")
+        elif char == ")":
+            depth = max(0, depth - 1)
+        elif depth == 0:
+            out.append(char)
+    return "".join(out)
+
+
+# Every column a residue name lands in when modelcif writes a non-polymer entity.
+# A tag that is absent from the file yields an empty table, so listing all of them
+# costs nothing.
+_COMP_ID_COLUMNS = (
+    ("_chem_comp.", "id"),
+    ("_pdbx_entity_nonpoly.", "comp_id"),
+    ("_pdbx_nonpoly_scheme.", "mon_id"),
+    ("_pdbx_nonpoly_scheme.", "auth_mon_id"),
+    ("_atom_site.", "label_comp_id"),
+    ("_atom_site.", "auth_comp_id"),
+)
+
+
+def rename_ligand_residues(cif_text: str, chain_to_ccd: Dict[str, str]) -> str:
+    """Give Chai-1's generic ligand residues their CCD codes back.
+
+    A `>ligand|` entity is one residue called LIG, and cif_utils._to_chem_component
+    writes it as LIG<asym_id> - so a CCD ligand we had to hand over as SMILES comes
+    out of the fold with its identity only in the SMILES string. Everything
+    downstream that keys on a residue name (the PyRosetta params lookup behind the
+    interface metrics, the e2e checks) would miss it. The chem component class is
+    still right, which is why the ligand went through `>ligand|` rather than
+    `>glycan|` in the first place; only the name needs putting back.
+    """
+    if not chain_to_ccd:
+        return cif_text
+    import gemmi
+
+    doc = gemmi.cif.read_string(cif_text)
+    block = doc.sole_block()
+
+    renames: Dict[str, str] = {}
+    for asym_tag in ("label_asym_id", "auth_asym_id"):
+        for row in block.find("_atom_site.", [asym_tag, "label_comp_id"]):
+            ccd = chain_to_ccd.get(row[0])
+            if ccd and row[1] != ccd:
+                renames[row[1]] = ccd
+    if not renames:
+        log.warning("no ligand residues matched %s; leaving the names alone", sorted(chain_to_ccd))
+        return cif_text
+
+    for prefix, tag in _COMP_ID_COLUMNS:
+        for row in block.find(prefix, [tag]):
+            if row[0] in renames:
+                row[0] = renames[row[0]]
+    log.info("renamed ligand residue(s): %s", ", ".join(f"{k} -> {v}" for k, v in sorted(renames.items())))
+    return doc.as_string()
+
+
 def prepare_inputs(
     fasta_path: Path,
     work_dir: Path,
     a3m_paths: Optional[List[Path]] = None,
     templates_dir: Optional[Path] = None,
     template_chains: Optional[List[str]] = None,
+    chai_fasta: Optional[Path] = None,
 ) -> Dict[str, object]:
-    """Write Chai-1's FASTA, per-sequence MSA rows and template table under work_dir."""
+    """Write Chai-1's FASTA, per-sequence MSA rows and template table under work_dir.
+
+    `chai_fasta` is a pre-built entity FASTA from make_chai1_input.py, carrying the
+    folding spec's glycans, ligands, nucleic acid chains and modified residues. Its
+    `>protein|` records are in `fasta_path` order, so the MSAs and templates below
+    still key off the plain protein sequences; only the MSA *filename* follows the
+    record, which may now carry `(CCD)` modifications.
+    """
     sequences = parse_fasta_records(fasta_path)
     if not sequences:
         raise ValueError(f"No FASTA records found in {fasta_path}")
@@ -119,15 +219,30 @@ def prepare_inputs(
     cif_folder = work_dir / "template_cifs"
     cif_folder.mkdir(exist_ok=True)
     fasta_out = work_dir / "chai_input.fasta"
-    fasta_out.write_text("".join(f">protein|name={CHAIN_IDS[i]}\n{s}\n" for i, s in enumerate(sequences)))
+    if chai_fasta is not None:
+        records = chai_fasta_records(chai_fasta.read_text())
+        proteins = [seq for kind, seq in records if kind == "protein"]
+        if len(proteins) != len(sequences):
+            raise ValueError(
+                f"{chai_fasta} has {len(proteins)} protein record(s) for {len(sequences)} "
+                f"FASTA chain(s); they must agree in number and order"
+            )
+        msa_keys = proteins
+        n_chains = len(records)
+        fasta_out.write_text(chai_fasta.read_text())
+    else:
+        msa_keys = list(sequences)
+        n_chains = len(sequences)
+        fasta_out.write_text("".join(f">protein|name={CHAIN_IDS[i]}\n{s}\n" for i, s in enumerate(sequences)))
 
     msas: Dict[str, List[Dict[str, str]]] = {}
     m8: List[list] = []
     for i, seq in enumerate(sequences):
         cid = CHAIN_IDS[i]
-        if per_chain[i] is not None and pqt_basename(seq) not in msas:
+        key = pqt_basename(msa_lookup_sequence(msa_keys[i]))
+        if per_chain[i] is not None and key not in msas:
             rows = msa_rows(clean_a3m(Path(per_chain[i]), seq, cid))
-            msas[pqt_basename(seq)] = rows
+            msas[key] = rows
             log.info("chain %s: %d MSA rows, %d keyed by taxid", cid, len(rows), sum(1 for r in rows if r["pairing_key"]))
         if templates_dir is not None and (not template_chains or cid in template_chains):
             rows = template_rows(templates_dir, seq, cid, cif_folder)
@@ -139,7 +254,7 @@ def prepare_inputs(
     if m8:
         m8_path = work_dir / "templates.m8"
         m8_path.write_text("".join("\t".join(str(v) for v in r) + "\n" for r in m8))
-    return {"fasta": fasta_out, "msas": msas, "m8": m8_path, "cif_folder": cif_folder, "n_chains": len(sequences)}
+    return {"fasta": fasta_out, "msas": msas, "m8": m8_path, "cif_folder": cif_folder, "n_chains": n_chains}
 
 
 def summary_json(ranking, plddt_mean: float, n_chains: int, seed: int, sample: int) -> Dict[str, object]:
@@ -164,6 +279,23 @@ def main() -> int:
     p.add_argument("--name", required=True, help="Output file prefix (fold.nf meta.id).")
     p.add_argument("--output-dir", type=Path, default=Path("output"))
     p.add_argument("--a3m", type=Path, nargs="*", help="One a3m per FASTA record, in record order (none: single sequence).")
+    p.add_argument(
+        "--chai-fasta",
+        type=Path,
+        help="Pre-built Chai-1 entity FASTA (bin/fold/make_chai1_input.py); its >protein| "
+        "records must match --fasta in number and order.",
+    )
+    p.add_argument(
+        "--restraints",
+        type=Path,
+        help="Chai-1 covalent-bond restraints CSV (bin/fold/make_chai1_input.py).",
+    )
+    p.add_argument(
+        "--ligand-names",
+        type=Path,
+        help="JSON {chain id: CCD code} for ligands handed to Chai-1 as SMILES, so the "
+        "predicted mmCIF can carry their CCD codes rather than Chai-1's generic LIG.",
+    )
     p.add_argument("--templates-dir", type=Path, help="Matched-templates directory (bin/fold/match_templates.py)")
     p.add_argument("--template-chains", nargs="+", help="Chain ID(s) that may be templated (default: all)")
     p.add_argument("--seed", type=int, help="Model seed (default: random, recorded in the file names)")
@@ -176,7 +308,9 @@ def main() -> int:
     args = p.parse_args()
 
     seed = args.seed if args.seed is not None else random.SystemRandom().randrange(2**31)
-    inputs = prepare_inputs(args.fasta, args.work_dir, args.a3m, args.templates_dir, args.template_chains)
+    inputs = prepare_inputs(
+        args.fasta, args.work_dir, args.a3m, args.templates_dir, args.template_chains, args.chai_fasta
+    )
     os.environ["CHAI_TEMPLATE_CIF_FOLDER"] = str(inputs["cif_folder"].resolve())
 
     import pandas as pd
@@ -189,8 +323,9 @@ def main() -> int:
         pd.DataFrame.from_records(rows).to_parquet(msa_dir / basename)
 
     log.info(
-        "Chai-1 %s: %d chain(s), %d MSA(s), templates %s, %d sample(s), seed %d",
+        "Chai-1 %s: %d chain(s), %d MSA(s), templates %s, bonds %s, %d sample(s), seed %d",
         args.name, inputs["n_chains"], len(inputs["msas"]), "yes" if inputs["m8"] else "no",
+        "yes" if args.restraints and args.restraints.exists() else "no",
         args.num_diffusion_samples, seed,
     )
     raw_dir = args.work_dir / "raw"
@@ -199,6 +334,7 @@ def main() -> int:
         output_dir=raw_dir,
         use_esm_embeddings=not args.no_esm_embeddings,
         msa_directory=msa_dir if inputs["msas"] else None,
+        constraint_path=args.restraints if args.restraints and args.restraints.exists() else None,
         template_hits_path=inputs["m8"],
         num_trunk_recycles=args.num_trunk_recycles,
         num_diffn_timesteps=args.num_diffn_timesteps,
@@ -207,10 +343,14 @@ def main() -> int:
         device=args.device,
     )
 
+    ligand_names = {}
+    if args.ligand_names and args.ligand_names.exists() and args.ligand_names.stat().st_size > 0:
+        ligand_names = json.loads(args.ligand_names.read_text())
+
     args.output_dir.mkdir(parents=True, exist_ok=True)
     for i, (cif, ranking) in enumerate(zip(candidates.cif_paths, candidates.ranking_data, strict=True)):
         prefix = args.output_dir / f"{args.name}_seed_{seed}_sample_{i}"
-        cif_text = Path(cif).read_text()
+        cif_text = rename_ligand_residues(Path(cif).read_text(), ligand_names)
         Path(f"{prefix}_model.cif").write_text(cif_text)
         token_plddts = candidates.plddt[i].tolist()
         confidences = {

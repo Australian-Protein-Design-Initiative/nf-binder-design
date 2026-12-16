@@ -11,6 +11,7 @@ process GENERATE_OPENFOLD3_INPUT {
     input:
     tuple val(meta), path(fasta), path(a3m)
     path templates
+    path spec
 
     output:
     tuple val(meta), path(fasta), path('msa_*'), path('openfold3_query.json'), path('of3_templates'), emit: with_json
@@ -20,12 +21,18 @@ process GENERATE_OPENFOLD3_INPUT {
     def templates_arg = foldParams(params, 'templates') \
         ? "--templates-dir ${templates}" + (template_chains ? " --template-chains ${template_chains.join(' ')}" : '') \
         : ''
+    // The spec reaches the monomer path too: a single protein chain can still have
+    // a glycan or a ligand bonded to it, and n_chains counts only protein records.
+    def spec_arg = spec.name == 'no_fold_spec.json' \
+        ? '' \
+        : "--spec '${spec}' --on-unsupported '${params.refold_drop_unsupported_entities ? 'drop' : 'error'}'"
     """
     python ${projectDir}/bin/fold/make_openfold3_input.py \\
         --fasta ${fasta} \\
         --name '${meta.id}' \\
         --a3m ${a3m} \\
         ${templates_arg} \\
+        ${spec_arg} \\
         -o openfold3_query.json
     """
 }

@@ -157,9 +157,10 @@ finding.
 
 A chain holding a non-polymer entity - an N-glycan, a ligand, an ion - or a nucleic
 acid has no protein sequence, so it cannot go into the refold's FASTA. It reaches the
-engine through the folding spec below instead, and `--refold_with esmfold2` (or
-`esmfold2_fast`) folds it. Every other engine gets the polymer chains alone, so naming
-such a chain in `--refold_target_chain` stops the run:
+engine through the folding spec below instead. `esmfold2`, `esmfold2_fast`, `af3`,
+`protenix`, `openfold3`, `chai1` and `boltz` fold from the spec; `af2`, `af2_mono` and
+`rf3` get the polymer chains alone, so naming such a chain in `--refold_target_chain`
+stops the run:
 
 ```
 ERROR: target chain(s) E,F,G have no amino-acid sequence. ... the refolded complex
@@ -242,9 +243,36 @@ is built from one design, so that design's binder matches no sibling and drops o
 bond inside the binder (a designed disulphide, say) goes with it, and the task log names
 every bond dropped that way.
 
-The remaining engines ignore the spec and fold the FASTA's chains alone. `openfold3`
-will keep doing so - its input builder raises `NotImplementedError` on a multi-CCD
-entity, so there is nothing to gain by handing it one.
+`af2`, `af2_mono` and `rf3` ignore the spec and fold the FASTA's chains alone. The rest
+each translate it into their own input format, and two of them cannot carry all of it:
+
+| Engine | Glycans (multi-CCD) | Single-CCD ligand | DNA / RNA | Modified residues | Covalent bonds |
+|---|---|---|---|---|---|
+| `esmfold2`, `esmfold2_fast` | yes | yes | yes | yes | yes |
+| `af3`, `protenix` | yes | yes | yes | yes | yes |
+| `boltz` | yes | yes | yes | yes | CCD ligands only |
+| `chai1` | yes | yes | yes | yes | between chains only |
+| `openfold3` | **no** | yes | yes | yes | **no** |
+
+`openfold3` has no way to express a multi-CCD entity or a covalent ligand bond, so those
+chains are dropped from its fold (and only its fold) under
+`--refold_drop_unsupported_entities`.
+
+`chai1` and `boltz` each have one narrower limit. Boltz documents bond constraints for
+CCD ligands and canonical residues, so a bond to a SMILES ligand is dropped. Chai-1 has
+no input for an intra-chain bond - a designed disulphide, say - and was not trained on
+one, so those are dropped too. Both say so in the task log.
+
+Chai-1 also needs the spec translated rather than read, since its entities are FASTA
+records rather than JSON. A sugar becomes a `>glycan|` record whose string
+(`NAG(4-1 NAG(4-1 BMA))`) carries the bonds inside the glycan; a modified residue goes
+inline in its polymer sequence as `(SEP)`; and any other CCD-coded ligand is converted
+to SMILES from the component dictionary and written as `>ligand|`, so the predicted
+mmCIF labels it a non-polymer rather than a saccharide. Chai-1 names such a residue
+`LIG`, which would lose the component's identity, so its CCD code is written back into
+the predicted mmCIF afterwards. Chain-to-chain bonds become a Chai-1 restraints CSV. The one exception is a covalently bonded non-sugar: `>glycan|` is
+the only Chai-1 entity whose leaving atoms are dropped when a bond forms, so those take
+it anyway, and the task log warns that the output mmCIF will call it a saccharide.
 
 A BindCraft interface score on a complex holding a glycan has one gap worth knowing
 about: PyRosetta runs with `-ignore_unrecognized_res`, so a component it has no params

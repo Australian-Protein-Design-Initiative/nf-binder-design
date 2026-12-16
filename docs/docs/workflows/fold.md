@@ -233,9 +233,12 @@ artifact, and the same conversion, the refold uses; see
 [the refold's folding spec](../subworkflows/refold.md) for what it can and cannot
 express.
 
-`esmfold2`, `esmfold2_fast`, `af3`, `protenix` and `openfold3` read the spec.
-`af2`, `boltz`, `rf3` and `chai1` fold from the FASTA alone, so naming one of them
-for an assembly that has entities stops the run:
+`esmfold2`, `esmfold2_fast`, `af3`, `protenix`, `openfold3`, `chai1` and `boltz`
+read the spec, though `openfold3` cannot carry glycans or covalent bonds and the
+other two have narrower limits of their own (see the table in
+[the refold's folding spec](../subworkflows/refold.md)). `af2`, `af2_mono` and `rf3`
+fold from the FASTA alone, so naming one of them for an assembly that has entities
+stops the run:
 
 ```
 ERROR: fold: complex.cif holds dna chain C; ligand chain D; 1 covalent bond(s),

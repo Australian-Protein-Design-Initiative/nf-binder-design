@@ -71,7 +71,7 @@ workflow FOLD_PREDICT {
         ch_scores = ch_scores.mix(ALPHAFOLD2_MONO.out.tsv)
     }
     if ('boltz' in methods) {
-        BOLTZ_FOLD(ch_for_boltz, ch_templates, publish_label)
+        BOLTZ_FOLD(ch_for_boltz, ch_templates, ch_spec, publish_label)
         ch_boltz_pred = BOLTZ_FOLD.out.predictions.map { meta, files -> [meta + [fold_tool: 'boltz'], files] }
         ch_scores = ch_scores.mix(BOLTZ_FOLD.out.tsv)
     }
@@ -98,7 +98,7 @@ workflow FOLD_PREDICT {
         ch_scores = ch_scores.mix(OPENFOLD3_FOLD.out.tsv)
     }
     if ('chai1' in methods) {
-        CHAI1_FOLD(ch_for_openfold3, ch_templates, publish_label)
+        CHAI1_FOLD(ch_for_openfold3, ch_templates, ch_spec, publish_label)
         ch_chai1_pred = CHAI1_FOLD.out.predictions.map { meta, files -> [meta + [fold_tool: 'chai1'], files] }
         ch_scores = ch_scores.mix(CHAI1_FOLD.out.tsv)
     }

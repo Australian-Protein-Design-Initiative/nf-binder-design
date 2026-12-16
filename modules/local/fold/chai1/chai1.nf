@@ -41,7 +41,7 @@ process CHAI1 {
     )
 
     input:
-    tuple val(meta), path(fasta), path(a3ms)
+    tuple val(meta), path(fasta), path(a3ms), path(chai_fasta), path(restraints), path(ligand_names)
     path templates
 
     output:
@@ -72,6 +72,10 @@ process CHAI1 {
         foldParams(params, 'chai1_num_diffn_timesteps') ? "--num-diffn-timesteps ${foldParams(params, 'chai1_num_diffn_timesteps')}" : '',
     ].findAll { it }.join(' ')
     def subsample_target = a3m_names ? a3m_names[0] : ''
+    // An empty restraints file means the spec held no covalent bonds; chai_lab's
+    // constraint parser rejects a file with only a header, so leave it unset.
+    def restraints_arg = restraints.size() > 0 ? "--restraints ${restraints}" : ''
+    def ligand_names_arg = ligand_names.size() > 0 ? "--ligand-names ${ligand_names}" : ''
     """
     set -euo pipefail
 
@@ -125,6 +129,9 @@ process CHAI1 {
 
     python3 ${projectDir}/bin/fold/run_chai1.py \\
         --fasta ${fasta} \\
+        --chai-fasta ${chai_fasta} \\
+        ${restraints_arg} \\
+        ${ligand_names_arg} \\
         --name '${meta.id}' \\
         --output-dir output \\
         --num-diffusion-samples ${n_samples} \\

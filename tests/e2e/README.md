@@ -14,6 +14,15 @@ Each `<case>/` directory holds:
 | `1lat_dna_multichain` | Homodimer (`A,B`) + dsDNA (`C,D`) + `ZN` (`E..H`) + 2-chain binder | `rfd4_proteina`, `rfd3`; `esmfold2,esmfold2_fast,af3,protenix,openfold3` |
 | `6xng_glyco` | 3-chain target (`A,C,D`) + 3 N-glycans (`E,F` NAG-NAG, `G` NAG-NAG-BMA) + `V8P` glycolipid (`I`) + inherited Asn-NAG bonds | `rfd4_proteina`; `esmfold2,esmfold2_fast,af3,protenix,openfold3` (`openfold3` drops glycans via `--refold_drop_unsupported_entities` and keeps `V8P`) |
 
+`chai1` and `boltz` carry the spec's entities too, and both cases' verifiers already
+assert on the entity chains generically, so either can be added to the engine list:
+
+```bash
+REFOLD_WITH=openfold3,chai1,boltz ./tests/e2e/6xng_glyco/run.sh
+```
+
+They are out of the default engine list only to keep the GPU time down.
+
 ## Running and verifying
 
 ```bash
