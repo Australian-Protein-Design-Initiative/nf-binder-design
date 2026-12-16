@@ -13,7 +13,7 @@ include { GENERATE_PROTENIX_INPUT } from '../../modules/local/fold/protenix/gene
 include { GENERATE_PROTENIX_INPUT_COMPLEX } from '../../modules/local/fold/protenix/generate_protenix_input_complex'
 include { PROTENIX_FOLD as PROTENIX_FOLD_PROCESS } from '../../modules/local/fold/protenix/protenix_fold'
 include { FOLD_PARSE_CONFIDENCE } from '../../modules/local/fold/common/fold_parse_confidence'
-include { foldNamingFlatPrefix; foldNamingProtenixSeedBit } from '../../modules/local/fold/common/fold_naming'
+include { foldNamingFlatSubdir; foldNamingFlatPrefix; foldNamingProtenixSeedBit } from '../../modules/local/fold/common/fold_naming'
 include { foldParams } from '../../modules/local/fold/common/fold_params'
 include { foldSeedsCollapse } from '../../modules/local/fold/common/fold_seeds'
 include { msaSubsampleCountA3mSequences; msaSubsampleDepthJobs; msaSubsampleDepthTag; msaSubsampleIsEnabled; msaSubsampleStableSeed } from '../../modules/local/fold/common/msa_subsample'
@@ -141,7 +141,7 @@ workflow PROTENIX_FOLD {
                 def pae = byName["${seed_bit}${paeName}".toString()]
                 def cif = byName["${seed_bit}${struct}".toString()]
                 def doIpsae = (pae != null && cif != null)
-                def pred = "${foldNamingFlatPrefix('protenix', meta)}${seed_bit}${struct}"
+                def pred = "${foldNamingFlatSubdir(meta)}${foldNamingFlatPrefix('protenix', meta)}${seed_bit}${struct}"
                 // The model label carries the seed so one design's samples stay distinct
                 // in the score table, as they do for every other engine.
                 def model = "${seed_bit}sample_${idx}".toString()

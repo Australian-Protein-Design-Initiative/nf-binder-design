@@ -81,7 +81,8 @@ Refold outputs land under `results/rfd/refold/` (or `results/rfd_partial/refold/
 | `refold_scores.tsv` | One row per design, merged into `combined_scores.tsv` |
 | `refold_sample_scores.tsv` | One row per refolded sample, nothing reduced |
 | `refold_selection.tsv` | Every design with its selection verdict, rank and sort value |
-| `predictions/` | The refolded complexes and binder monomers |
+| `predictions/complex/` | The refolded complexes |
+| `predictions/monomer/` | The binder folded on its own |
 | `rmsd/aligned/` | Superimposed structures from the RMSD comparisons, with `--refold_output_rmsd_aligned` |
 
 `combined_scores.tsv` gains one set of engine-prefixed columns per engine named in `--refold_with`, alongside the AF2 initial guess scores it always carries. The ones most useful for judging a binder:

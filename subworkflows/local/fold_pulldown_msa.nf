@@ -343,6 +343,16 @@ workflow FOLD_PULLDOWN_MSA {
                 pred_target_chains: target_letters,
                 pred_binder_chains: binder_letters,
             ]
+            // Which subdirectory of predictions/ this lands in. Taken from the target
+            // because ch_targets feeds only the co-fold, while ch_binders is also
+            // folded on its own; REFOLD sets it so the two end up in
+            // predictions/complex and predictions/monomer rather than jumbled
+            // together. Added only when set, so that a fold_pulldown run - which
+            // never sets it - keeps the meta it has always had, and its task hashes
+            // with it.
+            if (tmeta.fold_predictions_subdir) {
+                pair_meta = pair_meta + [fold_predictions_subdir: tmeta.fold_predictions_subdir]
+            }
             // The binder is always the last chain; when its MSA is not being built
             // (see --create_binder_msa above), engines that honour this flag (e.g.
             // Boltz --use_msa_server) should keep it query-only rather than

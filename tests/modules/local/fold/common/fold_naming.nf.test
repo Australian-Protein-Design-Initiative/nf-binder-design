@@ -275,6 +275,36 @@ nextflow_function {
         }
     }
 
+    test("the flat subdir is empty unless the caller asked for one") {
+        function "foldNamingFlatSubdir"
+        when {
+            function {
+                """
+                input[0] = [id: 'x']
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == ''
+        }
+    }
+
+    test("the flat subdir gains a trailing slash so it concatenates onto a prefix") {
+        function "foldNamingFlatSubdir"
+        when {
+            function {
+                """
+                input[0] = [id: 'x', fold_predictions_subdir: 'complex']
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'complex/'
+        }
+    }
+
     test("the af2 prefix carries the tool, id and run") {
         function "foldNamingAf2Prefix"
         when {

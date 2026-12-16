@@ -175,6 +175,9 @@ workflow REFOLD {
                     id: params.refold_target_id,
                     seqs: records.collect { r -> r[1] },
                     chain_names: records.collect { r -> r[0] },
+                    // The co-folded complexes go in their own predictions/ subdir,
+                    // keeping them apart from the binder folded on its own below.
+                    fold_predictions_subdir: 'complex',
                 ],
                 fasta,
             ]
@@ -273,7 +276,9 @@ workflow REFOLD {
             // n_chains from the assembly: a single-chain binder folds as a monomer, as
             // it always has, and a multi-chain designed binder folds as the complex it
             // is - on its own, without the target. FOLD_MSA routes on this.
-            ch_binders.map { meta, fasta -> tuple(meta + [n_chains: meta.seqs.size()], fasta) },
+            ch_binders.map { meta, fasta ->
+                tuple(meta + [n_chains: meta.seqs.size(), fold_predictions_subdir: 'monomer'], fasta)
+            },
             engines,
             msa_method,
             'monomer',

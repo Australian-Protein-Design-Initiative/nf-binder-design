@@ -12,7 +12,7 @@ include { FOLD_CREATE_BOLTZ_YAML } from '../../modules/local/fold/boltz/fold_cre
 include { FOLD_CREATE_BOLTZ_YAML_COMPLEX } from '../../modules/local/fold/boltz/fold_create_boltz_yaml_complex'
 include { BOLTZ } from '../../modules/local/common/boltz'
 include { FOLD_PARSE_BOLTZ_CONFIDENCE } from '../../modules/local/fold/boltz/fold_parse_boltz_confidence'
-include { foldNamingFlatPrefix } from '../../modules/local/fold/common/fold_naming'
+include { foldNamingFlatSubdir; foldNamingFlatPrefix } from '../../modules/local/fold/common/fold_naming'
 include { foldParams } from '../../modules/local/fold/common/fold_params'
 include { msaSubsampleCountA3mSequences; msaSubsampleDepthJobs; msaSubsampleDepthTag; msaSubsampleIsEnabled; msaSubsampleStableSeed } from '../../modules/local/fold/common/msa_subsample'
 
@@ -144,7 +144,7 @@ workflow BOLTZ_FOLD {
                 // confidence_<id>_model_N.json -> native <id>_model_N.cif; the
                 // flat-gather name uses the same foldNamingFlatPrefix as the module.
                 def struct = j.name.replaceFirst(/^confidence_/, '').replaceFirst(/\.json$/, '.cif')
-                def pred = "${foldNamingFlatPrefix('boltz', meta)}${struct}"
+                def pred = "${foldNamingFlatSubdir(meta)}${foldNamingFlatPrefix('boltz', meta)}${struct}"
                 def stem = struct.replaceFirst(/\.(cif|pdb)$/, '')
                 def ipsae = ipsae_files.find { it.name.startsWith("${stem}_") && it.name.endsWith('_ipsae.tsv') }
                 // Boltz names them pae_<stem>.npz, one per diffusion sample.

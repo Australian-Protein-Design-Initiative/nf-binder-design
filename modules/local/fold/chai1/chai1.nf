@@ -3,7 +3,7 @@
 // are baked into the image under $CHAI_DOWNLOADS_DIR (/models/chai). MSAs come
 // from the shared MSA stage and templates from --templates; Chai-1's MSA and
 // template servers are never used.
-include { foldNamingFlatPrefix; foldNamingIsModelStructure } from '../common/fold_naming'
+include { foldNamingFlatSubdir; foldNamingFlatPrefix; foldNamingIsModelStructure } from '../common/fold_naming'
 include { foldParams } from '../common/fold_params'
 
 process CHAI1 {
@@ -31,7 +31,7 @@ process CHAI1 {
         saveAs: { filename ->
             def bn = filename.toString().replaceFirst(/^.*\//, '')
             if (!foldNamingIsModelStructure('chai1', bn)) { return null }
-            return "${foldNamingFlatPrefix('chai1', meta)}${bn}"
+            return "${foldNamingFlatSubdir(meta)}${foldNamingFlatPrefix('chai1', meta)}${bn}"
         }
     )
     publishDir(

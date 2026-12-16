@@ -337,6 +337,20 @@ predictions (keyed by `id`, `tool`, `batch`, `model`) without aggregation, enabl
 custom post-processing. It carries the `seed` column through from the fold score table,
 so each sample can be traced to the seed that produced it.
 
+### Where the predicted structures go
+
+The refold folds two different things, so `refold/predictions/` is split in two:
+
+| Directory | Contents |
+|-----------|----------|
+| `refold/predictions/complex/` | The co-folded target + binder complex, one file per sample per engine |
+| `refold/predictions/monomer/` | The binder folded on its own, when `--refold_binder_monomer` is on |
+
+The `predictions_file` column of the fold score tables is the path relative to
+`refold/predictions/`, so it includes the subdirectory (`complex/openfold3_....cif`).
+Every other method keeps the flat `fold/predictions/` layout, where the column is a
+bare filename.
+
 ## Reporting parameters
 
 | Parameter | Default | Description |

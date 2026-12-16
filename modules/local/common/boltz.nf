@@ -1,4 +1,4 @@
-include { foldNamingFlatPrefix; foldNamingIsModelStructure } from '../fold/common/fold_naming'
+include { foldNamingFlatSubdir; foldNamingFlatPrefix; foldNamingIsModelStructure } from '../fold/common/fold_naming'
 include { foldParams } from '../fold/common/fold_params'
 
 process BOLTZ {
@@ -30,7 +30,7 @@ process BOLTZ {
             if (!step_name.toString().endsWith('/boltz')) { return null }
             def bn = filename.toString().replaceFirst(/^.*\//, '')
             if (!foldNamingIsModelStructure('boltz', bn)) { return null }
-            return "${foldNamingFlatPrefix('boltz', meta)}${bn}"
+            return "${foldNamingFlatSubdir(meta)}${foldNamingFlatPrefix('boltz', meta)}${bn}"
         }
     )
     // Sequence IDs used in each MSA depth job (when --msa_subsample is on).

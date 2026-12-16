@@ -61,8 +61,12 @@ class Verify6XngGlycoE2E(unittest.TestCase):
         )
 
     def test_predicted_cifs_chains_and_glycan_bonds(self) -> None:
-        pred_dir = self._method_dir() / "refold" / "predictions"
-        all_cifs = sorted(pred_dir.glob("*target_and*.cif"))
+        # predictions/complex holds the co-folded target+binder; the binder folded
+        # on its own goes to predictions/monomer. Globbing every CIF here rather
+        # than the target_and ones is deliberate: a monomer leaking into this
+        # directory then fails the chain assertions below.
+        pred_dir = self._method_dir() / "refold" / "predictions" / "complex"
+        all_cifs = sorted(pred_dir.glob("*.cif"))
         self.assertTrue(all_cifs, f"No predicted complex CIFs in {pred_dir}")
 
         for engine in self.engines:

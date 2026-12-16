@@ -4,7 +4,7 @@
 // common/), so `protenix pred` needs no download at predict time. The image is
 // built from upstream commit 85767b8, which includes the JSON template support
 // (c5b7446) that --templates needs.
-include { foldNamingFlatPrefix; foldNamingIsModelStructure; foldNamingProtenixSeedBit } from '../common/fold_naming'
+include { foldNamingFlatSubdir; foldNamingFlatPrefix; foldNamingIsModelStructure; foldNamingProtenixSeedBit } from '../common/fold_naming'
 include { foldParams } from '../common/fold_params'
 
 process PROTENIX_FOLD {
@@ -48,7 +48,7 @@ process PROTENIX_FOLD {
             if (!foldNamingIsModelStructure('protenix', bn)) { return null }
             // The seed goes back into the name here: Protenix keeps its seeds apart by
             // directory only, so a multi-seed job's samples all share a basename.
-            return "${foldNamingFlatPrefix('protenix', meta)}${foldNamingProtenixSeedBit(filename)}${bn}"
+            return "${foldNamingFlatSubdir(meta)}${foldNamingFlatPrefix('protenix', meta)}${foldNamingProtenixSeedBit(filename)}${bn}"
         }
     )
     // Sequence IDs used in each MSA depth job (when --msa_subsample is on).

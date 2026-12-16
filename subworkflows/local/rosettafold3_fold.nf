@@ -12,7 +12,7 @@ include { GENERATE_RF3_FOLD_INPUT } from '../../modules/local/fold/rf3/generate_
 include { GENERATE_RF3_FOLD_INPUT_COMPLEX } from '../../modules/local/fold/rf3/generate_rf3_fold_input_complex'
 include { RF3_FOLD } from '../../modules/local/fold/rf3/rf3_fold'
 include { FOLD_PARSE_CONFIDENCE } from '../../modules/local/fold/common/fold_parse_confidence'
-include { foldNamingFlatPrefix } from '../../modules/local/fold/common/fold_naming'
+include { foldNamingFlatSubdir; foldNamingFlatPrefix } from '../../modules/local/fold/common/fold_naming'
 include { foldParams } from '../../modules/local/fold/common/fold_params'
 include { msaSubsampleCountA3mSequences; msaSubsampleDepthJobs; msaSubsampleDepthTag; msaSubsampleIsEnabled; msaSubsampleStableSeed } from '../../modules/local/fold/common/msa_subsample'
 
@@ -122,7 +122,7 @@ workflow ROSETTAFOLD3_FOLD {
                 def pae = byName[paeName]
                 def cif = byName[struct]
                 def doIpsae = (pae != null && cif != null)
-                def pred = "${foldNamingFlatPrefix('rf3', meta)}${struct}"
+                def pred = "${foldNamingFlatSubdir(meta)}${foldNamingFlatPrefix('rf3', meta)}${struct}"
                 [meta, 'rf3', model, struct, pred, j, doIpsae ? pae : no_ipsae_pae, doIpsae ? cif : no_ipsae_struct, doIpsae]
             }
     }

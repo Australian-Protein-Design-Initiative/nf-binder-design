@@ -13,7 +13,7 @@ include { GENERATE_OPENFOLD3_INPUT } from '../../modules/local/fold/openfold3/ge
 include { GENERATE_OPENFOLD3_INPUT_COMPLEX } from '../../modules/local/fold/openfold3/generate_openfold3_input_complex'
 include { OPENFOLD3 as OPENFOLD3_PROCESS } from '../../modules/local/fold/openfold3/openfold3'
 include { FOLD_PARSE_CONFIDENCE } from '../../modules/local/fold/common/fold_parse_confidence'
-include { foldNamingFlatPrefix } from '../../modules/local/fold/common/fold_naming'
+include { foldNamingFlatSubdir; foldNamingFlatPrefix } from '../../modules/local/fold/common/fold_naming'
 include { foldParams } from '../../modules/local/fold/common/fold_params'
 include { foldSeedsCollapse } from '../../modules/local/fold/common/fold_seeds'
 include { msaSubsampleCountA3mSequences; msaSubsampleDepthJobs; msaSubsampleDepthTag; msaSubsampleIsEnabled; msaSubsampleStableSeed } from '../../modules/local/fold/common/msa_subsample'
@@ -124,7 +124,7 @@ workflow OPENFOLD3_FOLD {
                 def pae = byName[paeName]
                 def cif = byName[struct]
                 def doIpsae = (pae != null && cif != null)
-                def pred = "${foldNamingFlatPrefix('openfold3', meta)}${struct}"
+                def pred = "${foldNamingFlatSubdir(meta)}${foldNamingFlatPrefix('openfold3', meta)}${struct}"
                 [meta, 'openfold3', model, struct, pred, j, doIpsae ? pae : no_ipsae_pae, doIpsae ? cif : no_ipsae_struct, doIpsae]
             }
     }

@@ -4,7 +4,7 @@
 // postprocess step. This process folds whatever generic component list
 // GENERATE_RF3_FOLD_INPUT built (monomer in Phase 1; multimer is Phase 2),
 // with no postprocessing beyond what `rf3 fold` itself emits.
-include { foldNamingFlatPrefix; foldNamingIsModelStructure } from '../common/fold_naming'
+include { foldNamingFlatSubdir; foldNamingFlatPrefix; foldNamingIsModelStructure } from '../common/fold_naming'
 include { foldParams } from '../common/fold_params'
 
 process RF3_FOLD {
@@ -45,7 +45,7 @@ process RF3_FOLD {
         saveAs: { filename ->
             def bn = filename.toString().replaceFirst(/^.*\//, '')
             if (!foldNamingIsModelStructure('rf3', bn)) { return null }
-            return "${foldNamingFlatPrefix('rf3', meta)}${bn}"
+            return "${foldNamingFlatSubdir(meta)}${foldNamingFlatPrefix('rf3', meta)}${bn}"
         }
     )
     // Sequence IDs used in each MSA depth job (when --msa_subsample is on).

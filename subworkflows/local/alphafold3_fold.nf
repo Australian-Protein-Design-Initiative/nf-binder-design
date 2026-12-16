@@ -19,7 +19,7 @@ include { GENERATE_AF3_INPUT_COMPLEX } from '../../modules/local/fold/af3/genera
 include { ALPHAFOLD3 as ALPHAFOLD3_PROCESS } from '../../modules/local/fold/af3/alphafold3'
 include { FOLD_PARSE_CONFIDENCE } from '../../modules/local/fold/common/fold_parse_confidence'
 include { af3InputLiteralSeeds; af3InputRunDataPipeline; af3InputSeedsForBatch } from '../../modules/local/fold/common/af3_input'
-include { foldNamingFlatPrefix } from '../../modules/local/fold/common/fold_naming'
+include { foldNamingFlatSubdir; foldNamingFlatPrefix } from '../../modules/local/fold/common/fold_naming'
 include { foldParams } from '../../modules/local/fold/common/fold_params'
 include { msaSubsampleCountA3mSequences; msaSubsampleDepthJobs; msaSubsampleDepthTag; msaSubsampleIsEnabled; msaSubsampleStableSeed } from '../../modules/local/fold/common/msa_subsample'
 
@@ -131,7 +131,7 @@ workflow ALPHAFOLD3_FOLD {
                 def pae = byName[paeName]
                 def cif = byName[struct]
                 def doIpsae = (pae != null && cif != null)
-                def pred = "${foldNamingFlatPrefix('af3', meta)}${struct}"
+                def pred = "${foldNamingFlatSubdir(meta)}${foldNamingFlatPrefix('af3', meta)}${struct}"
                 [meta, 'af3', model, struct, pred, j, doIpsae ? pae : no_ipsae_pae, doIpsae ? cif : no_ipsae_struct, doIpsae]
             }
     }

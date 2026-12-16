@@ -7,7 +7,7 @@
 // container engines auto-mount it wherever it lives on the host, and AF3 is
 // pointed at it with --model_dir. AF3 reads af3.bin.zst directly.
 include { af3InputRunDataPipeline } from '../common/af3_input'
-include { foldNamingAf3Name; foldNamingFlatPrefix; foldNamingIsModelStructure } from '../common/fold_naming'
+include { foldNamingFlatSubdir; foldNamingAf3Name; foldNamingFlatPrefix; foldNamingIsModelStructure } from '../common/fold_naming'
 include { foldParams } from '../common/fold_params'
 
 process ALPHAFOLD3 {
@@ -39,7 +39,7 @@ process ALPHAFOLD3 {
         saveAs: { filename ->
             def bn = filename.toString().replaceFirst(/^.*\//, '')
             if (!foldNamingIsModelStructure('af3', bn)) { return null }
-            return "${foldNamingFlatPrefix('af3', meta)}${bn}"
+            return "${foldNamingFlatSubdir(meta)}${foldNamingFlatPrefix('af3', meta)}${bn}"
         }
     )
     publishDir(

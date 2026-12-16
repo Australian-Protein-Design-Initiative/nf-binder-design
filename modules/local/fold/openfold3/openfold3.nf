@@ -3,7 +3,7 @@
 // run_openfold searches by default. MSAs come from the pipeline's shared MSA
 // stage via the query JSON (--use-msa-server false). Templates (--templates) come
 // as CIF files in of3_templates/, referenced from the query JSON.
-include { foldNamingFlatPrefix; foldNamingIsModelStructure; foldNamingOpenfold3Name } from '../common/fold_naming'
+include { foldNamingFlatSubdir; foldNamingFlatPrefix; foldNamingIsModelStructure; foldNamingOpenfold3Name } from '../common/fold_naming'
 include { foldParams } from '../common/fold_params'
 
 process OPENFOLD3 {
@@ -37,7 +37,7 @@ process OPENFOLD3 {
         saveAs: { filename ->
             def bn = filename.toString().replaceFirst(/^.*\//, '')
             if (!foldNamingIsModelStructure('openfold3', bn)) { return null }
-            return "${foldNamingFlatPrefix('openfold3', meta)}${bn}"
+            return "${foldNamingFlatSubdir(meta)}${foldNamingFlatPrefix('openfold3', meta)}${bn}"
         }
     )
     publishDir(

@@ -1,4 +1,4 @@
-include { foldNamingAf2Prefix; foldNamingIsModelStructure } from '../common/fold_naming'
+include { foldNamingFlatSubdir; foldNamingAf2Prefix; foldNamingIsModelStructure } from '../common/fold_naming'
 
 include { foldParams } from '../common/fold_params'
 
@@ -69,7 +69,7 @@ process ALPHAFOLD2 {
                 : foldParams(params, 'af2_no_relax').toString().toBoolean()
             def opts = [keep_best: meta.af2_keep_models == 'best', no_relax: no_relax]
             if (!foldNamingIsModelStructure(meta.af2_tool ?: 'af2', bn, opts)) { return null }
-            return "${foldNamingAf2Prefix(meta)}${bn}"
+            return "${foldNamingFlatSubdir(meta)}${foldNamingAf2Prefix(meta)}${bn}"
         }
     )
     // Sequence IDs used in each MSA depth job (when --msa_subsample is on).

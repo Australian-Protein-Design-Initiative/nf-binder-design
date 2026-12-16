@@ -14,7 +14,7 @@ features.pkl (templates kept for jackhmmer).
 
 include { ALPHAFOLD2 as ALPHAFOLD2_PREDICT } from '../../modules/local/fold/af2/alphafold2'
 include { FOLD_SCORE_AF2 } from '../../modules/local/fold/af2/fold_score_af2'
-include { foldNamingAf2Prefix } from '../../modules/local/fold/common/fold_naming'
+include { foldNamingFlatSubdir; foldNamingAf2Prefix } from '../../modules/local/fold/common/fold_naming'
 include { msaSubsampleCountA3mSequences; msaSubsampleDepthJobs; msaSubsampleDepthTag; msaSubsampleIsEnabled; msaSubsampleStableSeed } from '../../modules/local/fold/common/msa_subsample'
 include { foldParams } from '../../modules/local/fold/common/fold_params'
 
@@ -122,7 +122,7 @@ workflow ALPHAFOLD2 {
             def scoring = (files instanceof List ? files : [files]).findAll {
                 !it.toString().contains('/msas/') && it.name != 'features.pkl'
             }
-            [meta, scoring, foldNamingAf2Prefix(meta), meta.af2_seed != null ? meta.af2_seed : '']
+            [meta, scoring, "${foldNamingFlatSubdir(meta)}${foldNamingAf2Prefix(meta)}".toString(), meta.af2_seed != null ? meta.af2_seed : '']
         }
     FOLD_SCORE_AF2(ch_score_in)
 

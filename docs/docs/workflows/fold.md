@@ -740,7 +740,9 @@ per-tool table (`fold/<tool>/<tool>_fold_scores.tsv`); the master merges them,
 produced with), `batch` (which predict job produced it) and `msa_depth` (MSA
 subsample depth, blank unless `--msa_subsample` was used), the engine-native
 `original_file`, and the renamed `predictions_file` in `fold/predictions/`
-(unique per structure).
+(unique per structure, and relative to that directory: the refold splits it into
+`complex/` and `monomer/` subdirectories, so there the column carries one of those
+as a prefix).
 
 | Column | Meaning | AF2 | Boltz | Protenix | RF3 | AF3 | OpenFold3 | Chai-1 | ESMFold2 / ESMFold2-Fast |
 |--------|---------|-----|-------|----------|-----|-----|-----------|--------|----------|

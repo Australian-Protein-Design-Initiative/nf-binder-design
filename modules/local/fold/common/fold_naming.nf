@@ -25,6 +25,17 @@ String foldNamingFlatPrefix(String tool, Map meta) {
         : "${tool}${msa}_"
 }
 
+// Subdirectory under the flat predictions/ dir, with a trailing slash, or "" for
+// the flat layout every method but REFOLD uses. REFOLD puts two different things
+// in one predictions/ dir - the binder folded on its own and the target+binder
+// complex - and sets meta.fold_predictions_subdir to keep them apart.
+//
+// Deliberately NOT folded into the prefix functions above: EnGens reuses those to
+// build staged file NAMES (see engens.nf), where a path separator would break.
+String foldNamingFlatSubdir(Map meta) {
+    meta.fold_predictions_subdir ? "${meta.fold_predictions_subdir}/" : ''
+}
+
 // "seed_<N>_" read back out of a Protenix output path, else "".
 //
 // Every other engine puts the seed in the file name. Protenix puts it only in the

@@ -7,7 +7,7 @@
 // (~26 GB, ESMC bundled in the checkpoint) in _full_weights, biohub/ESMFold2.1-Fast
 // in _fast_weights. The images set HF_HUB_OFFLINE, so the repo id has to be one
 // of those two. --esmfold2_weights_dir points at an external HF cache instead.
-include { foldNamingFlatPrefix; foldNamingIsModelStructure } from '../common/fold_naming'
+include { foldNamingFlatSubdir; foldNamingFlatPrefix; foldNamingIsModelStructure } from '../common/fold_naming'
 include { foldParams } from '../common/fold_params'
 
 process ESMFOLD2 {
@@ -35,7 +35,7 @@ process ESMFOLD2 {
         saveAs: { filename ->
             def bn = filename.toString().replaceFirst(/^.*\//, '')
             if (!foldNamingIsModelStructure(meta.esmfold2_tool ?: 'esmfold2', bn)) { return null }
-            return "${foldNamingFlatPrefix(meta.esmfold2_tool, meta)}${bn}"
+            return "${foldNamingFlatSubdir(meta)}${foldNamingFlatPrefix(meta.esmfold2_tool, meta)}${bn}"
         }
     )
     publishDir(

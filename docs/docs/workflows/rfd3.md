@@ -327,7 +327,7 @@ By default outputs are written under `results/rfd3/` (or the directory specified
   > **Note:** If using a `--rf3_target_template` that is a different length to the `--input_pdb` target used by RFD3, the `rf3_rmsd_complex_rmsd_all` and `rf3_rmsd_target_aligned_target_rmsd_all` cannot be computed and will be empty in `combined_scores.tsv`.
 
 - **Refold scoring (optional)**  
-  When `--refold_with` names at least one engine, `rfd3/refold/` contains `refold_scores.tsv` (one row per design, merged into `combined_scores.tsv`), `refold_sample_scores.tsv` (one row per refolded sample, unaggregated), `refold_selection.tsv` (every design with its selection verdict, rank and sort value) and `predictions/` (the refolded complexes and binder monomers). See [Refold Scoring](../subworkflows/refold.md).
+  When `--refold_with` names at least one engine, `rfd3/refold/` contains `refold_scores.tsv` (one row per design, merged into `combined_scores.tsv`), `refold_sample_scores.tsv` (one row per refolded sample, unaggregated), `refold_selection.tsv` (every design with its selection verdict, rank and sort value) and `predictions/` (the refolded complexes under `complex/`, the binder monomers under `monomer/`). See [Refold Scoring](../subworkflows/refold.md).
 
 - **`binders.fasta`**  
   Binder sequences, with the columns named by `--refold_fasta_score_columns` (default `consensus_z`) in the headers.
