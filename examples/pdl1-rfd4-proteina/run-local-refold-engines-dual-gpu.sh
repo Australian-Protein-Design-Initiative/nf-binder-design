@@ -16,7 +16,7 @@ nextflow run ${PIPELINE_DIR}/main.nf \
   --rfd4_n_designs=8 \
   --rfd4_designs_per_task=4 \
   --rfd4_recycle_strategy 'medium/front_loaded' \
-  --refold_with 'esmfold2,rf3' \
+  --refold_with 'esmfold2_fast,boltz,rf3,openfold3' \
   --refold_filter 'rfd4_ppi_pass>=1' \
   --refold_sort_by='-rfd4_oracle_ppi_overall_iptm' \
   --refold_max=2 \
