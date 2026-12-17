@@ -77,5 +77,10 @@ def test_lookups_are_cached():
     assert cc.ccd_to_smiles.cache_info().hits >= 1
 
 
+def test_heme_builds_smiles_without_valence_crash():
+    smiles = cc.ccd_to_smiles("HEM")
+    assert smiles is not None and "Fe" in smiles
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))

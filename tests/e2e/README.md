@@ -1,27 +1,28 @@
 # End-to-End Tests (`tests/e2e`)
 
-Minimal end-to-end GPU regression tests kept separate from `tests/bin/` and `nf-test` compilation checks because they run full design and refolding containers across GPU nodes.
+Minimal GPU regression tests kept separate from `tests/bin/` and `nf-test` compilation checks because they run full design and refolding containers on GPU nodes.
 
-Each `<case>/` directory holds:
+Each `<case>/` directory contains:
 - Minimal trimmed input structure(s) (`.cif`) and design spec (`spec*.yaml` / `spec*.json`)
-- `run.sh`: minimal runner accepting environment overrides (`CONFIG`, `OUTDIR`, `WORKDIR`, `SLURM_ACCOUNT`, `REFOLD_WITH`, `AF3_MODEL_DIR`) and extra `nextflow run` arguments
-- `verify.py`: `unittest` + `gemmi` verification script inspecting the published outputs (spec entities, zero bond-check errors, predicted CIF chain IDs, sequences/nucleic acids/ligands/glycans, covalent bond distances, and score tables)
+- `run.sh`: runner accepting environment overrides (`CONFIG`, `OUTDIR`, `WORKDIR`, `SLURM_ACCOUNT`, `REFOLD_WITH`, `AF3_MODEL_DIR`) and extra `nextflow run` arguments
+- `verify.py`: `unittest` + `gemmi` verification script checking published outputs (spec entities, zero bond-check errors, complex and monomer predicted CIF chain IDs, sequences, nucleic acids, ligands, glycans, covalent bond distances, and score tables including `iptm_binder`, `ipsae2`, and `seed`)
 
 ## Cases
 
 | Case | Target features | Workflows / engines |
 |---|---|---|
-| `1lat_dna_multichain` | Homodimer (`A,B`) + dsDNA (`C,D`) + `ZN` (`E..H`) + 2-chain binder | `rfd4_proteina`, `rfd3`; `esmfold2,esmfold2_fast,af3,protenix,openfold3` |
-| `6xng_glyco` | 3-chain target (`A,C,D`) + 3 N-glycans (`E,F` NAG-NAG, `G` NAG-NAG-BMA) + `V8P` glycolipid (`I`) + inherited Asn-NAG bonds | `rfd4_proteina`; `esmfold2,esmfold2_fast,af3,protenix,openfold3` (`openfold3` drops glycans via `--refold_drop_unsupported_entities` and keeps `V8P`) |
+| `1lat_dna_multichain` | Homodimer (`A,B`) + dsDNA (`C,D`) + `ZN` (`E..H`) + 2-chain binder | `rfd4_proteina`, `rfd3`; default `esmfold2,esmfold2_fast,af3,protenix,openfold3` |
+| `6xng_glyco` | 3-chain target (`A,C,D`) + 3 N-glycans (`E,F` NAG-NAG, `G` NAG-NAG-BMA) + `V8P` glycolipid (`I`) + inherited Asn-NAG bonds | `rfd4_proteina`; default `esmfold2,esmfold2_fast,af3,protenix,openfold3` (`openfold3` drops glycans via `--refold_drop_unsupported_entities` and keeps `V8P`) |
 
-`chai1` and `boltz` carry the spec's entities too, and both cases' verifiers already
-assert on the entity chains generically, so either can be added to the engine list:
+`chai1`, `boltz`, and `rf3` also support the folding spec, and both verifiers check their outputs when included in `REFOLD_WITH`:
 
 ```bash
-REFOLD_WITH=openfold3,chai1,boltz ./tests/e2e/6xng_glyco/run.sh
+REFOLD_WITH=openfold3,chai1,boltz,rf3 ./tests/e2e/6xng_glyco/run.sh
 ```
 
-They are out of the default engine list only to keep the GPU time down.
+They are omitted from the default list to limit GPU runtime.
+
+Note: `tests/e2e/6xng_glyco/6xng_design_target_glyco.cif` includes the `V8P` glycolipid (chain `I`) in addition to the three N-glycans present in `examples/6xng-rfd4-glyco/6xng_design_target_glyco.cif`, so the e2e test exercises single-CCD ligand retention alongside multi-CCD glycan dropping in `openfold3`.
 
 ## Running and verifying
 

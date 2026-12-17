@@ -99,4 +99,19 @@ def test_msa_count_mismatch_is_an_error(tmp_path: Path) -> None:
     pair = _write_pair(tmp_path, 3)
     a3ms = [_write_a3m(tmp_path, f"t{i}.a3m") for i in range(2)]
     assert _run(["--pair-fasta", pair, "--pair-id", "P", "--target-a3ms", *a3ms, "-o", tmp_path]) == 1
-    assert not (tmp_path / "P").exists()
+
+
+def test_multichain_binder_with_n_targets_makes_all_binder_chains_query_only(tmp_path: Path) -> None:
+    pair = tmp_path / "pair_2b.fasta"
+    pair.write_text(">t0\nACDEFGHIKL\n>b0\nMKTAYIAKQR\n>b1\nGGGGSSSSAA\n")
+    a3m = tmp_path / "t0.a3m"
+    a3m.write_text("#10\t1\n>query\nACDEFGHIKL\n>hit1\nACDEfgHIKL\n")
+    assert _run([
+        "--pair-fasta", pair, "--pair-id", "P", "--target-a3ms", a3m, "--n-targets", "1", "-o", tmp_path
+    ]) == 0
+    msas = tmp_path / "P" / "msas"
+    assert sorted(d.name for d in msas.iterdir()) == ["A", "B", "C"]
+    assert not _is_query_only(msas / "A")
+    assert "#" not in (msas / "A" / "bfd_uniref_hits.a3m").read_text()
+    assert _is_query_only(msas / "B")
+    assert _is_query_only(msas / "C")

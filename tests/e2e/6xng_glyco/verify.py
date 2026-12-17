@@ -15,7 +15,17 @@ from pathlib import Path
 from typing import List
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from e2e_checks import chain_summary, check_spec_dir, closest_atom_distance, load_tsv
+from e2e_checks import (
+    ENGINES_WITH_IPTM_BINDER,
+    chain_summary,
+    check_spec_dir,
+    closest_atom_distance,
+    closest_atom_distance_any_chain,
+    count_close_atom_pairs,
+    filter_engine_cifs,
+    load_tsv,
+    parse_finite_float,
+)
 
 
 class Verify6XngGlycoE2E(unittest.TestCase):
@@ -27,8 +37,15 @@ class Verify6XngGlycoE2E(unittest.TestCase):
 
     def test_refold_spec_and_inherited_bonds(self) -> None:
         spec, bonds, drops, bond_check, dropped_txt = check_spec_dir(self._method_dir() / "refold" / "input")
-        if "openfold3" in self.engines:
-            self.assertTrue(dropped_txt, "Expected dropped_chains.txt to record openfold3 glycan drop")
+        if "openfold3" in self.engines or "af2" in self.engines or "af2_mono" in self.engines:
+            dropped_chains = {line.strip() for line in dropped_txt.splitlines() if line.strip()}
+            self.assertTrue(dropped_chains, "Expected dropped_chains.txt to record engine entity drop")
+            if "openfold3" in self.engines:
+                for gly_chain in ("E", "F", "G"):
+                    self.assertIn(gly_chain, dropped_chains, f"Expected {gly_chain} in dropped_chains.txt: {dropped_txt}")
+                # OpenFold3 retains V8P (chain I); only multi-CCD glycans E,F,G are dropped.
+                if "af2" not in self.engines and "af2_mono" not in self.engines:
+                    self.assertNotIn("I", dropped_chains, dropped_txt)
         else:
             self.assertEqual(dropped_txt, "")
         self.assertEqual(drops.get("dropped"), [])
@@ -61,21 +78,12 @@ class Verify6XngGlycoE2E(unittest.TestCase):
         )
 
     def test_predicted_cifs_chains_and_glycan_bonds(self) -> None:
-        # predictions/complex holds the co-folded target+binder; the binder folded
-        # on its own goes to predictions/monomer. Globbing every CIF here rather
-        # than the target_and ones is deliberate: a monomer leaking into this
-        # directory then fails the chain assertions below.
         pred_dir = self._method_dir() / "refold" / "predictions" / "complex"
         all_cifs = sorted(pred_dir.glob("*.cif"))
         self.assertTrue(all_cifs, f"No predicted complex CIFs in {pred_dir}")
 
         for engine in self.engines:
-            engine_cifs = [
-                p for p in all_cifs
-                if p.name.startswith(f"{engine}_") and (
-                    engine != "esmfold2" or not p.name.startswith("esmfold2_fast_")
-                )
-            ]
+            engine_cifs = filter_engine_cifs(all_cifs, engine)
             self.assertTrue(engine_cifs, f"Missing predicted complex CIFs for {engine}")
             for cif_path in engine_cifs:
                 summary = chain_summary(cif_path)
@@ -83,6 +91,9 @@ class Verify6XngGlycoE2E(unittest.TestCase):
                 self.assertEqual(summary["B"][0], 113, cif_path.name)
                 self.assertEqual(summary["C"][0], 111, cif_path.name)
                 self.assertTrue(70 <= summary["D"][0] <= 110, cif_path.name)
+                if engine in ("af2", "af2_mono"):
+                    self.assertEqual(len(summary), 4, f"{cif_path.name}: {summary}")
+                    continue
                 if engine == "openfold3":
                     self.assertEqual(len(summary), 5, f"{cif_path.name}: {summary}")
                     lig_chains = [cid for cid in summary if cid not in ("A", "B", "C", "D")]
@@ -92,6 +103,23 @@ class Verify6XngGlycoE2E(unittest.TestCase):
                         self.assertNotIn("NAG", rnames, cif_path.name)
                         self.assertNotIn("BMA", rnames, cif_path.name)
                     continue
+                if engine == "rf3":
+                    # RF3 splits multi-CCD glycans into one non-polymer chain per sugar linked by bonds.
+                    all_nonpoly = [r for cid, (_, rnames) in summary.items() if cid not in ("A", "B", "C", "D") for r in rnames]
+                    self.assertEqual(all_nonpoly.count("NAG"), 6, f"{cif_path.name}: {summary}")
+                    self.assertEqual(all_nonpoly.count("BMA"), 1, f"{cif_path.name}: {summary}")
+                    self.assertEqual(all_nonpoly.count("V8P"), 1, f"{cif_path.name}: {summary}")
+                    for asn_num in (15, 37, 160):
+                        dist = closest_atom_distance_any_chain(
+                            cif_path, "A", "ASN", "ND2", "NAG", "C1", resnum1=asn_num, exclude_chains2=("A", "B", "C", "D")
+                        )
+                        self.assertTrue(1.1 <= dist <= 1.8, f"{cif_path.name} RF3 A:ASN{asn_num}-NAG: {dist:.3f} A")
+                    n_intra = count_close_atom_pairs(
+                        cif_path, "NAG", "O4", ("NAG", "BMA"), "C1", 1.2, 1.7, exclude_chains=("A", "B", "C", "D")
+                    )
+                    self.assertEqual(n_intra, 4, f"{cif_path.name} RF3 expected 4 intra-glycan O4-C1 bonds, got {n_intra}")
+                    continue
+
                 self.assertEqual(summary["E"][1], ["NAG", "NAG"], cif_path.name)
                 self.assertEqual(summary["F"][1], ["NAG", "NAG"], cif_path.name)
                 self.assertEqual(summary["G"][1], ["NAG", "NAG", "BMA"], cif_path.name)
@@ -115,21 +143,87 @@ class Verify6XngGlycoE2E(unittest.TestCase):
                         )
                         self.assertTrue(1.2 <= dist <= 1.7, f"{cif_path.name} {gly_chain} intra-glycan: {dist:.3f} A")
 
+    def test_predicted_monomer_cifs(self) -> None:
+        pred_dir = self._method_dir() / "refold" / "predictions" / "monomer"
+        self.assertTrue(pred_dir.exists(), f"Missing monomer predictions directory: {pred_dir}")
+        all_cifs = sorted(pred_dir.glob("*.cif"))
+        self.assertTrue(all_cifs, f"No monomer CIFs in {pred_dir}")
+        for engine in self.engines:
+            engine_cifs = filter_engine_cifs(all_cifs, engine)
+            self.assertTrue(engine_cifs, f"Missing predicted monomer CIFs for {engine}")
+            for cif_path in engine_cifs:
+                summary = chain_summary(cif_path)
+                self.assertEqual(len(summary), 1, f"Expected single-chain monomer CIF: {cif_path.name}: {summary}")
+                self.assertTrue(70 <= summary["A"][0] <= 110, cif_path.name)
+
     def test_score_tables(self) -> None:
-        sample_rows = load_tsv(self._method_dir() / "refold" / "refold_sample_scores.tsv")
+        refold_dir = self._method_dir() / "refold"
+        sel_rows = load_tsv(refold_dir / "refold_selection.tsv")
+        self.assertTrue(any(r.get("refold_selection") == "selected" for r in sel_rows), sel_rows)
+
+        sample_rows = load_tsv(refold_dir / "refold_sample_scores.tsv")
         self.assertTrue(sample_rows)
         self.assertEqual({r["tool"] for r in sample_rows}, set(self.engines))
         for row in sample_rows:
-            expected_ignored = "" if row["tool"] == "openfold3" else "BMAx1"
+            tool = row["tool"]
+            expected_ignored = "" if tool in ("openfold3", "af2", "af2_mono") else "BMAx1"
             self.assertEqual(row["interface_ignored_residues"], expected_ignored, row)
-            self.assertTrue(row["iptm_binder"], f"Empty iptm_binder in {row}")
-            float(row["interface_dG"])
+            self.assertTrue(row.get("seed"), f"Empty seed in {row}")
+            pred_rel = row.get("predictions_file", "")
+            self.assertTrue(pred_rel.startswith("complex/"), f"Expected complex/ prefix in {row}")
+            self.assertTrue((refold_dir / "predictions" / pred_rel).exists(), f"Missing {pred_rel}")
+
+            # RF3 atomizes standard polymer residues with inter-chain covalent bonds (ASN-NAG),
+            # and Chai-1 retains glycan leaving-group tokens in PAE; upstream ipsae2 0.1.13
+            # does not yet map either to PAE tokens.
+            score_cols = (
+                ("iptm", "plddt", "ipsae", "target_aligned_binder_dockq")
+                if tool in ("rf3", "chai1")
+                else ("iptm", "plddt", "ipsae", "ipsae2", "target_aligned_binder_dockq")
+            )
+            for col in score_cols:
+                val = parse_finite_float(row.get(col, ""), f"{tool}.{col}")
+                self.assertTrue(0.0 <= val <= 1.0, f"{tool}.{col}={val}")
+            if tool in ENGINES_WITH_IPTM_BINDER:
+                val = parse_finite_float(row.get("iptm_binder", ""), f"{tool}.iptm_binder")
+                self.assertTrue(0.0 <= val <= 1.0, f"{tool}.iptm_binder={val}")
+            else:
+                self.assertEqual(row.get("iptm_binder", ""), "", f"Unexpected iptm_binder for {tool}")
+
+            for col in ("target_aligned_binder_rmsd_all", "monomer_vs_design_rmsd_all", "monomer_vs_complex_rmsd_all"):
+                val = parse_finite_float(row.get(col, ""), f"{tool}.{col}")
+                self.assertGreaterEqual(val, 0.0, f"{tool}.{col}={val}")
+
+            parse_finite_float(row.get("interface_dG", ""), f"{tool}.interface_dG")
+            parse_finite_float(row.get("interface_dSASA", ""), f"{tool}.interface_dSASA")
+            for clash_col in ("unrelaxed_clashes", "relaxed_clashes"):
+                clashes = parse_finite_float(row.get(clash_col, ""), f"{tool}.{clash_col}")
+                self.assertGreaterEqual(clashes, 0.0)
             self.assertTrue(row["interface_residues"], row)
             for tok in row["interface_residues"].split(","):
                 self.assertTrue(tok.startswith("D"), f"Unexpected binder chain token {tok} in {row}")
 
         combined_rows = load_tsv(self._method_dir() / "combined_scores.tsv")
         self.assertTrue(combined_rows)
+        refolded_rows = [r for r in combined_rows if r.get(f"{self.engines[0]}_iptm_max")]
+        self.assertTrue(refolded_rows, "No refolded rows populated in combined_scores.tsv")
+        for row in refolded_rows:
+            for engine in self.engines:
+                suffixes = (
+                    ("iptm_max", "ipsae_max", "target_aligned_binder_rmsd_all", "target_aligned_binder_dockq", "interface_dG")
+                    if engine in ("rf3", "chai1")
+                    else ("iptm_max", "ipsae_max", "ipsae2_max", "target_aligned_binder_rmsd_all", "target_aligned_binder_dockq", "interface_dG")
+                )
+                for suffix in suffixes:
+                    parse_finite_float(row.get(f"{engine}_{suffix}", ""), f"combined.{engine}_{suffix}")
+                if engine in ENGINES_WITH_IPTM_BINDER:
+                    parse_finite_float(row.get(f"{engine}_iptm_binder_max", ""), f"combined.{engine}_iptm_binder_max")
+            if len(self.engines) > 1:
+                self.assertEqual(int(float(row["n_tools"])), len(self.engines), row)
+            if "openfold3" in self.engines:
+                dropped_col = {c.strip() for c in row.get("refold_dropped_chains", "").split(",") if c.strip()}
+                for gly_chain in ("E", "F", "G"):
+                    self.assertIn(gly_chain, dropped_col, row)
 
 
 def main() -> None:

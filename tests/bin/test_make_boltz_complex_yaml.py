@@ -11,6 +11,7 @@ Unit tests for bin/fold/make_boltz_complex_yaml.py.
 """
 
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -210,7 +211,7 @@ def test_spec_bonds_become_constraints(tmp_path):
     ]
 
 
-def test_spec_bond_to_a_smiles_ligand_is_dropped(tmp_path):
+def test_spec_bond_to_a_smiles_ligand_errors_by_default_and_drops_on_opt_in(tmp_path):
     """Boltz documents bond constraints for CCD ligands and canonical residues only."""
     spec = {
         "sequences": [
@@ -219,7 +220,12 @@ def test_spec_bond_to_a_smiles_ligand_is_dropped(tmp_path):
         ],
         "bondedAtomPairs": [[["A", 5, "SG"], ["L", 1, "C1"]]],
     }
-    data = _spec_yaml(tmp_path, spec)
+    with pytest.raises(ValueError, match="SMILES"):
+        _spec_yaml(tmp_path, spec)
+
+    fasta = _write(tmp_path / "in_drop.fasta", f">a\n{TARGET}\n")
+    spec_path = _write(tmp_path / "spec_drop.json", json.dumps(spec))
+    data = mbcy.make_boltz_complex_yaml(fasta, use_msa_server=True, spec_path=spec_path, on_unsupported="drop")
     assert "constraints" not in data
 
 

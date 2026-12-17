@@ -10,15 +10,119 @@
 
 import csv
 import json
+import math
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import gemmi
+
+ENGINES_WITH_IPTM_BINDER = frozenset({
+    "esmfold2",
+    "esmfold2_fast",
+    "af3",
+    "protenix",
+    "openfold3",
+    "chai1",
+    "boltz",
+})
 
 
 def load_tsv(path: Path) -> List[Dict[str, str]]:
     with path.open(newline="") as handle:
         return list(csv.DictReader(handle, delimiter="\t"))
+
+
+def filter_engine_cifs(all_cifs: Sequence[Path], engine: str) -> List[Path]:
+    return [
+        p for p in all_cifs
+        if p.name.startswith(f"{engine}_")
+        and (engine != "esmfold2" or not p.name.startswith("esmfold2_fast_"))
+    ]
+
+
+def parse_finite_float(raw: str, label: str) -> float:
+    if raw is None or str(raw).strip() == "":
+        raise AssertionError(f"Empty numeric value for {label}")
+    val = float(raw)
+    if not math.isfinite(val):
+        raise AssertionError(f"Non-finite numeric value {raw!r} for {label}")
+    return val
+
+
+def closest_atom_distance_any_chain(
+    cif_path: Path,
+    chain1: str,
+    resname1: str,
+    atom1: str,
+    resname2: str,
+    atom2: str,
+    resnum1: Optional[int] = None,
+    exclude_chains2: Sequence[str] = (),
+) -> float:
+    """Shortest distance (A) from chain1:resname1:atom1 to resname2:atom2 on any other chain."""
+    st = _read_structure(cif_path)
+    model = st[0]
+    c1 = model[chain1]
+    atoms1 = [
+        r[atom1][0].pos
+        for r in c1
+        if r.name == resname1 and atom1 in r and (resnum1 is None or r.seqid.num == resnum1)
+    ]
+    excluded = set(exclude_chains2)
+    atoms2 = [
+        r[atom2][0].pos
+        for ch in model
+        if ch.name not in excluded
+        for r in ch
+        if r.name == resname2 and atom2 in r
+    ]
+    if not atoms1 or not atoms2:
+        raise AssertionError(
+            f"Missing atoms in {cif_path.name}: "
+            f"{chain1}:{resname1}({resnum1}):{atom1} ({len(atoms1)}) / "
+            f"*:{resname2}:{atom2} ({len(atoms2)})"
+        )
+    return min(p1.dist(p2) for p1 in atoms1 for p2 in atoms2)
+
+
+def count_close_atom_pairs(
+    cif_path: Path,
+    resname1: str,
+    atom1: str,
+    resnames2: Sequence[str],
+    atom2: str,
+    min_dist: float,
+    max_dist: float,
+    exclude_chains: Sequence[str] = (),
+) -> int:
+    """Count distinct residue pairs across non-excluded chains with atom1-atom2 in [min_dist, max_dist]."""
+    st = _read_structure(cif_path)
+    model = st[0]
+    excluded = set(exclude_chains)
+    r2_set = set(resnames2)
+    group1 = [
+        (ch.name, r.seqid.num, r[atom1][0].pos)
+        for ch in model
+        if ch.name not in excluded
+        for r in ch
+        if r.name == resname1 and atom1 in r
+    ]
+    group2 = [
+        (ch.name, r.seqid.num, r[atom2][0].pos)
+        for ch in model
+        if ch.name not in excluded
+        for r in ch
+        if r.name in r2_set and atom2 in r
+    ]
+    pairs = set()
+    for c1, n1, p1 in group1:
+        for c2, n2, p2 in group2:
+            if (c1, n1) == (c2, n2):
+                continue
+            d = p1.dist(p2)
+            if min_dist <= d <= max_dist:
+                pairs.add(((c1, n1), (c2, n2)))
+    return len(pairs)
 
 
 def _read_structure(cif_path: Path) -> gemmi.Structure:

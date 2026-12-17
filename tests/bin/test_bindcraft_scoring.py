@@ -12,6 +12,8 @@ The module is read without importing it, because importing it needs PyRosetta.
 import ast
 from pathlib import Path
 
+import pytest
+
 _SCRIPT = Path(__file__).resolve().parents[2] / "bin" / "bindcraft" / "bindcraft_scoring.py"
 
 
@@ -256,3 +258,41 @@ def test_the_rosetta_interface_string_puts_every_binder_chain_on_one_side():
     )
     src = ast.unparse(fn)
     assert "''.join(chain_list(binder_chain))" in src
+
+
+def test_clash_score_excludes_target_glycan_and_zinc_but_catches_binder_clash(tmp_path):
+    pytest.importorskip("Bio")
+    from scipy.spatial import cKDTree
+    from Bio.PDB.PDBParser import PDBParser
+
+    tree = ast.parse(_SCRIPT.read_text())
+    keep = {"chain_list", "calculate_clash_score"}
+    nodes = [
+        n for n in tree.body
+        if (isinstance(n, ast.FunctionDef) and n.name in keep)
+        or (
+            isinstance(n, ast.Assign)
+            and any(isinstance(t, ast.Name) and t.id in ("_METAL_ELEMENTS", "_COORDINATING_ELEMENTS") for t in n.targets)
+        )
+    ]
+    ns = {"PDBParser": PDBParser, "cKDTree": cKDTree}
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), str(_SCRIPT), "exec"), ns)
+
+    # Target chain A (ASN + CYS), glycan chain E (NAG covalently attached at 1.43 A),
+    # zinc chain F (coordinated at 2.30 A), and binder chain B (clashing with A at 1.5 A).
+    pdb_ok = tmp_path / "no_binder_clash.pdb"
+    pdb_ok.write_text(
+        "ATOM      1  ND2 ASN A  15       0.000   0.000   0.000  1.00 90.00           N\n"
+        "HETATM    2  C1  NAG E   1       1.430   0.000   0.000  1.00 90.00           C\n"
+        "ATOM      3  SG  CYS A  30      20.000   0.000   0.000  1.00 90.00           S\n"
+        "HETATM    4  ZN   ZN F   1      22.300   0.000   0.000  1.00 90.00          ZN\n"
+        "ATOM      5  CA  ALA B   1      50.000   0.000   0.000  1.00 90.00           C\n"
+        "END\n"
+    )
+    assert ns["calculate_clash_score"](str(pdb_ok), binder_chain="B") == 0
+
+    pdb_clash = tmp_path / "binder_clash.pdb"
+    pdb_clash.write_text(
+        pdb_ok.read_text().replace("50.000", "2.500")  # B:CA at 1.07 A from NAG:C1
+    )
+    assert ns["calculate_clash_score"](str(pdb_clash), binder_chain="B") >= 1

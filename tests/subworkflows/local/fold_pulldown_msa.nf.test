@@ -97,4 +97,54 @@ nextflow_workflow {
             }
         }
     }
+
+    test("a two-chain binder against a multi-chain target puts binder chains after target chains") {
+        options "-profile local"
+        when {
+            params {
+                outdir = "${outputDir}"
+            }
+            workflow {
+                """
+                def target = file("\${projectDir}/tests/data/fold_pulldown/multichain_target.fasta")
+                def binder = file("\${workDir}/two_chain_binder.fasta")
+                binder.text = ">binder_A\\nSLEELLRKAEELLKKAEELLKKG\\n>binder_B\\nMKVEELLRKAEELLKKAEELLKK\\n"
+                input[0] = Channel.of(tuple(
+                    [
+                        id: 'target',
+                        seqs: ['MKTAYIAKQRQISFVKSHFSRQLEERLGLIEVQ',
+                               'GSHMASKVNELSEDLRSQLAAVEKRMNELTQ',
+                               'AWQKPDVLYIGSRTENLKDMAVQ'],
+                        chain_names: ['target_A', 'target_C', 'target_D'],
+                    ],
+                    target,
+                ))
+                input[1] = Channel.of(tuple(
+                    [
+                        id: 'binder_two',
+                        seqs: ['SLEELLRKAEELLKKAEELLKKG', 'MKVEELLRKAEELLKKAEELLKK'],
+                        chain_names: ['binder_A', 'binder_B'],
+                    ],
+                    binder,
+                ))
+                input[2] = ['esmfold2_fast']
+                input[3] = 'mmseqs2_colabfold'
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            with(workflow.out.for_esmfold2_fast) {
+                assert size() == 1
+                def meta = get(0)[0]
+                assert meta.n_chains == 5
+                assert meta.pred_target_chains == ['A', 'B', 'C']
+                assert meta.pred_binder_chains == ['D', 'E']
+                def records = file(get(0)[1].toString()).readLines()
+                    .findAll { it.startsWith('>') }
+                    .collect { it.substring(1).trim() }
+                assert records == ['target_A', 'target_C', 'target_D', 'binder_A', 'binder_B']
+            }
+        }
+    }
 }

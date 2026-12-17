@@ -15,7 +15,15 @@ from pathlib import Path
 from typing import Dict, List
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from e2e_checks import chain_sequence, chain_summary, check_spec_dir, load_tsv
+from e2e_checks import (
+    ENGINES_WITH_IPTM_BINDER,
+    chain_sequence,
+    chain_summary,
+    check_spec_dir,
+    filter_engine_cifs,
+    load_tsv,
+    parse_finite_float,
+)
 
 DNA_RESNAMES = {"DA", "DC", "DG", "DT"}
 
@@ -30,7 +38,10 @@ class Verify1LatE2E(unittest.TestCase):
 
     def test_refold_spec_and_bonds(self) -> None:
         spec, _, drops, bond_check, dropped_txt = check_spec_dir(self._method_dir() / "refold" / "input")
-        self.assertEqual(dropped_txt, "")
+        if "af2" in self.engines or "af2_mono" in self.engines:
+            self.assertTrue(dropped_txt, "Expected dropped_chains.txt for protein-only AF2")
+        else:
+            self.assertEqual(dropped_txt, "")
         self.assertEqual(drops.get("dropped"), [])
         self.assertEqual(bond_check.get("errors"), [])
 
@@ -68,21 +79,12 @@ class Verify1LatE2E(unittest.TestCase):
             self.assertEqual(sorted(zn_chains), ["E", "F", "G", "H"])
 
     def test_predicted_complex_cifs(self) -> None:
-        # predictions/complex holds the co-folded target+binder; the binder folded
-        # on its own goes to predictions/monomer. Globbing every CIF here rather
-        # than the target_and ones is deliberate: a monomer leaking into this
-        # directory then fails the chain assertions below.
         pred_dir = self._method_dir() / "refold" / "predictions" / "complex"
         all_cifs = sorted(pred_dir.glob("*.cif"))
         self.assertTrue(all_cifs, f"No predicted complex CIFs in {pred_dir}")
 
         for engine in self.engines:
-            engine_cifs = [
-                p for p in all_cifs
-                if p.name.startswith(f"{engine}_") and (
-                    engine != "esmfold2" or not p.name.startswith("esmfold2_fast_")
-                )
-            ]
+            engine_cifs = filter_engine_cifs(all_cifs, engine)
             self.assertTrue(engine_cifs, f"Missing predicted complex CIFs for {engine}")
             for cif_path in engine_cifs:
                 summary = chain_summary(cif_path)
@@ -102,23 +104,73 @@ class Verify1LatE2E(unittest.TestCase):
                 self.assertTrue(any(s.startswith("ARPCLVCS") and len(s) == 74 for s in prot_seqs), cif_path.name)
                 binder_seqs = [s for s in prot_seqs if 40 <= len(s) <= 50]
                 self.assertEqual(len(binder_seqs), 2, f"{cif_path.name}: {prot_seqs}")
+                if engine in ("af2", "af2_mono"):
+                    continue
                 self.assertEqual(dna_lens, [19, 19], f"{cif_path.name}: {summary}")
                 if self.method == "rfd4_proteina":
                     self.assertEqual(zn_count, 4, f"{cif_path.name}: expected 4 ZN")
 
+    def test_predicted_monomer_cifs(self) -> None:
+        pred_dir = self._method_dir() / "refold" / "predictions" / "monomer"
+        self.assertTrue(pred_dir.exists(), f"Missing monomer predictions directory: {pred_dir}")
+        all_cifs = sorted(pred_dir.glob("*.cif"))
+        self.assertTrue(all_cifs, f"No monomer CIFs in {pred_dir}")
+        for engine in self.engines:
+            engine_cifs = filter_engine_cifs(all_cifs, engine)
+            self.assertTrue(engine_cifs, f"Missing predicted monomer CIFs for {engine}")
+            for cif_path in engine_cifs:
+                summary = chain_summary(cif_path)
+                self.assertEqual(len(summary), 2, f"Expected 2-chain binder CIF: {cif_path.name}: {summary}")
+
     def test_score_tables(self) -> None:
-        sample_rows = load_tsv(self._method_dir() / "refold" / "refold_sample_scores.tsv")
+        refold_dir = self._method_dir() / "refold"
+        sel_rows = load_tsv(refold_dir / "refold_selection.tsv")
+        self.assertTrue(any(r.get("refold_selection") == "selected" for r in sel_rows), sel_rows)
+
+        sample_rows = load_tsv(refold_dir / "refold_sample_scores.tsv")
         self.assertTrue(sample_rows)
         tools_seen = {r["tool"] for r in sample_rows}
         self.assertEqual(tools_seen, set(self.engines))
         for row in sample_rows:
-            self.assertTrue(row["iptm"], f"Empty iptm in {row}")
+            tool = row["tool"]
+            self.assertTrue(row.get("seed"), f"Empty seed in {row}")
+            pred_rel = row.get("predictions_file", "")
+            self.assertTrue(pred_rel.startswith("complex/"), f"Expected complex/ prefix in {row}")
+            self.assertTrue((refold_dir / "predictions" / pred_rel).exists(), f"Missing {pred_rel}")
+
+            for col in ("iptm", "plddt", "ipsae", "ipsae2", "target_aligned_binder_dockq"):
+                val = parse_finite_float(row.get(col, ""), f"{tool}.{col}")
+                self.assertTrue(0.0 <= val <= 1.0, f"{tool}.{col}={val}")
+            if tool in ENGINES_WITH_IPTM_BINDER:
+                val = parse_finite_float(row.get("iptm_binder", ""), f"{tool}.iptm_binder")
+                self.assertTrue(0.0 <= val <= 1.0, f"{tool}.iptm_binder={val}")
+            else:
+                self.assertEqual(row.get("iptm_binder", ""), "", f"Unexpected iptm_binder for {tool}")
+
+            for col in ("target_aligned_binder_rmsd_all", "monomer_vs_design_rmsd_all", "monomer_vs_complex_rmsd_all"):
+                val = parse_finite_float(row.get(col, ""), f"{tool}.{col}")
+                self.assertGreaterEqual(val, 0.0, f"{tool}.{col}={val}")
+
+            parse_finite_float(row.get("interface_dG", ""), f"{tool}.interface_dG")
             self.assertTrue(row["interface_residues"], f"Empty interface_residues in {row}")
             for tok in row["interface_residues"].split(","):
                 self.assertIn(tok[0], {"C", "D"}, f"Unexpected binder chain token {tok} in {row}")
 
         combined_rows = load_tsv(self._method_dir() / "combined_scores.tsv")
         self.assertTrue(combined_rows)
+        refolded_rows = [r for r in combined_rows if r.get(f"{self.engines[0]}_iptm_max")]
+        self.assertTrue(refolded_rows, "No refolded rows populated in combined_scores.tsv")
+        for row in refolded_rows:
+            for engine in self.engines:
+                for suffix in (
+                    "iptm_max", "ipsae_max", "ipsae2_max",
+                    "target_aligned_binder_rmsd_all", "target_aligned_binder_dockq", "interface_dG",
+                ):
+                    parse_finite_float(row.get(f"{engine}_{suffix}", ""), f"combined.{engine}_{suffix}")
+                if engine in ENGINES_WITH_IPTM_BINDER:
+                    parse_finite_float(row.get(f"{engine}_iptm_binder_max", ""), f"combined.{engine}_iptm_binder_max")
+            if len(self.engines) > 1:
+                self.assertEqual(int(float(row["n_tools"])), len(self.engines), row)
 
 
 def main() -> None:

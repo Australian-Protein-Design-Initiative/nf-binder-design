@@ -348,3 +348,58 @@ def test_make_openfold3_input_rejects_or_drops_multi_ccd(tmp_path):
     )
     chains = dropped["queries"]["glyco"]["chains"]
     assert [c["molecule_type"] for c in chains] == ["protein", "protein", "dna"]
+
+
+def test_af3_rna_sets_empty_unpaired_msa_and_user_ccd_bumps_version(tmp_path):
+    import json
+
+    make_af3 = _load_bin_fold("make_af3_input")
+    fasta = tmp_path / "mono.fasta"
+    fasta.write_text(f">t\n{TARGET_1}\n")
+    spec = {
+        "sequences": [
+            {"protein": {"id": "A", "sequence": TARGET_1}},
+            {"rna": {"id": "R", "sequence": "AUGCAUGC"}},
+        ],
+        "userCCD": "data_MYL\n",
+    }
+    spec_path = tmp_path / "spec.json"
+    spec_path.write_text(json.dumps(spec))
+    out = make_af3.make_af3_input(fasta, "test", tmp_path, [1], spec_path=spec_path)
+    assert out["version"] == 3
+    assert out["userCCD"] == "data_MYL\n"
+    rna_entry = next(e["rna"] for e in out["sequences"] if "rna" in e)
+    assert rna_entry["unpairedMsa"] == ""
+
+
+def test_sequences_match_is_case_insensitive_and_rejects_all_x():
+    fs = _load()
+    assert fs.sequences_match("acdefg", "ACDEFG")
+    assert not fs.sequences_match("XXXXX", "ACDEF")
+    assert not fs.sequences_match("ACDEF", "XXXXX")
+
+
+def test_check_spec_bonds_uses_modifications_and_allows_smiles(tmp_path):
+    pytest.importorskip("biotite")
+    csb_spec = importlib.util.spec_from_file_location(
+        "check_spec_bonds", _SCRIPT.parents[1] / "refold" / "check_spec_bonds.py"
+    )
+    csb = importlib.util.module_from_spec(csb_spec)
+    csb_spec.loader.exec_module(csb)
+    spec = {
+        "sequences": [
+            {
+                "protein": {
+                    "id": "A",
+                    "sequence": "MASD",
+                    "modifications": [{"ptmType": "SEP", "ptmPosition": 3}],
+                }
+            },
+            {"ligand": {"id": "L", "smiles": "CCO"}},
+        ],
+        "bondedAtomPairs": [[["A", 3, "P"], ["L", 1, "C1"]]],
+    }
+    errors, notes = csb.check(spec)
+    assert errors == []
+    assert any("SEP: ok" in n for n in notes)
+    assert any("SMILES" in n for n in notes)

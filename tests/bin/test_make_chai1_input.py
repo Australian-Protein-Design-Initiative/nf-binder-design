@@ -287,3 +287,67 @@ def test_no_spec_gives_plain_protein_records(tmp_path):
     fasta, restraints, dropped, names = mci.make_chai1_input(fasta_path, None)
     assert _records(fasta) == [("protein", "A", SEQ_A), ("protein", "B", SEQ_B)]
     assert restraints is None and dropped == [] and names == {}
+
+
+def test_dropped_entity_remaps_later_chain_ids_in_restraints_and_ligand_names(tmp_path):
+    """Chai-1 assigns chain letters by FASTA record position, not by name=."""
+    spec = {
+        "sequences": [
+            {"protein": {"id": "A", "sequence": SEQ_A}},
+            # Unsupported entity (chain B in overlay) will be dropped
+            {"ligand": {"id": "BAD", "ccdCodes": ["NAG", "NAG"]}},
+            # Supported entities after it shift from C,D to B,C in Chai-1
+            {"ligand": {"id": "GLY", "ccdCodes": ["NAG"]}},
+            {"ligand": {"id": "ATP_LIG", "ccdCodes": ["ATP"]}},
+        ],
+        "bondedAtomPairs": [
+            [["BAD", 1, "SG"], ["BAD", 2, "SG"]],
+            [["A", 1, "ND2"], ["GLY", 1, "C1"]],
+        ],
+    }
+    fasta, restraints, dropped, names = _inputs(tmp_path, spec, on_unsupported="drop")
+    assert dropped == ["B"]
+    assert [(k, cid) for k, cid, _ in _records(fasta)] == [
+        ("protein", "A"),
+        ("glycan", "B"),
+        ("ligand", "C"),
+    ]
+    assert names == {"C": "ATP"}
+    assert restraints is not None
+    # Bond must target shifted chain B, not stale chain C.
+    assert "A,M1@ND2,B,@C1,covalent" in restraints
+
+
+def test_branched_glycan_reordering_remaps_interchain_bond_residue_index(tmp_path):
+    """DFS ordering sorts O4 before O6, moving FUC from 2 to 4 and NAG from 3 to 2."""
+    spec = {
+        "sequences": [
+            {"protein": {"id": "A", "sequence": SEQ_A}},
+            {"ligand": {"id": "G", "ccdCodes": ["NAG", "FUC", "NAG", "BMA"]}},
+        ],
+        "bondedAtomPairs": [
+            [["G", 1, "O6"], ["G", 2, "C1"]],  # FUC at orig pos 2 -> emitted pos 4
+            [["G", 1, "O4"], ["G", 3, "C1"]],  # NAG at orig pos 3 -> emitted pos 2
+            [["G", 3, "O4"], ["G", 4, "C1"]],  # BMA at orig pos 4 -> emitted pos 3
+            [["A", 1, "ND2"], ["G", 2, "C1"]],  # bond to FUC (orig 2 -> emitted 4)
+        ],
+    }
+    fasta, restraints, dropped, _names = _inputs(tmp_path, spec)
+    assert dropped == []
+    assert "NAG(4-1 NAG(4-1 BMA))(6-1 FUC)" in fasta
+    assert restraints is not None
+    assert "A,M1@ND2,B,X4@C1,covalent" in restraints
+
+
+def test_dna_bond_uses_nucleotide_letter_token(tmp_path):
+    spec = {
+        "sequences": [
+            {"protein": {"id": "A", "sequence": SEQ_A}},
+            {"dna": {"id": "D", "sequence": "ACGT"}},
+        ],
+        "bondedAtomPairs": [[["A", 2, "NZ"], ["D", 3, "N7"]]],
+    }
+    _fasta, restraints, dropped, _names = _inputs(tmp_path, spec)
+    assert dropped == []
+    assert restraints is not None
+    assert "A,K2@NZ,B,G3@N7,covalent" in restraints

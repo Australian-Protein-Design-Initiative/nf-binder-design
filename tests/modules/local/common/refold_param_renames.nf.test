@@ -36,8 +36,8 @@ nextflow_function {
         }
         then {
             assert function.failed
-            assert function.stdout.any { it.contains('--refold_n_predictions') } \
-                || function.errorReport.contains('--refold_n_predictions')
+            def report = (function.errorReport ?: '') + '\n' + function.stdout.join('\n') + '\n' + function.stderr.join('\n')
+            assert report.contains('--refold_n_predictions')
         }
     }
 
@@ -53,7 +53,7 @@ nextflow_function {
         }
         then {
             assert function.failed
-            def report = function.errorReport ?: function.stdout.join('\n')
+            def report = (function.errorReport ?: '') + '\n' + function.stdout.join('\n') + '\n' + function.stderr.join('\n')
             assert report.contains('--refold_af2_keep_models')
             assert report.contains('--refold_protenix_batch_size')
             assert report.contains('--refold_consensus_metric')
@@ -79,7 +79,7 @@ nextflow_function {
         }
         then {
             assert function.failed
-            def report = function.errorReport ?: function.stdout.join('\n')
+            def report = (function.errorReport ?: '') + '\n' + function.stdout.join('\n') + '\n' + function.stderr.join('\n')
             assert report.contains('--refold_boltz_batch_size')
             assert report.contains('--refold_boltz_recycling')
             assert report.contains('--refold_boltz_sampling_steps')
@@ -136,8 +136,8 @@ nextflow_function {
         }
         then {
             assert function.failed
-            assert function.stdout.any { it.contains('--refold_templates') } \
-                || function.errorReport.contains('--refold_templates')
+            def report = (function.errorReport ?: '') + '\n' + function.stdout.join('\n') + '\n' + function.stderr.join('\n')
+            assert report.contains('--refold_templates')
         }
     }
 
@@ -153,8 +153,26 @@ nextflow_function {
         }
         then {
             assert function.failed
-            assert function.stdout.any { it.contains('--refold_target_msa') } \
-                || function.errorReport.contains('--refold_target_msa')
+            def report = (function.errorReport ?: '') + '\n' + function.stdout.join('\n') + '\n' + function.stderr.join('\n')
+            assert report.contains('--refold_target_msa')
+        }
+    }
+
+    test("unprefixed bonds_from and drop_unsupported_entities name their refold_ spellings") {
+        function "checkRefoldParamRenames"
+        when {
+            function {
+                """
+                input[0] = [bonds_from: 'target.cif', drop_unsupported_entities: true]
+                input[1] = 'rfd4_proteina'
+                """
+            }
+        }
+        then {
+            assert function.failed
+            def report = (function.errorReport ?: '') + '\n' + function.stdout.join('\n') + '\n' + function.stderr.join('\n')
+            assert report.contains('--refold_bonds_from')
+            assert report.contains('--refold_drop_unsupported_entities')
         }
     }
 }

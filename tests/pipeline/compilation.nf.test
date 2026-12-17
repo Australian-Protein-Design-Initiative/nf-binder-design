@@ -88,8 +88,44 @@ nextflow_pipeline {
             params {
                 method = "fold"
                 input = "${projectDir}/tests/e2e/1lat_dna_multichain/1LAT_clean.cif"
-                methods = "esmfold2"
+                methods = "esmfold2,boltz,chai1,rf3,protenix,openfold3"
+                drop_unsupported_entities = true
+                bonds_from = "${projectDir}/tests/e2e/1lat_dna_multichain/1LAT_clean.cif"
                 skip_engens = true
+                outdir = "${outputDir}"
+            }
+        }
+        then {
+            assert workflow.success
+        }
+    }
+
+    test("fold_pulldown method compiles with an mmCIF target assembly") {
+        options "-preview"
+        when {
+            params {
+                method = "fold_pulldown"
+                targets = "${projectDir}/tests/e2e/1lat_dna_multichain/1LAT_clean.cif"
+                binders = "${projectDir}/tests/data/fold_pulldown/one_binder.fasta"
+                methods = "boltz,rf3,chai1"
+                drop_unsupported_entities = true
+                outdir = "${outputDir}"
+            }
+        }
+        then {
+            assert workflow.success
+        }
+    }
+
+    test("fold_pulldown method compiles with target_as_assembly") {
+        options "-preview"
+        when {
+            params {
+                method = "fold_pulldown"
+                targets = "${projectDir}/tests/data/fold_pulldown/multichain_target.fasta"
+                target_as_assembly = true
+                binders = "${projectDir}/tests/data/fold_pulldown/one_binder.fasta"
+                methods = "boltz,rf3"
                 outdir = "${outputDir}"
             }
         }
@@ -114,8 +150,8 @@ nextflow_pipeline {
         }
         then {
             assert workflow.failed
-            assert workflow.stdout.any { it.contains('carries no CCD codes') } ||
-                workflow.errorReport.contains('carries no CCD codes')
+            def report = (workflow.errorReport ?: '') + '\n' + workflow.stdout.join('\n') + '\n' + workflow.stderr.join('\n')
+            assert report.contains('carries no CCD codes')
         }
     }
 

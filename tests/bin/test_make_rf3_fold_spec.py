@@ -108,3 +108,57 @@ def test_no_templates_unchanged(tmp_path):
     spec = mrfs.make_rf3_fold_spec(fasta, "x", out_dir=tmp_path)
     assert "template_selection" not in spec and "msa_paths" not in spec
     assert [c["chain_id"] for c in spec["components"]] == ["A", "B"]
+
+
+def test_folding_spec_adds_dna_rna_ptm_glycan_ion_and_bonds(tmp_path):
+    import json
+
+    fasta = _write(tmp_path / "pair.fasta", f">t\n{TARGET}\n>b\n{BINDER}\n")
+    spec_json = _write(tmp_path / "spec.json", json.dumps({
+        "name": "x",
+        "sequences": [
+            {"protein": {"id": "A", "sequence": TARGET, "modifications": [{"ptmType": "TPO", "ptmPosition": 3}]}},
+            {"protein": {"id": "B", "sequence": BINDER}},
+            {"dna": {"id": "C", "sequence": "ACGT"}},
+            {"rna": {"id": "D", "sequence": "AUGC"}},
+            {"ligand": {"id": "E", "ccdCodes": ["NAG", "NAG", "BMA"]}},
+            {"ligand": {"id": "F", "ccdCodes": ["ZN"]}},
+        ],
+        "bondedAtomPairs": [
+            [["A", 1, "N"], ["E", 1, "C1"]],
+            [["E", 1, "O4"], ["E", 2, "C1"]],
+            [["E", 2, "O4"], ["E", 3, "C1"]],
+        ],
+    }))
+    out = mrfs.make_rf3_fold_spec(fasta, "x", out_dir=tmp_path, spec_path=spec_json)
+    comps = out["components"]
+    assert comps[0]["seq"].startswith("AF(TPO)")
+    assert comps[2] == {"seq": "ACGT", "chain_id": "C", "chain_type": "polydeoxyribonucleotide", "is_polymer": True}
+    assert comps[3] == {"seq": "AUGC", "chain_id": "D", "chain_type": "polyribonucleotide", "is_polymer": True}
+    assert [c["ccd_code"] for c in comps[4:7]] == ["NAG", "NAG", "BMA"]
+    assert [c["chain_id"] for c in comps[4:7]] == ["E", "F", "G"]
+    assert comps[7] == {"ccd_code": "ZN", "chain_id": "H", "chain_type": "non-polymer", "is_polymer": False}
+    assert out["bonds"] == [
+        ["A/ALA/1/N", "E/NAG/1/C1"],
+        ["E/NAG/1/O4", "F/NAG/1/C1"],
+        ["F/NAG/1/O4", "G/BMA/1/C1"],
+    ]
+
+
+def test_folding_spec_smiles_bond_gated_by_on_unsupported(tmp_path):
+    import json
+
+    fasta = _write(tmp_path / "pair.fasta", f">t\n{TARGET}\n")
+    spec_json = _write(tmp_path / "spec.json", json.dumps({
+        "name": "x",
+        "sequences": [
+            {"protein": {"id": "A", "sequence": TARGET}},
+            {"ligand": {"id": "L", "smiles": "CCO"}},
+        ],
+        "bondedAtomPairs": [[["A", 1, "N"], ["L", 1, "C1"]]],
+    }))
+    with pytest.raises(ValueError, match="SMILES"):
+        mrfs.make_rf3_fold_spec(fasta, "x", out_dir=tmp_path, spec_path=spec_json)
+    out = mrfs.make_rf3_fold_spec(fasta, "x", out_dir=tmp_path, spec_path=spec_json, on_unsupported="drop")
+    assert "bonds" not in out
+    assert out["components"][1]["smiles"] == "CCO"

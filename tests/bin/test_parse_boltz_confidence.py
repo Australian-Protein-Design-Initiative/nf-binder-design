@@ -18,6 +18,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 BIN = Path(__file__).resolve().parents[2] / "bin"
 
 
@@ -137,3 +139,55 @@ def test_the_binder_chain_picks_its_best_interface(tmp_path):
     out = _run(["--json", str(j), "--id", "cx", "--model", "0",
                 "--merge-ipsae", str(ipsae)]).stdout
     assert float(_rows(out)[0]["ipSAE_min"]) == 0.91
+
+
+def test_multichain_binder_excludes_internal_pair_and_extracts_iptm_binder_and_ipsae2(tmp_path):
+    j = tmp_path / "conf.json"
+    j.write_text(json.dumps({
+        "confidence_score": 0.9,
+        "ptm": 0.8,
+        "iptm": 0.85,
+        "pair_chains_iptm": {
+            "0": {"0": 0.95, "1": 0.92, "2": 0.51, "3": 0.30},
+            "1": {"0": 0.91, "1": 0.94, "2": 0.20, "3": 0.44},
+            "2": {"0": 0.50, "1": 0.21, "2": 0.90, "3": 0.88},
+            "3": {"0": 0.29, "1": 0.45, "2": 0.89, "3": 0.91},
+        },
+    }))
+    ipsae = tmp_path / "model_10_10_ipsae.tsv"
+    ipsae.write_text(
+        _IPSAE_HEADER
+        + _ipsae_min_row("A", "B", "0.95")  # target-target
+        + _ipsae_min_row("A", "C", "0.52")  # binder-target best
+        + _ipsae_min_row("B", "D", "0.31")  # binder-target
+        + _ipsae_min_row("C", "D", "0.99")  # binder-internal
+    )
+    ipsae2 = tmp_path / "ipsae2.tsv"
+    ipsae2.write_text(
+        "chn1\tchn2\tmol1\tmol2\tipsae\n"
+        "A\tB\tprotein\tprotein\t0.93\n"
+        "A+B\tC+D\ttarget\tbinder\t0.61\n"
+    )
+    out = _run([
+        "--json", str(j), "--id", "cx", "--model", "0",
+        "--merge-ipsae", str(ipsae),
+        "--ipsae2-tsv", str(ipsae2),
+        "--binder-chain", "C,D",
+    ]).stdout
+    row = _rows(out)[0]
+    assert float(row["ipSAE_min"]) == pytest.approx(0.52)
+    assert float(row["iptm_binder"]) == pytest.approx(0.51)
+    assert float(row["ipsae2"]) == pytest.approx(0.61)
+
+
+def test_missing_binder_chain_does_not_fall_back_to_target_target_pair(tmp_path):
+    j = tmp_path / "conf.json"
+    j.write_text(json.dumps({"confidence_score": 0.9, "ptm": 0.8}))
+    ipsae = tmp_path / "model_10_10_ipsae.tsv"
+    ipsae.write_text(_IPSAE_HEADER + _ipsae_min_row("A", "B", "0.91"))
+    out = _run([
+        "--json", str(j), "--id", "cx", "--model", "0",
+        "--merge-ipsae", str(ipsae), "--binder-chain", "Z",
+    ]).stdout
+    row = _rows(out)[0]
+    assert "ipSAE_min" not in row or row["ipSAE_min"] == ""

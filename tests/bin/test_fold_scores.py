@@ -206,15 +206,18 @@ def test_rf3_ipsae_tsv_merged(tmp_path):
                     "0.8", "0.78", "0.81", "0.819", "9.4", "2.5", "false",
                     "", "", "", "", "", ""])
     # native boltz table (batch/msa_depth optional columns present here)
+    # Includes BOTH lowercase ipsae_min (target-target A-B from JSON) and
+    # mixed-case ipSAE_min (binder-filtered from --merge-ipsae) to verify ipSAE_min wins.
     boltz = tmp_path / "boltz_fold_scores.tsv"
     with boltz.open("w") as f:
         w = csv.writer(f, delimiter="\t")
         w.writerow(["id", "model", "seed", "batch", "msa_depth", "original_file", "predictions_file",
                     "confidence_score", "ptm", "iptm", "complex_plddt",
-                    "complex_pde", "ipsae_min", "ipSAE_d0chn", "ipSAE_d0dom",
-                    "pDockQ", "pDockQ2", "LIS", "pair_chains_iptm_0_1"])
+                    "complex_pde", "ipsae_min", "ipSAE_min", "ipSAE_d0chn", "ipSAE_d0dom",
+                    "pDockQ", "pDockQ2", "LIS", "iptm_binder", "ipsae2", "pair_chains_iptm_0_1"])
         w.writerow(["cx", "0", "43", "2", "512", "cm0.cif", "boltz_cm0.cif", "0.875", "0.82",
-                    "0.88", "0.874", "0.48", "0.63", "0.60", "0.59", "0.31", "0.22", "0.15", "0.72"])
+                    "0.88", "0.874", "0.48", "0.91", "0.63", "0.60", "0.59", "0.31", "0.22", "0.15",
+                    "0.58", "0.66", "0.72"])
     out = tmp_path / "master.tsv"
     _run([str(BIN / "merge_fold_scores.py"), "--input", str(canon),
           "--input", str(boltz), "-o", str(out)])
@@ -223,6 +226,7 @@ def test_rf3_ipsae_tsv_merged(tmp_path):
     b = next(r for r in rows if r["tool"] == "boltz")
     assert b["ranking_score"] == "0.875" and b["plddt"] == "0.874"
     assert b["pde"] == "0.48" and b["ipsae"] == "0.63"
+    assert b["iptm_binder"] == "0.58" and b["ipsae2"] == "0.66"
     assert b["ipsae_d0chn"] == "0.60" and b["ipsae_d0dom"] == "0.59"
     assert b["pdockq"] == "0.31" and b["pdockq2"] == "0.22" and b["lis"] == "0.15"
     assert b["batch"] == "2" and b["msa_depth"] == "512"

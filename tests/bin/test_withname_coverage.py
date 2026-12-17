@@ -26,7 +26,12 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 PLATFORMS = ROOT / "conf" / "platforms"
-CONFIGS = [ROOT / "nextflow.config", PLATFORMS / "m3.config", PLATFORMS / "m3_bdi.config"]
+CONFIGS = [
+    ROOT / "nextflow.config",
+    PLATFORMS / "m3.config",
+    PLATFORMS / "m3_bdi.config",
+    PLATFORMS / "m3_synbio.config",
+]
 CONTAINER_CONFIG = PLATFORMS / "monash_containers.config"
 # Declared containers with no Monash mirror image (see the header of monash_containers.config)
 UNMIRRORED = {"MMSEQS_COLABFOLDSEARCH"}
@@ -47,7 +52,11 @@ def _processes() -> Dict[str, Set[str]]:
     for nf in (ROOT / "modules").rglob("*.nf"):
         declared[nf.resolve()] = _PROCESS_RE.findall(nf.read_text())
 
-    entry = [ROOT / "workflows" / "fold.nf", ROOT / "workflows" / "fold_pulldown.nf"]
+    entry = [
+        ROOT / "workflows" / "fold.nf",
+        ROOT / "workflows" / "fold_pulldown.nf",
+        ROOT / "subworkflows" / "local" / "refold.nf",
+    ]
     seen: Set[Path] = set()
     names: Dict[str, Set[str]] = {}
     stack = [p.resolve() for p in entry]

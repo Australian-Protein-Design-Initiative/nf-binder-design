@@ -140,3 +140,8 @@ def test_supplied_target_colliding_with_a_complex_stem_is_rejected(tmp_path):
     collide.write_text(f">{cs.complex_id(DESIGN)}\n{TARGET}\n")
     rc, _, _ = _run(tmp_path, "--targets", str(collide))
     assert rc == 1
+
+
+def test_multichain_target_chains_resolved_and_emitted():
+    chains = {"A": BINDER, "B": TARGET, "C": "MKTAYIAKQR"}
+    assert cs.resolve_chains(chains, ["A"], ["B", "C"], [], "c1") == (["A"], "B,C")

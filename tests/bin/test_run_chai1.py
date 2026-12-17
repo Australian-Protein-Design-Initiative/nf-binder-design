@@ -178,3 +178,37 @@ def test_rename_ligand_residues_leaves_other_chains_alone(tmp_path):
 
 def test_rename_ligand_residues_is_a_no_op_without_a_map():
     assert rc.rename_ligand_residues("data_x\n", {}) == "data_x\n"
+
+
+def test_rename_ligand_residues_deduplicates_chem_comp_for_repeated_ccd():
+    pytest = __import__("pytest")
+    gemmi = pytest.importorskip("gemmi")
+    cif = (
+        "data_m\n"
+        "loop_\n"
+        "_chem_comp.id\n"
+        "ALA\n"
+        "LIG2\n"
+        "LIG3\n"
+        "loop_\n"
+        "_atom_site.group_PDB\n"
+        "_atom_site.id\n"
+        "_atom_site.type_symbol\n"
+        "_atom_site.label_atom_id\n"
+        "_atom_site.label_comp_id\n"
+        "_atom_site.label_asym_id\n"
+        "_atom_site.auth_comp_id\n"
+        "_atom_site.auth_asym_id\n"
+        "_atom_site.Cartn_x\n"
+        "_atom_site.Cartn_y\n"
+        "_atom_site.Cartn_z\n"
+        "ATOM 1 C CA ALA A ALA A 0.0 0.0 0.0\n"
+        "HETATM 2 C C1 LIG2 B LIG2 B 5.0 0.0 0.0\n"
+        "HETATM 3 C C1 LIG3 C LIG3 C 10.0 0.0 0.0\n"
+    )
+    renamed = rc.rename_ligand_residues(cif, {"B": "ATP", "C": "ATP"})
+    block = gemmi.cif.read_string(renamed).sole_block()
+    chem_comps = [row[0] for row in block.find("_chem_comp.", ["id"])]
+    assert chem_comps == ["ALA", "ATP"]
+    atoms = [(row[0], row[1]) for row in block.find("_atom_site.", ["label_asym_id", "label_comp_id"])]
+    assert atoms == [("A", "ALA"), ("B", "ATP"), ("C", "ATP")]
