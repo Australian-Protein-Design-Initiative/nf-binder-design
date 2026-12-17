@@ -72,10 +72,12 @@ and receives the first available unused letter. For `"50-120, /0, A17-131"`, thi
 and binder `B`.
 
 Chain IDs are derived this way in both modes: from `--contigs` in simple mode, and from the
-`contig` field of `--rfd4_config` in config mode. If designs in a spec resolve to different chain
-IDs, the pipeline exits with an error, because refold scoring and filter metrics expect one target
-chain and one binder chain for the run. If a spec has no `contig` field, chain IDs default to `A`
-and `B` with a warning. Override either with `--rfd4_target_chain` and `--rfd4_binder_chain`.
+`contig` field of `--rfd4_config` in config mode, supporting both multi-chain targets and
+multi-chain binders (comma-separated chain lists). If different designs in a spec resolve to
+inconsistent target or binder chain lists, the pipeline exits with an error. If a spec has no
+`contig` field, chain IDs default to `A` and `B` with a warning. Override either with
+`--rfd4_target_chain` and `--rfd4_binder_chain` (or `--refold_target_chain` and
+`--refold_binder_chain` for refold scoring).
 
 Each contig must include at least one preserved segment.
 
@@ -261,9 +263,10 @@ unchanged.
 
 `apo_refolding` is disabled by default because it adds a second refold for every generated design
 (including those that fail `rfd4_ppi_pass`), and `--refold_with` already performs monomer refolding
-on the subset selected by `--refold_select` via `--refold_binder_monomer` (default `true`, reporting
-`<tool>_monomer_vs_complex_rmsd_all` and `<tool>_monomer_vs_design_rmsd_all`). Enable
-`apo_refolding` when you run RFD4-Proteina's inline metrics without a `--refold_with` stage.
+on the subset selected by `--refold_filter`, `--refold_sort_by`, and `--refold_max` via
+`--refold_binder_monomer` (default `true`, reporting `<tool>_monomer_vs_complex_rmsd_all` and
+`<tool>_monomer_vs_design_rmsd_all`). Enable `apo_refolding` when you run RFD4-Proteina's inline
+metrics without a `--refold_with` stage.
 
 Running `apo_refolding` offline with `rfd4-evaluate` on only passing designs is not currently
 reliable: `rfd4-evaluate` parses structures without conditioning annotations, so chain selection
@@ -318,11 +321,11 @@ Supported engines include `af2`, `af2_mono`, `boltz`, `rf3`, `protenix`, `af3`, 
 
 By default, refolding runs `--refold_n_predictions 5` structures per design per engine as 5
 independent seeds (42, 43, ...) of one sample each, instead of one job of 5 samples. Engines that
-accept a seed list (`esmfold2`, `openfold3`, `protenix`) run those seeds in a single job rather
-than one job per seed, so they pay one model load; the seeds are still independent. Engines that
-batch samples internally share trunk computation across samples, meaning multiple samples from one seed
-differ only in diffusion noise, whereas multiple seeds evaluate independent trajectories. Running
-separate seeds incurs additional model loading overhead (roughly 45 seconds per load for Boltz on a GB10).
+accept a seed list (`esmfold2`, `esmfold2_fast`, `openfold3`, `protenix`, `af3`) run those seeds in
+a single job to load weights once while keeping seeds independent. Engines that batch samples
+internally share trunk computation across samples, meaning multiple samples from one seed differ
+only in diffusion noise, whereas multiple seeds evaluate independent trajectories. Running separate
+seeds incurs additional model loading overhead (roughly 45 seconds per load for Boltz on a GB10).
 
 Control per-engine batching behaviour via `--refold_<engine>_batch_size` (and `--refold_protenix_batch_size`).
 For example, `--refold_n_predictions 6 --refold_boltz_batch_size 3` runs 2 seeds with 3 samples each.
@@ -355,7 +358,7 @@ Unaggregated per-sample values are written to `refold_sample_scores.tsv`. Set
 | `--refold_max` | all | Maximum designs to refold |
 | `--refold_n_predictions` | `5` | Generated structures per design per engine |
 | `--refold_fold_seed_list` | `true` | Passes full seed list to engines supporting multi-seed invocation |
-| `--refold_metrics` | iptm/ipsae/plddt/ptm/pae | Summary metrics included in `combined_scores.tsv` |
+| `--refold_metrics` | `iptm_max,iptm_mean,iptm_binder_max,iptm_binder_mean,ipsae_max,ipsae_mean,ipsae2_max,ipsae2_mean,plddt_max,plddt_mean,ptm_max,pae_mean,n` | Summary metrics included in `combined_scores.tsv` |
 | `--refold_structure_stat` | `selected` | Structural metric aggregation method |
 | `--refold_binder_monomer` | `true` | Generates isolated binder predictions |
 | `--refold_monomer_single_sequence` | `true` | Folds isolated binders without MSA generation |
@@ -391,7 +394,7 @@ FoldSeek structural similarity search is enabled with `--do_foldseek` (see the
 | `<outdir>/rfd4_proteina/combined_scores.tsv` | Consolidated table of binder sequences and all computed metrics |
 | `<outdir>/rfd4_proteina/binders.fasta` | Generated binder sequences in FASTA format |
 | `<outdir>/rfd4_proteina/filter/` | Filter scores and accepted/rejected design lists (with `--rfd4_filters`) |
-| `<outdir>/rfd4_proteina/refold/` | Refolded structures, per-engine scores, and interface tables (with `--refold_with`) |
+| `<outdir>/rfd4_proteina/refold/` | Refolded structures (`predictions/complex/`, `predictions/monomer/`), folding spec (`input/refold_spec.json`), per-engine scores, and interface tables (with `--refold_with`) |
 | `<outdir>/rfd4_proteina/refold/refold_sample_scores.tsv` | Unaggregated per-sample scores for all refold evaluations |
 | `<outdir>/rfd4_proteina/refold/refold_selection.tsv` | Candidate selection records including verdicts, ranks, and metric values |
 
@@ -411,12 +414,12 @@ nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
   --method rfd4_proteina --rfd4_config pdl1_binder.yaml
 ```
 
-The `conf/platforms/arm64.config` file supports `nf-binder-design-utils`, Boltz-2, ESMFold2, RF3,
-Protenix, BindCraft, and FoldSeek. Current arm64 platform limitations:
+The `conf/platforms/arm64.config` file supports `nf-binder-design-utils`, Boltz-2, ESMFold2,
+OpenFold3, RF3, Protenix, BindCraft, and FoldSeek. Current arm64 platform limitations:
 
 - FoldSeek runs in CPU mode because upstream GPU binaries are compiled for x86_64 only.
-- Supported refold engines on arm64: `boltz`, `esmfold2`, `esmfold2_fast`, `rf3`, and `protenix`.
-  AF2, AF3, Chai-1, and OpenFold3 do not currently provide arm64 container images.
+- Supported refold engines on arm64: `boltz`, `esmfold2`, `esmfold2_fast`, `rf3`, `protenix`, and
+  `openfold3`. AF2, AF3, and Chai-1 do not currently provide arm64 container images.
 
 !!! note "RF3 on GB10 requires the `-ngc2606` container image"
     `rc-foundry:0.2.0_arm64-weights` is compiled against CUDA 12.8; its nvrtc compiler does not

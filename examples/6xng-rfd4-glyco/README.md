@@ -1,61 +1,53 @@
 # 6XNG: RFD4-Proteina against a glycosylated three-chain target
 
-The regression case for multi-chain refolding.
+Example campaign exercising multi-chain and multi-entity refolding with N-glycans.
 
-## The target
+## Target structure
 
 `6xng_design_target_glyco.cif` is the CD1d / beta2m / TCR-alpha junction of
-[6XNG](https://www.rcsb.org/structure/6XNG), trimmed to the designable region and keeping
-its three N-glycans:
+[6XNG](https://www.rcsb.org/structure/6XNG), trimmed to the designable region
+with its three N-glycans preserved:
 
 | Chain | Content |
 |---|---|
 | A | CD1d, residues 6-180 |
 | C | TCR-alpha, residues 1-114 |
 | D | TCR-beta, residues 1-111 |
-| E, F, G | N-glycans on Asn20, Asn42 and Asn165 (NAG-NAG, NAG-NAG, NAG-NAG-BMA) |
+| E, F, G | N-glycans on Asn20, Asn42, and Asn165 (NAG-NAG, NAG-NAG, NAG-NAG-BMA) |
 
-The CIF is written so that `label_asym_id` equals the author chain and `label_seq_id` equals
-the author residue number for sugars as well as protein, which is what lets the contig name
-glycan residues at all. `spec.yaml` explains the rest, including why each coordinate-group
-selection has to be per chain and why the sugars cannot be left as atomized context.
+In the prepared mmCIF, `label_asym_id` matches the author chain and
+`label_seq_id` matches the author residue number for both protein and glycan
+chains so contig residue selections apply directly. See `spec.yaml` for the
+per-chain coordinate-group and hotspot conditioning setup.
 
-## What this exercises
+## Workflow behaviour
 
-The contig preserves six chains and designs one:
+The contig preserves six chains (three protein, three glycan) and designs one binder:
 
 ```
 BINDER:70-110, /0, A6-180, /0, C1-114, /0, D1-111, /0, E1-2, /0, F1-2, /0, G1-3
 ```
 
-RFD4-Proteina's own inline OpenFold3 refold reproduces that assembly. The pipeline's
-`REFOLD` used to carry a single target chain id from the contig derivation through to the
-interface metrics, so it folded the binder against chain A alone and reported confidence,
-RMSD and DockQ for a complex nobody designed - silently. See
-`plans/refold-whole-target-structure.md`.
-
-Running this should now give:
+Key outputs under `results-6xng-rfd4-glyco/rfd4_proteina/refold/`:
 
 | File | Expected |
 |---|---|
-| `refold/input/targets.fasta` | three records (175, 113 and 111 residues), not one |
-| `refold/input/target_chains.tsv` | `A`, `C`, `D` in record order |
-| `refold/predictions/` | four chains per prediction, not two |
-| the log | a warning naming chains E, F and G as left out |
+| `input/targets.fasta` | Three protein records (175, 113, and 111 residues) |
+| `input/target_chains.tsv` | `A`, `C`, `D` in record order |
+| `input/refold_spec.json` | Full assembly with the 3 N-glycans and 7 covalent bonds (3 Asn-NAG bonds inherited via `--refold_bonds_from`) |
+| `input/refold_spec_bond_check.json` | Zero errors (Asn-NAG bonds on `A:15`, `A:37`, `A:160`) |
+| `input/dropped_chains.txt` | Empty for spec-capable engines (`esmfold2`, `af3`, `protenix`, `chai1`, `boltz`, `rf3`) |
+| `predictions/complex/` | Seven chains per prediction (3 target proteins, 1 binder, 3 N-glycans; per-sugar chains for `rf3`) |
+| `refold_scores.tsv` | Binder-specific `iptm_binder`, `ipsae`, and `ipsae2` |
 
-The glycans are still absent from the refold: a FASTA cannot express a non-polymer entity.
-Carrying them needs the folding spec work (phase 3 of the plan). The point of this run is
-that they are now reported rather than dropped in silence.
-
-## Running it
+## Running
 
 ```bash
 cd examples/6xng-rfd4-glyco
 ./run-m3-synbio.sh
 ```
 
-Eight designs and a refold ceiling of two, against the production run's hundred. Override
-`RUN`, `WORK` and `SLURM_ACCOUNT` to place the outputs elsewhere.
-
-Chain ids are derived from the contig, not pinned with `--rfd4_target_chain`. Pinning that
-flag to a single chain reproduces the old behaviour; pass `A,C,D` to name them explicitly.
+Generates 8 designs and refolds the top 2 with `esmfold2`. Override `RUN`,
+`WORK`, and `SLURM_ACCOUNT` to change paths or allocation. Chain IDs are
+derived automatically from the contig; `--rfd4_target_chain` and
+`--rfd4_binder_chain` do not need to be set.

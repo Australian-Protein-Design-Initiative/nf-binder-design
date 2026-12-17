@@ -133,6 +133,22 @@ versioned docs are live.
 - Be aware that Nextflow channels do not behave like regular lists - consult the documentation (https://www.nextflow.io/docs/latest/reference/operator.html) to understand the methods ("operators") available on channels
 - Lint `.nf`/`config` changes with `NXF_VER=25.04.7 nextflow lint -o concise main.nf workflows subworkflows modules nextflow.config conf tests`. The tree is clean under the strict parser and must stay that way -- treat any error it reports as a genuine issue to fix, not as a known false positive.
 - The strict syntax is a subset of what 24.04.3 accepts, so complying with it does not cost 24.04.3 support. Keep both: lint with 25.04.7, and run the compilation suite with `NXF_VER=24.04.3`.
+- Run the compilation suite in parallel shards on a multi-core machine. Each test is a
+  separate `nextflow run -preview`, which recompiles the whole pipeline from scratch
+  (~55 s, about two cores, with no cache between runs), so the serial suite takes ~45
+  minutes while eight shards take under ten. The shards write to per-test directories
+  under `.nf-test/`, so they do not collide; give each its own `--log` to keep the logs
+  apart:
+
+  ```bash
+  export JAVA_HOME=/home/perry/.sdkman/candidates/java/21.0.9-tem NXF_VER=24.04.3
+  seq 1 8 | xargs -P 8 -I{} sh -c \
+    'nf-test test tests/pipeline/compilation.nf.test --shard {}/8 --log .nf-test-shard{}.log'
+  ```
+
+  Pick the shard count from `nproc / 2`, capped at the number of tests. `--shard` needs
+  nf-test 0.9+ and defaults to a round-robin split. Check every shard's exit status --
+  `xargs` reports only its own.
 - Constructs the strict parser rejects, and what to write instead:
   - Groovy classes and a `lib/` directory -- use Nextflow functions in a module (see `modules/local/fold/common/`), included explicitly.
   - `switch` -- if-else chains. Classic `for`/`while` -- `each`/`collect`/`find`/`findAll`.

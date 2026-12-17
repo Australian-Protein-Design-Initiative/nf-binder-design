@@ -6,16 +6,17 @@ Nextflow pipelines for _de novo_ protein binder design.
 
 ![RFdiffusion workflow](docs/docs/images/rfd-workflow.png)
 
-- RFdiffusion → ProteinMPNN → AlphaFold2 initial guess → Boltz-2 refolding
-- RFdiffusion3 → MPNN → RosettaFold3 → Boltz-2 refolding
-- RFD4-Proteina (sequence-structure co-design) → Boltz-2 refolding
-- RFdiffusion Partial Diffusion → Boltz-2 refolding
-- BindCraft (in parallel across multiple GPUs)
+- RFdiffusion → ProteinMPNN → AlphaFold2 initial guess → optional multi-engine refolding (`--refold_with`)
+- RFdiffusion3 → MPNN → RosettaFold3 → optional multi-engine refolding (`--refold_with`)
+- RFD4-Proteina (sequence-structure co-design) → optional multi-engine refolding (`--refold_with`)
+- RFdiffusion Partial Diffusion → optional multi-engine refolding (`--refold_with`)
+- BindCraft (in parallel across multiple GPUs) → optional multi-engine refolding (`--refold_with`)
 - BindCraft2 (in parallel across multiple GPUs)
-- Germinal (antibody/nanobody design in parallel across multiple GPUs)
-- BoltzGen (design proteins and peptides binders, in parallel across multiple GPUs)
-- Fold (`--method fold`) — multi-method structure prediction (AF2, Boltz-2, RF3, Protenix, AlphaFold3, OpenFold3, Chai-1, ESMFold2, ESMFold2-Fast) with shared MSAs and EnGens clustering
-- Fold Pulldown (`--method fold_pulldown`) — multi-model target × binder co-folding and score summary
+- Germinal (antibody/nanobody design in parallel across multiple GPUs) → optional multi-engine refolding (`--refold_with`)
+- BoltzGen (design protein and peptide binders in parallel across multiple GPUs)
+- Inverse Fold (`--method inverse_fold`) - ProteinMPNN variant redesign of existing binder complexes with optional refolding
+- Fold (`--method fold`) - multi-method structure prediction (AF2, Boltz-2, RF3, Protenix, AlphaFold3, OpenFold3, Chai-1, ESMFold2, ESMFold2-Fast) for FASTA monomers, multimers, and mmCIF assemblies with shared MSAs and EnGens clustering
+- Fold Pulldown (`--method fold_pulldown`) - multi-model target × binder co-folding (FASTA or mmCIF assemblies) and cross-engine score summary
 
 ----
 

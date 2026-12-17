@@ -11,18 +11,23 @@
 %%metro line: boltz | Boltz-2 (boltz) | #ff7f0e
 %%metro line: openfold3 | OpenFold3 (openfold3) | #9467bd
 %%metro line: chai1 | Chai-1 (chai1) | #bcbd22
-%%metro file: fasta_in | FASTA | Chains
-%%metro files: templates_in | PDB | Templates
+%%metro file: fasta_in | FASTA/CIF | Inputs
+%%metro files: templates_in | PDB/CIF | Templates
 %%metro off_track: templates_in
 %%metro file: scores_out | TSV | Scores
 %%metro file: engens_out | HTML | EnGens
+%%metro marker: fold_spec | square, open
+%%metro marker_legend: square, open | Optional step (mmCIF inputs)
 
 graph LR
     subgraph msa [Inputs and MSAs]
         fasta_in[ ]
+        fold_spec["(Folding spec)"]
         msa_search[MSA search]
         pairing[Taxonomy pairing]
-        fasta_in -->|af2,af3,boltz,rf3,protenix,openfold3,chai1,esmfold2| msa_search
+        fasta_in -->|af3,boltz,rf3,protenix,openfold3,chai1,esmfold2| fold_spec
+        fasta_in -->|af2| msa_search
+        fold_spec -->|af3,boltz,rf3,protenix,openfold3,chai1,esmfold2| msa_search
         msa_search -->|af3,boltz,rf3,protenix,openfold3,chai1,esmfold2| pairing
         msa_search -->|af2| match_templates
         templates_in[ ]
@@ -43,7 +48,7 @@ graph LR
     end
 
     subgraph score [Scoring and clustering]
-        confidence[Confidence and ipSAE]
+        confidence[Confidence, ipSAE & ipSAE2]
         merge[Merge scores]
         engens[EnGens clustering]
         scores_out[ ]

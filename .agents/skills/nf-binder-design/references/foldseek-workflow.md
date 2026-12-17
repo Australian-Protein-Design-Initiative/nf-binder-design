@@ -6,8 +6,8 @@ FoldSeek searches designed binder structures against protein structure databases
 
 Two usage modes:
 
-1. **Inline flag** — add `--do_foldseek` to `rfd`, `rfd3`, `bindcraft`, or `boltzgen` to search outputs automatically
-2. **Standalone workflow** — `--method foldseek` to search any PDB/mmCIF files
+1. **Inline flag** - add `--do_foldseek` to `rfd`, `rfd3`, `rfd4_proteina`, `bindcraft`, `bc2`, or `boltzgen` to search outputs automatically
+2. **Standalone workflow** - `--method foldseek` to search any PDB/mmCIF files
 
 Default database: `CATH50` (CATH domains at 50% clustering). CATH annotation columns are added automatically for CATH databases.
 
@@ -26,7 +26,7 @@ nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
   -profile local -resume
 ```
 
-Works with `--method rfd`, `rfd3`, `bindcraft`, and `boltzgen`. FoldSeek runs on the final designed binder chains after the main pipeline completes.
+Works with `--method rfd`, `rfd3`, `rfd4_proteina`, `bindcraft`, `bc2`, and `boltzgen`. FoldSeek runs on the final designed binder chains after the main pipeline completes.
 
 ## Standalone: `--method foldseek`
 

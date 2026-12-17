@@ -121,164 +121,150 @@ refolded. A chain cannot be named as both target and binder.
 
 ## Multi-chain targets
 
-A target is an assembly, not a chain. Each target polymer chain is searched for its
-own MSA once per run and that MSA is shared across every design, so the cost is one
-search per target chain rather than one per design. The refolded complex is written
-target chains first, in the order given, then the binder's chains, in design order:
-a three-chain target gives chains `A`, `B`, `C` to the target and `D` to a
-single-chain binder, and the interface metrics, DockQ and the pose RMSD all group
-the binder against the rest.
+Each target polymer chain is searched for its own MSA once per run and shared
+across all designs. The refolded complex lists target chains first, in the order
+specified, followed by binder chains in design order: a three-chain target with
+a single-chain binder yields target chains `A`, `B`, `C` and binder chain `D`.
+Interface metrics, DockQ, and pose RMSD evaluate the binder chains against the
+remaining chains.
 
 ## Multi-chain binders
 
-The binder is an assembly too. A design with several designed chains contributes one
-record per chain to `binders.fasta` (named `<design>_<chain>`), each chain gets its
-own MSA search, and the chains follow the target's in the refolded complex: a
-three-chain target with a two-chain binder gives `A`, `B`, `C` to the target and
-`D`, `E` to the binder.
+A design with multiple designed chains writes one record per chain to
+`binders.fasta` (named `<design>_<chain>`). Each chain receives its own MSA
+search and follows the target chains in the refolded complex: a three-chain
+target with a two-chain binder assigns `A`, `B`, `C` to the target and `D`, `E`
+to the binder.
 
-Everything downstream treats those chains as one body. The Rosetta interface is
-`DE_ABC`, so `interface_dG` and the rest describe the whole binder against the whole
-target rather than one chain of it; the secondary-structure fractions and the binder
-sequence span every binder chain, in design order; and `iptm_binder` takes the best
-pair with exactly one binder-side chain. With `--refold_binder_monomer` the binder is
-folded on its own as the complex it is, not as a monomer.
+Downstream scoring treats all binder chains as a single group:
 
-A design missing one of the named binder chains is skipped rather than refolded
-without it: chain lettering is positional, so folding it anyway would shift every
-later chain by one.
+- The Rosetta interface is `DE_ABC`, so `interface_dG` and related metrics
+  cover the full binder against the full target.
+- Secondary-structure fractions and reported binder sequences span all binder
+  chains in design order.
+- `iptm_binder` reports the highest chain-pair ipTM across target-binder pairs.
+- With `--refold_binder_monomer`, the multi-chain binder is folded on its own
+  as a complex.
 
-Target chains are paired with each other in the MSA (the same treatment
-`--method fold` gives a complex); the binder stays query-only unless
-`--refold_create_binder_msa` is set, since a de novo binder has no homologs worth
-finding.
+A design missing any named binder chain is skipped so positional chain
+numbering stays aligned across designs.
 
-### Entities a FASTA cannot carry
+Target chains are paired with each other in the MSA as in `--method fold`; the
+binder remains query-only unless `--refold_create_binder_msa` is enabled.
 
-A chain holding a non-polymer entity - an N-glycan, a ligand, an ion - or a nucleic
-acid has no protein sequence, so it cannot go into the refold's FASTA. It reaches the
-engine through the folding spec below instead. `esmfold2`, `esmfold2_fast`, `af3`,
-`protenix`, `openfold3`, `chai1` and `boltz` fold from the spec; `af2`, `af2_mono` and
-`rf3` get the polymer chains alone, so naming such a chain in `--refold_target_chain`
-stops the run:
+### Non-protein entities
+
+Chains containing non-polymer entities (N-glycans, ligands, ions) or nucleic
+acids have no amino-acid sequence and cannot be represented in `targets.fasta`.
+They are passed to prediction engines via the folding specification described
+below. `esmfold2`, `esmfold2_fast`, `af3`, `protenix`, `openfold3`, `chai1`,
+`boltz`, and `rf3` consume the folding specification. `af2` and `af2_mono`
+predict protein chains only, so requesting them alongside a non-protein target
+chain fails with an error:
 
 ```
 ERROR: target chain(s) E,F,G have no amino-acid sequence. ... the refolded complex
-with boltz would be missing it ...
+with af2 would be missing it ...
 ```
 
-Refolding without those entities measures a different complex from the one the binder
-was designed against, which is why it has to be asked for:
+Refolding without those entities evaluates a different complex than the
+designed one. To allow engines that lack support to drop unsupported entities
+and fold the remaining chains, pass:
 
 ```bash
 --refold_drop_unsupported_entities
 ```
 
-With it set, the chains left out are listed in `refold/input/dropped_chains.txt` and
-stamped into a `refold_dropped_chains` column on every row of `refold_scores.tsv`, so
-a partial refold cannot be mistaken for a complete one later. The comparison then
-superimposes on the chains that were actually folded.
+Dropped chains are recorded in `refold/input/dropped_chains.txt` and stamped
+into a `refold_dropped_chains` column on every row of `refold_scores.tsv`.
+Structural comparison superimposes on the chains that were folded.
 
-When every engine in the run folds the spec, nothing is dropped: the chain is absent
-from `targets.fasta` and present in the prediction, so there is no error and no
-`refold_dropped_chains` column. In a mixed run (`--refold_with esmfold2,boltz`) the
-engines that cannot carry it decide, and the column reflects what they lost.
+When every selected engine supports all entities in the specification, nothing
+is dropped and `refold_dropped_chains` is omitted. In a mixed run (for example
+`--refold_with esmfold2,af2`), the less capable engine determines what is
+dropped, and `refold_dropped_chains` records the dropped chains per engine.
 
-### Scoring the binder's interface, not the target's
+### Binder interface scoring
 
-`<tool>_iptm_max` is the whole complex's ipTM, an average over every inter-chain pair.
-On a multi-chain target that is mostly the target agreeing with itself: a 6XNG refold
-reported 0.81 while the binder's own pairs with the three target chains were 0.09, 0.13
-and 0.15, and the target's internal pairs were 0.95 to 0.98.
+`<tool>_iptm_max` is the whole-complex ipTM averaged over all inter-chain
+pairs. On a multi-chain target, target-target pairs dominate this value even
+when the binder does not dock against the target.
 
-`<tool>_iptm_binder_max` is the binder's own best pair, reported beside it. The engines
-that give a per-pair matrix (`esmfold2`, `esmfold2_fast`, `chai1`, `af3`, `openfold3`)
-fill it; `af2` and `rf3` do not report one, so it is empty for them, and for that reason
-it is not a `--refold_consensus_metric` choice. `<tool>_ipsae_max` is already the
-binder's best pair rather than the whole complex's.
+Two binder-specific interface metrics are reported alongside `<tool>_iptm_max`:
 
-Because of that, `<tool>_ipsae_max` reads exactly 0 for a binder with no confident
-interface against any target chain: ipsae.py scores a pair with no residues inside the
-PAE cutoff as 0, and the binder's best such pair is still 0. That is the honest number.
-Before the pair was chosen by binder chain, the same prediction reported the target's
-own best internal interface instead, so a binder that had not docked at all could score
-0.85.
+- **`<tool>_iptm_binder_max`**: highest target-binder chain-pair ipTM from the
+  engine's per-pair matrix. Reported by `esmfold2`, `esmfold2_fast`, `chai1`,
+  `af3`, `openfold3`, `protenix`, and `boltz`. Blank for `af2`, `af2_mono`, and
+  `rf3` (which do not output a chain-pair ipTM matrix).
+- **`<tool>_ipsae2_max`**: whole-binder-vs-whole-target ipSAE2 score, computed
+  for all engines from the predicted structure and PAE matrix.
+- **`<tool>_ipsae_max`**: highest target-binder chain-pair ipSAE from
+  `ipsae.py`. Evaluates to `0` when no target-binder residue pairs fall within
+  the PAE cutoff.
 
-### The folding spec
+### Folding specification
 
-What the FASTA cannot say is written out instead, as an AlphaFold3 input JSON at
-`refold/input/refold_spec.json`: every polymer chain, every non-polymer entity with its
-CCD codes, and the covalent bonds between them. It is written whenever the designs are
-mmCIF (a PDB has no CCD codes and no `_struct_conn`, so there is nothing to read a
-glycan out of), alongside `refold_spec_bonds.json` saying where each bond came from and
-`refold_spec_drops.json` listing anything the conversion could not express.
+For mmCIF design inputs, non-protein entities, nucleic acids, modified
+residues, and covalent bonds are exported as an AlphaFold3-dialect JSON at
+`refold/input/refold_spec.json` (PDB inputs lack CCD codes and `_struct_conn`
+records). Two diagnostic files are written alongside it:
+`refold_spec_bonds.json` (provenance of each bond) and `refold_spec_drops.json`
+(entities omitted during conversion).
 
 ```bash
 --refold_bonds_from input/6xng_target.cif
 ```
 
-Bond topology is inherited from the structure the designs were built from, not read off
-the design. RFD4-Proteina's design mmCIF declares the bonds inside each N-glycan but not
-the three Asn-NAG bonds attaching them to the protein, and diffusion moves the sugars 2.6
-to 4.4 A off their attachment point, so a chemically defensible 2.0 A cutoff finds none
-of the three and a cutoff loose enough to find them would invent bonds on any other
-structure. `--refold_bonds_from` names the structure that declares them correctly - the
-same file `--rfd4_config` points at - and falls back to `--input_pdb`.
+Covalent bond topology is inherited from the reference structure specified by
+`--refold_bonds_from` when design tools omit attachment bonds (for example,
+RFD4-Proteina writes intra-glycan bonds but omits Asn-NAG linkage records). In
+`rfd4_proteina` and `rfd3`, `--refold_bonds_from` defaults automatically to the
+target input mmCIF when present, and falls back to `--input_pdb`.
 
-Every bond is checked before the spec is used. A bond carries a residue position and an
-atom name, and nothing in the file makes them agree, so an off-by-N in the numbering
-gives a spec that parses, converts and folds - against the wrong residue. Asparagine has
-an ND2 and arginine does not, so the component dictionary settles it; a bond that cannot
-be right fails the task, and `refold_spec_bond_check.json` records every endpoint.
+Before folding starts, every bond endpoint is validated against the Chemical
+Component Dictionary (CCD) to catch residue numbering mismatches between the
+bond record and the sequence. Invalid endpoints fail the task; valid endpoints
+are logged in `refold_spec_bond_check.json`.
 
-`--refold_with esmfold2` folds from the spec. Everything the FASTA could not carry -
-the non-polymer entities and the nucleic acid chains - takes the chain ids after the
-pair FASTA's, its bonds and modifications come with them, and the binder is the FASTA's
-own. A DNA or RNA target chain is carried rather than matched, since no FASTA record
-could hold it, so a protein binder designed against a nucleoprotein complex is refolded
-against the whole thing. Chains are matched between the two by sequence rather than by
-position, so a target listed in a different order still lands correctly and a chain that
-matches nothing is reported rather than mapped onto whichever letter was free. The spec
-is built from one design, so that design's binder matches no sibling and drops out: a
-bond inside the binder (a designed disulphide, say) goes with it, and the task log names
-every bond dropped that way.
+Every spec-capable engine (`esmfold2`, `esmfold2_fast`, `af3`, `protenix`,
+`openfold3`, `chai1`, `boltz`, and `rf3`) overlays the specification onto the
+pair FASTA. Protein chains are matched by sequence so target chain reordering
+is safe, unmatched chains are reported, and non-polymer and nucleic-acid
+entities take the chain IDs after the FASTA records along with their bonds and
+modifications. Because the spec is extracted from a single design structure,
+that design's binder chain does not match sibling designs and is excluded along
+with any binder-internal bonds (logged in the task output).
 
-`af2`, `af2_mono` and `rf3` ignore the spec and fold the FASTA's chains alone. The rest
-each translate it into their own input format, and two of them cannot carry all of it:
+`af2` and `af2_mono` ignore the spec and fold protein chains only. Support
+across the remaining eight engines is summarized below:
 
 | Engine | Glycans (multi-CCD) | Single-CCD ligand | DNA / RNA | Modified residues | Covalent bonds |
 |---|---|---|---|---|---|
 | `esmfold2`, `esmfold2_fast` | yes | yes | yes | yes | yes |
 | `af3`, `protenix` | yes | yes | yes | yes | yes |
 | `boltz` | yes | yes | yes | yes | CCD ligands only |
+| `rf3` | yes | yes | yes | yes | CCD ligands only |
 | `chai1` | yes | yes | yes | yes | between chains only |
 | `openfold3` | **no** | yes | yes | yes | **no** |
 
-`openfold3` has no way to express a multi-CCD entity or a covalent ligand bond, so those
-chains are dropped from its fold (and only its fold) under
-`--refold_drop_unsupported_entities`.
+Engine-specific limits:
 
-`chai1` and `boltz` each have one narrower limit. Boltz documents bond constraints for
-CCD ligands and canonical residues, so a bond to a SMILES ligand is dropped. Chai-1 has
-no input for an intra-chain bond - a designed disulphide, say - and was not trained on
-one, so those are dropped too. Both say so in the task log.
+- **`openfold3`**: does not support multi-CCD entities or covalent bonds. Under
+  `--refold_drop_unsupported_entities`, only those unsupported entities/bonds
+  are dropped for OpenFold3 while remaining ligands and nucleic acids are kept.
+- **`boltz` and `rf3`**: covalent bond constraints apply to CCD ligands and
+  polymer residues only; bonds involving SMILES ligands require
+  `--refold_drop_unsupported_entities` to drop the bond.
+- **`chai1`**: supports inter-chain covalent bonds via a restraints CSV, but
+  not intra-chain bonds (such as disulphides). CCD ligands are converted to
+  SMILES for input and their CCD residue names are restored in the predicted
+  mmCIF afterwards. Covalently bonded non-sugar CCD ligands are emitted as
+  `>glycan|` records with a warning so leaving atoms are handled properly.
 
-Chai-1 also needs the spec translated rather than read, since its entities are FASTA
-records rather than JSON. A sugar becomes a `>glycan|` record whose string
-(`NAG(4-1 NAG(4-1 BMA))`) carries the bonds inside the glycan; a modified residue goes
-inline in its polymer sequence as `(SEP)`; and any other CCD-coded ligand is converted
-to SMILES from the component dictionary and written as `>ligand|`, so the predicted
-mmCIF labels it a non-polymer rather than a saccharide. Chai-1 names such a residue
-`LIG`, which would lose the component's identity, so its CCD code is written back into
-the predicted mmCIF afterwards. Chain-to-chain bonds become a Chai-1 restraints CSV. The one exception is a covalently bonded non-sugar: `>glycan|` is
-the only Chai-1 entity whose leaving atoms are dropped when a bond forms, so those take
-it anyway, and the task log warns that the output mmCIF will call it a saccharide.
-
-A BindCraft interface score on a complex holding a glycan has one gap worth knowing
-about: PyRosetta runs with `-ignore_unrecognized_res`, so a component it has no params
-for is skipped rather than refused. NAG loads; the BMA at an N-glycan's branch point
-does not. Anything left out is named in the task log and in an
-`interface_ignored_residues` column.
+During BindCraft interface scoring, PyRosetta runs with
+`-ignore_unrecognized_res`, so components without Rosetta parameter files (such
+as BMA at N-glycan branch points) are skipped. Any skipped residues are
+reported in the task log and in `<tool>_interface_ignored_residues`.
 
 ## Target sequence configuration
 
@@ -316,12 +302,10 @@ Three fold-stack parameters configure target inputs:
 | Parameter | Description |
 |-----------|-------------|
 | `--refold_templates` | Template structures matched to folded chains by sequence. Providing a full-length target structure enables prediction engines to model regions omitted during initial design. Only the target chain is templated unless `--refold_binder_templates` is set. |
-| `--refold_target_msa` | Precomputed A3M alignment for the target. The first record must match the target sequence. One A3M describes one chain, so a multi-chain target stops the run rather than reusing it for every chain - use `--refold_create_target_msa` there. Mutually exclusive with `--refold_create_target_msa`. |
+| `--refold_target_msa` | Precomputed A3M alignment for the target. The first record must match the target sequence. Single-chain targets only; for multi-chain targets use `--refold_create_target_msa`. Mutually exclusive with `--refold_create_target_msa`. |
 | `--refold_create_target_msa` | Generates a target MSA using `--refold_msa_method` alongside `--refold_use_msa_server`, `--colabfold_envdb`, or `--uniref30`. |
 
-In a design workflow the fold stack only ever runs for the refold, so these carry the
-`--refold_` prefix and the plain fold-stack names (`--templates`, `--target_msa`,
-`--create_target_msa`) are not read there.
+In design workflows, fold-stack parameters use the `--refold_` prefix and the unprefixed names (`--templates`, `--target_msa`, `--create_target_msa`) are rejected.
 
 !!! warning "Full-complex RMSD columns require equal sequence lengths"
     When `--refold_target_fasta` provides a target longer than the design structure,
@@ -347,51 +331,54 @@ with the engine name:
 
 | Column | Description |
 |--------|-------------|
-| `<tool>_iptm_max`, `<tool>_ipsae_max`, `<tool>_plddt_max`, ... | Prediction confidence metrics, per `--refold_metrics` |
+| `<tool>_iptm_max`, `<tool>_iptm_binder_max`, `<tool>_ipsae_max`, `<tool>_ipsae2_max`, `<tool>_plddt_max`, ... | Prediction confidence metrics, per `--refold_metrics` |
 | `<tool>_target_aligned_binder_rmsd_all` | Binder RMSD relative to the design pose after superimposing on the target |
-| `<tool>_target_aligned_binder_dockq` | DockQ of the refolded complex against the design pose, 0 to 1. The usual reading is <0.23 incorrect, 0.23-0.49 acceptable, 0.49-0.80 medium, >=0.80 high |
-| `<tool>_target_aligned_binder_dockq_fnat`, `_dockq_fnonnat`, `_dockq_irmsd`, `_dockq_lrmsd` | The components DockQ is built from: fraction of design contacts recovered, fraction of predicted contacts that are not in the design, interface backbone RMSD and ligand (binder) RMSD |
+| `<tool>_target_aligned_binder_dockq` | DockQ of the refolded complex against the design pose (0 to 1: `<0.23` incorrect, `0.23-0.49` acceptable, `0.49-0.80` medium, `>=0.80` high) |
+| `<tool>_target_aligned_binder_dockq_fnat`, `_dockq_fnonnat`, `_dockq_irmsd`, `_dockq_lrmsd` | DockQ components: recovered native contact fraction, non-native contact fraction, interface backbone RMSD, and binder RMSD |
 | `<tool>_target_aligned_binder_interface_lddt` | Interface lDDT of the refolded complex against the design |
-| `<tool>_target_aligned_binder_clash_count` | Atom clashes within the refolded complex. A property of the prediction alone, not a comparison |
+| `<tool>_target_aligned_binder_clash_count` | Atom clashes within the refolded complex |
 | `<tool>_complex_rmsd_all` | Whole-complex RMSD relative to the design |
 | `<tool>_monomer_vs_design_rmsd_all` | RMSD of binder folded alone versus its designed conformation |
 | `<tool>_monomer_vs_complex_rmsd_all` | RMSD of binder folded alone versus binder in the refolded complex |
 | `<tool>_interface_dG`, `<tool>_interface_dSASA`, ... | BindCraft interface metrics evaluated on the refolded complex |
+| `<tool>_interface_ignored_residues` | Unrecognized residues (e.g. `BMAx1`) skipped by PyRosetta during interface scoring |
 | `<tool>_selected_batch`, `<tool>_selected_model` | Sample identifier corresponding to the reported RMSD and interface metrics |
-| `consensus_z`, `n_tools` | Cross-engine consensus z-score and count of contributing tools, prioritizing designs supported by multiple independent predictors |
+| `refold_dropped_chains` | Non-protein chains dropped by engines under `--refold_drop_unsupported_entities` (present only when chains were dropped) |
+| `consensus_z`, `n_tools` | Cross-engine consensus z-score and count of contributing tools |
 
 `refold_sample_scores.tsv`, published in the same directory, records individual sample
-predictions (keyed by `id`, `tool`, `batch`, `model`) without aggregation, enabling
-custom post-processing. It carries the `seed` column through from the fold score table,
-so each sample can be traced to the seed that produced it.
+predictions (keyed by `id`, `tool`, `batch`, `model`) without aggregation, including
+the `seed` column from the fold score table.
 
-### Where the predicted structures go
+### Prediction output layout
 
-The refold folds two different things, so `refold/predictions/` is split in two:
+Predicted structures under `refold/predictions/` are split into two subdirectories:
 
 | Directory | Contents |
 |-----------|----------|
-| `refold/predictions/complex/` | The co-folded target + binder complex, one file per sample per engine |
-| `refold/predictions/monomer/` | The binder folded on its own, when `--refold_binder_monomer` is on |
+| `refold/predictions/complex/` | Co-folded target + binder complex structures (one file per sample per engine) |
+| `refold/predictions/monomer/` | Binder structures folded without the target (when `--refold_binder_monomer` is enabled) |
 
-The `predictions_file` column of the fold score tables is the path relative to
-`refold/predictions/`, so it includes the subdirectory (`complex/openfold3_....cif`).
-Every other method keeps the flat `fold/predictions/` layout, where the column is a
-bare filename.
+In the refold score tables, `predictions_file` is relative to `refold/predictions/`
+and includes the subdirectory prefix (for example `complex/openfold3_....cif`).
+Standalone `--method fold` and `--method fold_pulldown` use a flat `predictions/`
+directory with bare filenames.
 
 ## Reporting parameters
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `--refold_with` | none | Comma-separated list of prediction engines |
-| `--refold_metrics` | iptm/ipsae/plddt/ptm/pae | Summary metrics included in `combined_scores.tsv` |
+| `--refold_metrics` | `iptm_max,iptm_mean,iptm_binder_max,iptm_binder_mean,ipsae_max,ipsae_mean,ipsae2_max,ipsae2_mean,plddt_max,plddt_mean,ptm_max,pae_mean,n` | Summary metrics included in `combined_scores.tsv` |
 | `--refold_structure_stat` | `selected` | Method for aggregating structural metrics across samples: `selected`, `min`, `first`, `mean`, or `max` |
 | `--refold_binder_monomer` | `true` | Folds each binder alone for monomer-versus-complex and monomer-versus-design RMSD comparisons |
 | `--refold_monomer_single_sequence` | `true` | Predicts binder monomer structures from sequence alone without MSA generation |
 | `--refold_interface_scoring` | `true` | Calculates BindCraft interface metrics on refolded complexes |
-| `--refold_dockq` | `true` | Calculates DockQ, its components, interface lDDT and a clash count for the target-aligned binder comparison |
+| `--refold_dockq` | `true` | Calculates DockQ, its components, interface lDDT, and clash count for the target-aligned binder comparison |
+| `--refold_bonds_from` | input structure | Reference mmCIF supplying `_struct_conn` bond topology for the folding spec |
+| `--refold_drop_unsupported_entities` | `false` | Allow engines that cannot model non-protein entities or covalent bonds to drop them instead of failing |
 | `--refold_output_rmsd_aligned` | `false` | Saves superimposed coordinate files from RMSD comparisons |
-| `--refold_n_predictions` | `5` | Structures per design per engine, as that many independent seeds of one sample each. Engines that accept a seed list (`esmfold2`, `openfold3`, `protenix`) run them in a single job rather than one per seed. AF2 is the exception: it emits its 5 trained models per run, so `--refold_af2_keep_models` decides how many runs |
+| `--refold_n_predictions` | `5` | Structures per design per engine, as independent seeds of one sample each. Engines accepting a seed list (`esmfold2`, `esmfold2_fast`, `openfold3`, `protenix`, `af3`) run all seeds in a single job. AF2 emits 5 trained models per run, so `--refold_af2_keep_models` determines how many runs are launched |
 
 With `--refold_structure_stat selected`, RMSD and interface metrics are extracted from
 the top-ranked sample (ranked by `--refold_consensus_metric`, default ipSAE) rather than
@@ -436,6 +423,8 @@ unprefixed spelling is **not read**:
 | `--refold_boltz_template_force`, `--refold_boltz_template_threshold` | `--boltz_template_*` |
 | `--refold_use_remote_server` | `--use_remote_server` |
 | `--refold_fold_seed_list` | `--fold_seed_list` |
+| `--refold_bonds_from` | `--bonds_from` |
+| `--refold_drop_unsupported_entities` | `--drop_unsupported_entities` |
 
 One rule decides which name is read: where a `--refold_` copy is declared, that is the
 **only** one read, so a design-time flag of the same name cannot leak into the refold -

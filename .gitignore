@@ -1,5 +1,6 @@
 .nextflow
 .nextflow.log*
+.nf-test-*
 work
 results*/
 models/af2_initial_guess

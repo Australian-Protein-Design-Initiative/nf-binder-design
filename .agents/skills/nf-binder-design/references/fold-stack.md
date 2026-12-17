@@ -20,7 +20,7 @@ So `--n_predictions 6 --boltz_batch_size 3` is 2 jobs, seeds `base` and `base+1`
 |---|---|---|---|
 | `--n_predictions` / `--refold_n_predictions` | **5** (`conf/refold_fold_stack.config`) | **5** (`conf/fold_pulldown.config`) | **unset**: each engine falls back to its own default |
 | `--<engine>_batch_size` | **1**, so 5 predictions is 5 jobs of 1 sample, each with its own seed | unset: one job of N samples | unset: one job of N samples |
-| Base seeds | fixed (42, or 1 for AF3), so runs are reproducible | mostly unset: each engine draws its own random seed | mostly unset |
+| Base seeds | pinned (42, or 1 for AF3) for reproducibility | pinned for AF2, Boltz, AF3, OpenFold3, ESMFold2; unset for RF3, Protenix, Chai-1 | pinned for AF2, Boltz, AF3, OpenFold3, ESMFold2; unset for RF3, Protenix, Chai-1 |
 
 The refold deliberately uses five model loads to get five independent seeds, because its whole job is to be an independent check. `fold` and `fold_pulldown` favour throughput: one job of N samples, which share a trunk pass. With `--n_predictions` unset in `fold`, Boltz, RF3, Protenix, AF3, OpenFold3, Chai-1 and ESMFold2 each emit 5 diffusion samples from a single job (Boltz is raised from its native 1 for parity across engines), and AF2 does one run keeping per `--af2_keep_models` (default `best`, so one structure).
 
@@ -41,6 +41,7 @@ In a design workflow every fold-stack flag has a prefixed copy and no unprefixed
 - Templates: `--refold_templates`, `--refold_binder_templates`, `--refold_template_min_identity`, `--refold_template_min_coverage`, `--refold_template_min_aligned`, `--refold_template_max_per_chain`, `--refold_boltz_template_force`, `--refold_boltz_template_threshold`.
 - Per-engine: `--refold_boltz_batch_size`, `--refold_boltz_seed`, `--refold_boltz_recycling`, `--refold_boltz_sampling_steps`, `--refold_rf3_*` (`ckpt_path`, `num_steps`, `n_recycles`, `batch_size`, `early_stopping_plddt_threshold`, `seed`), `--refold_esmfold2_*` (`batch_size`, `seeds`, `single_sequence`, `num_loops`, `num_sampling_steps`, `msa_max_depth`), `--refold_chai1_*` (`batch_size`, `seeds`, `num_trunk_recycles`, `num_diffn_timesteps`), `--refold_openfold3_*`, `--refold_af3_*` (`batch_size`, `seeds`, `num_recycles`, `paired_msa`, `templates`, `run_data_pipeline`), `--refold_protenix_*` (`seeds`, `cycle`, `step`, `batch_size`, `model_name`, `use_msa`, `need_atom_confidence`).
 - Seeds and MSA fan-out: `--refold_fold_seed_list`, `--refold_use_remote_server`.
+- Multi-entity folding spec: `--refold_bonds_from`, `--refold_drop_unsupported_entities` (unprefixed `--bonds_from`, `--drop_unsupported_entities` in `fold` and `fold_pulldown`).
 - Ranking and output: `--refold_consensus_metric`, `--refold_z_stat`, `--refold_z_scope`, `--refold_min_pool`, `--refold_output_rmsd_aligned`.
 
 In `--method fold` and `--method fold_pulldown` the same flags are declared unprefixed, and no `refold_` name exists there at all, so the plain names are read. They cannot simply be moved into `conf/refold.config`, which every entrypoint includes, because the lookup decides by asking whether the prefixed name is declared: `--method fold` would then start reading the refold's values instead of its own.
@@ -69,12 +70,29 @@ AlphaFold3, OpenFold3 and ESMFold2 require a seed, so they have fixed base defau
 
 Several samples per design reduce to one row per design in `combined_scores.tsv`:
 
-- Confidence metrics get direct aggregates: `<tool>_iptm_max`, `<tool>_iptm_mean`, `<tool>_iptm_n`, and so on, over all samples.
-- Structural and interface metrics follow `--refold_structure_stat` (default `selected`): all of them are taken from the single sample ranked best by `--refold_consensus_metric` (default `ipsae`), so they describe one physically coherent structure rather than a mix of poses. `<tool>_selected_batch` and `<tool>_selected_model` name that sample. Setting `min`, `mean`, `max` or `first` instead applies that one operator across every structural column.
+- Confidence metrics get direct aggregates: `<tool>_iptm_max`, `<tool>_iptm_mean`, `<tool>_iptm_binder_max`, `<tool>_ipsae_max`, `<tool>_ipsae2_max`, `<tool>_n`, and so on, over all samples.
+- Structural and interface metrics follow `--refold_structure_stat` (default `selected`): all of them are taken from the single sample ranked best by `--refold_consensus_metric` (default `ipsae`; also supports `ipsae2` and `iptm`), so they describe one physically coherent structure rather than a mix of poses. `<tool>_selected_batch` and `<tool>_selected_model` name that sample. Setting `min`, `mean`, `max` or `first` instead applies that one operator across every structural column.
 
-`refold_sample_scores.tsv` keeps the unaggregated per-sample rows.
+`refold_sample_scores.tsv` keeps the unaggregated per-sample rows (including `seed`, `iptm_binder`, and `ipsae2`).
 
-Cross-engine consensus (`consensus_z`, `n_tools`) is computed as in `fold_pulldown` (`bin/fold_pulldown_summarise.py`), controlled by `--consensus_metric`, `--z_stat` (default `max`), `--z_scope` (default `target`) and `--min_pool` (default 10) - `--refold_`-prefixed in a design workflow.
+Cross-engine consensus (`consensus_z`, `n_tools`) is computed as in `fold_pulldown` (`bin/fold_pulldown_summarise.py`), controlled by `--consensus_metric` (`ipsae`, `ipsae2`, or `iptm`), `--z_stat` (default `max`), `--z_scope` (default `target`) and `--min_pool` (default 10) - `--refold_`-prefixed in a design workflow.
+
+## Multi-entity folding specification
+
+When an mmCIF input is supplied (`--method fold --input assembly.cif`, `--method fold_pulldown --targets assembly.cif`, `--method fold_pulldown --complex_structures '*.cif'` without `--targets`, or any design workflow outputting mmCIFs with `--refold_with`), non-protein entities (glycans, ligands, ions), DNA/RNA chains, modified residues, and covalent bonds are exported to an AlphaFold3-dialect JSON (`fold_spec.json` / `refold_spec.json`).
+
+- `--bonds_from` / `--refold_bonds_from`: reference mmCIF supplying `_struct_conn` covalent bond topology when design outputs omit attachment bonds (defaults automatically to the input mmCIF in `rfd4_proteina` and `rfd3`).
+- `--drop_unsupported_entities` / `--refold_drop_unsupported_entities`: opt-in to drop unsupported entities/bonds for engines that lack support instead of failing fast.
+
+| Engine | Multi-CCD glycans | Single-CCD ligand | DNA / RNA | Modified residues | Covalent bonds | `iptm_binder` | `ipsae2` |
+|---|---|---|---|---|---|---|---|
+| `esmfold2`, `esmfold2_fast` | yes | yes | yes | yes | yes | yes | yes |
+| `af3`, `protenix` | yes | yes | yes | yes | yes | yes | yes |
+| `boltz` | yes | yes | yes | yes | CCD ligands only | yes | yes |
+| `rf3` | yes | yes | yes | yes | CCD ligands only | no | yes |
+| `chai1` | yes | yes | yes | yes | inter-chain only | yes | yes |
+| `openfold3` | no | yes | yes | yes | no | yes | yes |
+| `af2`, `af2_mono` | no | no | no | no | no | no | yes |
 
 ## Practical settings
 

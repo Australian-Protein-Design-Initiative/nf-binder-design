@@ -22,8 +22,8 @@ writes:
 
 | File | Contents |
 |------|----------|
-| `fold_pulldown/fold_pulldown_scores.tsv` | One row per predicted structure (canonical fold scores + `target`, `binder`) |
-| `fold_pulldown/fold_pulldown_summary.tsv` | One row per `(target, binder, tool)` with mean/median/max/sd for `iptm` and `ipsae`, per-target within-tool z-scores, cross-tool `consensus_z`, and the `z_basis` / `n_pool` / `z_pool_small` provenance of that z |
+| `fold_pulldown/fold_pulldown_scores.tsv` | One row per predicted structure (canonical fold scores including `seed`, `iptm_binder`, and `ipsae2`, plus `target` and `binder`) |
+| `fold_pulldown/fold_pulldown_summary.tsv` | One row per `(target, binder, tool)` with mean/median/max/sd for `iptm`, `ipsae`, and `ipsae2`, per-target within-tool z-scores, cross-tool `consensus_z`, and `z_basis` / `n_pool` / `z_pool_small` provenance |
 | `fold_pulldown/fold_pulldown_report.html` | Simple Quarto overview (boxplots, heatmaps, top hits, cross-tool Spearman) |
 
 ## Setup
@@ -51,14 +51,18 @@ nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
 
 ## Multiple sequence alignments
 
-MSA cost is **O(N_targets + N_binders)**, not O(N × M): each sequence is searched
-once. Binders are treated as having no useful homologs (query-only MSA unless
-`--create_binder_msa` is set). The pipeline never builds a joint paired
-alignment; each chain is rendered on its own, and an engine pairs rows only in
-the cases below.
+MSA searches scale as **O(N_targets + N_binders)** rather than O(N × M): each
+sequence is searched once. Binders are treated as having no useful homologs
+(query-only MSA unless `--create_binder_msa` is set). The pipeline never builds
+a joint paired alignment; each chain is rendered on its own, and an engine
+pairs rows only in the cases below.
 
 FASTA header ids are used as per-chain filenames and are sanitised (non
-`[a-zA-Z0-9_.-]` characters become `_`) before use. The pipeline will fail early with a warning is there are duplicate ids within `--targets` or `--binders`, or an id is present in both `--targets` and `--binders` (after sanitisation). Since output complexes are named with `<target>_and_<binder>`, ids that contain `_and_` may be rejected if they would be ambiguous.
+`[a-zA-Z0-9_.-]` characters become `_`) before use. The pipeline fails early
+with an error if there are duplicate ids within `--targets` or `--binders`, or
+if an id appears in both `--targets` and `--binders` (after sanitisation).
+Because output complexes are named `<target>_and_<binder>`, ids containing
+`_and_` may be rejected if ambiguous.
 
 ### Taxonomic pairing
 
@@ -108,7 +112,7 @@ nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
 
 | Flag | Description |
 |------|-------------|
-| `--targets` | FASTA of target sequences. Optional with `--complex_structures` (see [Supplied complexes](#supplied-complexes)) |
+| `--targets` | FASTA of target sequences, a multi-chain FASTA assembly (with `--target_as_assembly`), or a single mmCIF structure (`.cif`/`.mmcif`, optionally `.gz`) whose protein chains form the target assembly and non-protein entities/bonds form the folding spec. Optional with `--complex_structures` (see [Supplied complexes](#supplied-complexes)) |
 | `--binders` | FASTA of binder sequences, or `--complex_structures` instead |
 
 ### Common options
@@ -116,26 +120,29 @@ nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--methods` | `boltz` | Comma-separated: `af2`, `af2_mono`, `boltz`, `rf3`, `protenix`, `af3`, `openfold3`, `chai1`, `esmfold2`, `esmfold2_fast` (see [Choosing engines](fold.md#choosing-engines); ESMFold2 weights and caveats are covered in [ESMFold2](fold.md#esmfold2)) |
+| `--target_as_assembly` | `false` | Treat all records in a multi-record `--targets` FASTA as chains of one multi-chain target assembly instead of separate single-chain targets |
+| `--bonds_from` | none | Reference mmCIF supplying `_struct_conn` covalent bond topology when folding against an mmCIF target or `--complex_structures` |
+| `--drop_unsupported_entities` | `false` | Allow engines that cannot model non-protein entities or covalent bonds to drop them instead of failing |
 | `--af3_model_dir` | `models/alphafold3` | AlphaFold3 weights directory (`af3` only; see [AlphaFold3 weights](fold.md#alphafold3-weights)) |
 | `--af3_paired_msa` / `--af3_templates` / `--af3_run_data_pipeline` | `true` / `inline` / `false` | How AF3 is fed and run. `-profile af3_germinal_parity` sets the combination Germinal uses (pairing off, AF3's own template search, data pipeline on) and needs `--af3_db_dir`; see [Germinal: external folding validation](germinal.md#external-folding-validation) |
 | `--msa_method` | `jackhmmer_af2` | `jackhmmer_af2` or `mmseqs2_colabfold` |
 | `--create_target_msa` | `false` | Build MSA for each target |
-| `--target_msa` | none | An A3M for the target, built elsewhere, used instead of searching for one. Its first record must be the target sequence. Only one target: a run with several stops, since one file cannot describe them all. Not usable with `--create_target_msa` |
-| `--create_binder_msa` | `false` | Build MSA for each binder (usually leave off for de novo binders). AF2/`af2_mono` always fold the binder chain query-only regardless of this flag (see `bin/fold/assemble_af2_multimer_msas.py`); if AF2/`af2_mono` are the only selected `--methods`, the pipeline warns and skips building the binder MSA entirely. |
-| `--n_predictions` | `5` | Samples per complex per method. Matches the native default of the diffusion engines, and with `--af2_keep_models all` it is what AF2's single run already produces |
+| `--target_msa` | none | Precomputed A3M for a single-chain target, used instead of searching. Its first record must match the target sequence. Mutually exclusive with `--create_target_msa` |
+| `--create_binder_msa` | `false` | Build MSA for each binder (usually leave off for de novo binders). AF2/`af2_mono` always fold the binder chain query-only regardless of this flag; if AF2/`af2_mono` are the only selected `--methods`, the pipeline warns and skips building the binder MSA |
+| `--n_predictions` | `5` | Samples per complex per method. Matches the native default of the diffusion engines, and with `--af2_keep_models all` matches AF2's single run |
 | `--skip_engens` | `true` | EnGens is off by default (would emit N × M reports) |
-| `--consensus_metric` | `ipsae` | `ipsae` or `iptm`; which metric's per-tool z-scores are averaged into `consensus_z` |
-| `--z_stat` | `max` | `max` or `mean`; the per-complex statistic over samples that gets standardised |
+| `--consensus_metric` | `ipsae` | `ipsae`, `ipsae2`, or `iptm`; metric whose per-tool z-scores are averaged into `consensus_z` |
+| `--z_stat` | `max` | `max` or `mean`; per-complex statistic over samples that gets standardised |
 | `--z_scope` | `target` | `target` standardises within `(target, tool)`; `global` pools all targets into one distribution |
 | `--min_pool` | `10` | Pools containing fewer complexes than this threshold are flagged `z_pool_small` in the summary table |
 
-Every pair is a 2-chain complex, so `af2` and `af2_mono` under
-`--msa_method jackhmmer_af2` both need a `uniprot/`-bearing `--af2_db_path`
-(default `alphafold_20211129`; the [Fold](fold.md) workflow instead defaults to
-`alphafold_20240229`, which is monomer-only). Target MSAs for AF2 are built once
-(jackhmmer, or a ColabFold/mmseqs2 a3m converted into AF2's per-chain format)
-and combined with the query-only binder chain into one AF2 multimer input per
-pair.
+Every pair is a multi-chain complex (target chains first, then binder chains),
+so `af2` and `af2_mono` under `--msa_method jackhmmer_af2` need a
+`uniprot/`-bearing `--af2_db_path` (default `alphafold_20211129`; [Fold](fold.md)
+defaults to `alphafold_20240229`, which is monomer-only). Target MSAs for AF2
+are built once (jackhmmer, or a ColabFold/mmseqs2 a3m converted into AF2's
+per-chain format) and combined with query-only binder chains into one AF2
+multimer input per pair.
 
 Every method-specific flag documented under `--method fold --help` (`--af2_*`,
 `--boltz_*`, `--rf3_*`, `--protenix_*`, `--af3_*`, `--openfold3_*`,
@@ -202,51 +209,47 @@ complex it came from, written to `complex_rmsd.tsv`:
 |--------|---------|
 | `id` | The binder, named after the complex it came from |
 | `target` | Which target this row was folded against. With several targets a binder has one row each, and this is what tells them apart |
-| `tool`, `batch`, `model` | Which engine, seed job and sample the row describes |
-| `seed` | The seed that produced this structure. Blank only where the engine's seed was left unpinned (`--rf3_seed` / `--protenix_seeds` / `--chai1_seeds` unset, or `--boltz_seed false` / `--af2_random_seed false`) |
-| `target_aligned_binder_rmsd_all` | Superimpose on the target, then score the binder. The pose metric |
-| `target_aligned_binder_tm_score_all` | TM-score for the same comparison |
-| `target_aligned_binder_dockq` | DockQ for the predicted interface against the reference. The usual reading is <0.23 incorrect, 0.23-0.49 acceptable, 0.49-0.80 medium, >=0.80 high |
-| `target_aligned_binder_dockq_fnat` / `_fnonnat` / `_irmsd` / `_lrmsd` | DockQ's components |
+| `tool`, `batch`, `model` | Engine, seed job, and sample identifiers |
+| `target_aligned_binder_rmsd_all` | Binder RMSD after superimposing on the target chains |
+| `target_aligned_binder_tm_score_all` | TM-score for the target-aligned comparison |
+| `target_aligned_binder_dockq` | DockQ for the predicted interface against the reference (`<0.23` incorrect, `0.23-0.49` acceptable, `0.49-0.80` medium, `>=0.80` high) |
+| `target_aligned_binder_dockq_fnat` / `_fnonnat` / `_irmsd` / `_lrmsd` | DockQ components |
 | `target_aligned_binder_interface_lddt` | Interface lDDT |
-| `target_aligned_binder_clash_count` | Clashes in the predicted complex |
-| `complex_rmsd_all` / `complex_tm_score_all` | Whole-complex comparison. `nan` when the target folded against differs in length from the complex's own target chain, since those columns need equal lengths; the target-aligned columns above are unaffected |
+| `target_aligned_binder_clash_count` | Atom clashes in the predicted complex |
+| `complex_rmsd_all` / `complex_tm_score_all` | Whole-complex comparison (`nan` when the folded target differs in length from the reference target; target-aligned columns are unaffected) |
 
-Each RMSD and TM-score column also has a `_pruned` variant, scored over the anchors
-`superimpose_homologs` kept rather than all of them. `--refold_dockq false` drops the
-DockQ, interface lDDT and clash columns.
+Each RMSD and TM-score column also has a `_pruned` variant computed over the
+aligned anchor residues retained by `superimpose_homologs`. `--refold_dockq false`
+omits the DockQ, interface lDDT, and clash columns.
 
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--complex_structures` | | Complexes (`.pdb`/`.cif`; directory or glob). Mutually exclusive with `--binders` |
-| `--binder_chains` | | Binder chain id(s), comma-separated. Required. Several chains means several binder records per complex, named `<complex>_<chain>` |
-| `--target_chains` | the non-binder chain | Chain used as the superposition reference. A single chain id, or `auto` |
+| `--binder_chains` | | Binder chain id(s), comma-separated (required). Multiple chains produce one binder record per chain, named `<complex>_<chain>` |
+| `--target_chains` | non-binder chain | Reference target chain id(s), comma-separated for multi-chain targets (e.g. `A,C,D`), or `auto` |
 
 ### Choosing the target chain
 
-By default the target is whichever chain is not a binder chain, so a two-chain complex
-needs only `--binder_chains`. Give `--target_chains` explicitly when a complex holds
-more than two chains, or the run stops rather than guessing which to superimpose on.
+By default the target is the sole non-binder chain, so a two-chain complex
+needs only `--binder_chains`. Pass `--target_chains` explicitly when a complex
+has more than two chains (use a comma-separated list such as `A,C,D` for a
+multi-chain target assembly).
 
-`--target_chains auto` resolves the chain per complex by matching each one against the
-`--targets` records, which is what mixed-source complexes with inconsistent chain
-naming need. It is opt-in because a wrong silent pick yields a plausible-looking RMSD
-against the wrong molecule. The chain it chose is logged for every complex, and a match
-below 50% identity warns.
+`--target_chains auto` resolves a single target chain per complex by sequence
+alignment against `--targets` (useful for mixed-source complexes with varying
+chain IDs). Selected chains are logged per complex, and matches below 50%
+identity emit a warning.
 
-!!! note "Targets are optional here"
+!!! note "Omitting `--targets`"
 
-    Without `--targets`, the targets are read back out of the complexes' own target
-    chains and deduplicated by sequence, which covers the plain "refold what I gave
-    you" case. If the complexes turn out to hold more than one distinct target the run
-    stops: a pulldown folds every binder against every target, so deriving several
-    would fold mostly meaningless pairs. Pass `--targets` to say which to use.
-
-!!! warning "Two-chain complexes only"
-
-    `--target_chains` takes one chain. A pulldown folds two-chain pairs (target as
-    chain A, binder as chain B), so a multi-chain target cannot be predicted and there
-    would be nothing to superimpose a second target chain onto.
+    Without `--targets`, target sequences are extracted from the complexes'
+    `--target_chains` and deduplicated by sequence tuple. If the complexes
+    contain more than one distinct target assembly, the run stops; pass
+    `--targets` explicitly to specify the target(s). When `--targets` is
+    omitted and `--complex_structures` are mmCIF files, a folding specification
+    (`fold_spec.json`) is extracted automatically from the first complex so
+    non-protein entities and covalent bonds are included by spec-capable
+    engines (controlled by `--bonds_from` and `--drop_unsupported_entities`).
 
 ## Interpreting scores
 
@@ -262,7 +265,8 @@ Ranking behavior is governed by three primary settings:
 
 - `--consensus_metric ipsae`: ipSAE ([Dunbrack 2025](https://doi.org/10.1101/2025.02.10.637595))
   normalises by interface size and isolates interface quality from whole-complex confidence.
-  Specify `--consensus_metric iptm` to rank on ipTM instead.
+  Specify `--consensus_metric ipsae2` to rank on whole-binder-vs-whole-target ipSAE2,
+  or `--consensus_metric iptm` to rank on ipTM instead.
 - `--z_stat max`: individual diffusion samples per complex exhibit stochastic variation,
   so standardising the top-scoring sample is typically preferred over the mean. Increasing
   `--n_predictions` provides additional sampling depth. Specify `--z_stat mean` for sample

@@ -127,8 +127,8 @@ results/
 | `--refold_filter` | Threshold gate on the `final_design_stats.csv` columns, semicolon-separated. Per-design, so it streams. A metric that table does not have stops the run | None |
 | `--refold_sort_by` | Rank by one metric, `-` prefix for descending. Does not stream. **Write it with an `=`** | None |
 | `--refold_max` | Cap. With `--refold_sort_by` the best N, without it the first N to be scored | No limit |
-| `--refold_binder_chain` | Binder chain id in the accepted complexes | `B` |
-| `--refold_target_chain` | Target chain id in the accepted complexes | `A` |
+| `--refold_binder_chain` | Binder chain id(s) in the accepted complexes (comma-separated for multi-chain binders) | `B` |
+| `--refold_target_chain` | Target chain id(s) in the accepted complexes (comma-separated for multi-chain targets) | `A` |
 
 BindCraft is one of the two workflows with no chain derivation of its own, which is why `--refold_binder_chain` / `--refold_target_chain` matter here.
 

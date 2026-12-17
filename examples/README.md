@@ -67,6 +67,14 @@ PD-L1 binder design with RFD4-Proteina sequence-structure co-design.
 | `run-local-refold-engines-dual-gpu.sh` | The refold-engines run spread across two local GPUs |
 | `run-smoke.sh` | Fastest check that the container and GPU work |
 
+### `6xng-rfd4-glyco`
+
+RFD4-Proteina against a glycosylated three-chain target (6XNG CD1d / beta2m / TCR-alpha with three N-glycans) and multi-entity refolding.
+
+| Script | Description |
+|--------|-------------|
+| `run-m3-synbio.sh` | SLURM/M3 synbio run with `--refold_with esmfold2` and `--refold_bonds_from` |
+
 ## BindCraft (`--method bindcraft`)
 
 ### `pdl1-bindcraft`

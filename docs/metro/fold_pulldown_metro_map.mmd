@@ -11,11 +11,11 @@
 %%metro line: boltz | Boltz-2 (boltz) | #ff7f0e
 %%metro line: openfold3 | OpenFold3 (openfold3) | #9467bd
 %%metro line: chai1 | Chai-1 (chai1) | #bcbd22
-%%metro file: targets_in | FASTA | Targets
+%%metro file: targets_in | FASTA/CIF | Targets
 %%metro file: binders_in | FASTA | Binders
-%%metro files: complexes_in | PDB | Complexes
+%%metro files: complexes_in | PDB/CIF | Complexes
 %%metro off_track: complexes_in
-%%metro files: templates_in | PDB | Templates
+%%metro files: templates_in | PDB/CIF | Templates
 %%metro off_track: templates_in
 %%metro file: scores_out | TSV | Scores
 %%metro file: report_out | HTML | Report
@@ -61,7 +61,7 @@ graph LR
     end
 
     subgraph score [Scoring and report]
-        confidence[Confidence and ipSAE]
+        confidence[Confidence, ipSAE & ipSAE2]
         summary[Pulldown summary]
         report[Quarto report]
         scores_out[ ]

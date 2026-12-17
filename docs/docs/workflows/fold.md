@@ -2,8 +2,8 @@
 
 [![Fold workflow](../images/fold_metro_map.svg)](../images/fold_metro_map.svg){target="_blank" rel="noopener" title="Open the full-size diagram in a new tab"}
 
-Multi-method structure prediction for monomer **and multimer** FASTA
-inputs. Predicts structures with any combination of AlphaFold2, Boltz-2,
+Multi-method structure prediction for monomer, multimer FASTA, and mmCIF
+assembly inputs. Predicts structures with any combination of AlphaFold2, Boltz-2,
 RosettaFold3, Protenix, AlphaFold3, OpenFold3, Chai-1 and ESMFold2, sharing one
 MSA-generation stage, then (by default) clusters the ensemble with EnGens.
 
@@ -92,7 +92,7 @@ HPC / workstation wrappers (including Apptainer bind mounts for AF2 DBs).
 
 ## Choosing engines
 
-| Engine | Weights | Multimer pairing | GPU per job | Relative cost |
+| Engine | Weights | Multimer pairing | GPU per job | Relative runtime |
 |--------|---------|-------------------|-------------|----------------|
 | **AF2** (`af2`) | Bundled in the container | Native multimer pipeline (requires the 2021 DB snapshot: see [below](#af2-multimer-needs-the-2021-db-snapshot)) | 1 | Low–medium; 5 models/run regardless of `--n_predictions` |
 | **AF2 monomer** (`af2_mono`) | Bundled in the container | None (chain-break method) | 1 | Same as AF2; not an independent engine: see [below](#af2_mono-af2-monomer-weights-on-a-complex-chain-break) |
@@ -194,15 +194,13 @@ sequence's `>` header in the original a3m (disambiguates duplicate accessions).
 ## Multimer complexes
 
 A FASTA with more than one record folds as a **protein complex**: each record is
-one chain, in file order, assigned chain IDs `A, B, C, …` (up to 26). A
+one chain, in file order, assigned chain IDs `A, B, C, ...` (up to 26). A
 homo-oligomer is expressed as **repeated identical records** (a `count:`
-shorthand is not implemented yet). Boltz-2 treats those copies as one protein
-and requires them to name the same MSA, so every copy is given the first
-chain's file — or one server MSA, when that is what any copy would have used.
-A FASTA carries protein sequences and nothing else, so ligands, glycans, ions and
-nucleic acid chains cannot be expressed this way. Fold those from an mmCIF instead,
-as [Assemblies with entities a FASTA cannot carry](#assemblies-with-entities)
-describes.
+shorthand is not implemented). Boltz-2 treats identical copies as one protein
+and requires them to reference the same MSA, so every copy reuses the first
+chain's MSA file (or one server MSA). FASTA inputs represent protein sequences
+only; to include ligands, glycans, ions, or nucleic acids, pass an mmCIF input
+as described in [Non-protein entities and mmCIF inputs](#assemblies-with-entities).
 
 ```bash
 nextflow run /path/to/nf-binder-design --method fold \
@@ -212,10 +210,10 @@ nextflow run /path/to/nf-binder-design --method fold \
   -profile slurm,m3
 ```
 
-## Assemblies with entities a FASTA cannot carry {#assemblies-with-entities}
+## Non-protein entities and mmCIF inputs {#assemblies-with-entities}
 
-Give `--input` a single **mmCIF** and the whole assembly is folded, not just its
-protein sequences:
+Pass a single **mmCIF** file (`.cif`, `.mmcif`, `.cif.gz`, or `.mmcif.gz`) to
+`--input` to fold the full assembly rather than protein sequences alone:
 
 ```bash
 nextflow run /path/to/nf-binder-design --method fold \
@@ -224,21 +222,20 @@ nextflow run /path/to/nf-binder-design --method fold \
   -profile slurm,m3
 ```
 
-Two things are built from that file. The protein chains become the complex FASTA,
-one record per chain, published to `fold/input/<name>.fasta`. Everything a FASTA
-cannot say - N-glycans, ligands, ions, DNA and RNA chains, modified residues, and
-the covalent bonds holding them together - becomes a **folding spec**, an
-AlphaFold3 input JSON published to `fold/input/fold_spec.json`. This is the same
-artifact, and the same conversion, the refold uses; see
-[the refold's folding spec](../subworkflows/refold.md) for what it can and cannot
-express.
+Two files are generated from the input mmCIF:
 
-`esmfold2`, `esmfold2_fast`, `af3`, `protenix`, `openfold3`, `chai1` and `boltz`
-read the spec, though `openfold3` cannot carry glycans or covalent bonds and the
-other two have narrower limits of their own (see the table in
-[the refold's folding spec](../subworkflows/refold.md)). `af2`, `af2_mono` and `rf3`
-fold from the FASTA alone, so naming one of them for an assembly that has entities
-stops the run:
+- `fold/input/<name>.fasta`: one record per protein chain.
+- `fold/input/fold_spec.json`: an AlphaFold3-dialect folding specification
+  describing non-polymer entities (glycans, ligands, ions), DNA/RNA chains,
+  modified residues, and covalent bonds.
+
+See [Folding specification](../subworkflows/refold.md#folding-specification) for
+the full engine capability matrix. `esmfold2`, `esmfold2_fast`, `af3`,
+`protenix`, `openfold3`, `chai1`, `boltz`, and `rf3` consume the folding spec
+(note that `openfold3` does not support multi-CCD glycans or covalent bonds,
+and `boltz`, `rf3`, and `chai1` have narrower bond limits). `af2` and `af2_mono`
+fold protein chains only, so requesting them on an mmCIF with non-protein
+entities stops the run:
 
 ```
 ERROR: fold: complex.cif holds dna chain C; ligand chain D; 1 covalent bond(s),
@@ -246,32 +243,30 @@ which af2 cannot fold - those engines would fold the protein chains alone and
 report scores for a different molecule.
 ```
 
-Refolding without those entities measures a different molecule, which is why it has
-to be asked for with `--fold_drop_unsupported_entities`. With it set the engines that
-cannot carry them fold the protein chains alone and the run warns which entities they
-lost.
+Folding without those entities evaluates a different molecule, so dropping them
+is opt-in via `--drop_unsupported_entities`. When enabled, engines without
+support fold the remaining chains and log which entities were omitted.
 
 ### Bond topology
 
-Every bond in the spec is checked against the component dictionary before it is used:
-asparagine has an ND2 and arginine does not, so a bond whose residue numbering
-disagrees with the sequence in the same file fails the task rather than attaching a
-glycan to the wrong residue. `fold_spec_bond_check.json` records every endpoint, and
-`fold_spec_drops.json` lists anything the conversion could not express.
+Every covalent bond in the spec is validated against the Chemical Component
+Dictionary (CCD) before folding starts so numbering mismatches fail fast
+instead of attaching a ligand to the wrong residue. Validated endpoints are
+written to `fold/input/fold_spec_bond_check.json`, and any entities omitted
+during conversion are logged in `fold/input/fold_spec_drops.json`.
 
-`--fold_bonds_from` names a structure whose `_struct_conn` is trusted over the input's
-own. This matters for files written by a design tool: RFD4-Proteina's mmCIF declares
-the bonds inside each N-glycan but not the Asn-NAG bonds attaching them. Usually there
-is nothing to inherit and the input's own bonds stand.
+`--bonds_from` specifies an alternate mmCIF whose `_struct_conn` bond records
+are inherited in place of the input file's bonds (useful when a design tool's
+output omits attachment bonds).
 
 ### Limits
 
-- **One structure per run, and not mixed with FASTAs.** The spec describes a single
-  assembly and is handed to every fold task, so a second structure's entities would be
-  overlaid on the first structure's chains. Fold several assemblies as several runs.
-- **mmCIF only.** A PDB has no CCD codes and no `_struct_conn`, so its glycans, ligands
-  and bonds cannot be read. A PDB input is refused rather than folded without them.
-  Use a FASTA if you only want the protein chains.
+- **Single assembly per run**: an mmCIF input cannot be combined with a second
+  mmCIF or with FASTA inputs in the same run, because one folding spec is
+  applied to all fold tasks. Run separate assemblies as separate invocations.
+- **mmCIF format only**: PDB files lack CCD codes and `_struct_conn` metadata
+  and are rejected for `--input`. Pass a FASTA file to fold protein chains
+  alone.
 
 ### Paired MSAs by prediction engine {#paired-msas-how-each-engine-differs}
 
@@ -340,8 +335,8 @@ everything else exactly like the other engines.
 It reuses the same per-chain MSAs as `af2`; only `features.pkl` differs. You can
 run both in one pipeline: their predictions, score TSVs (`tool` column `af2` vs
 `af2_mono`) and `fold/predictions/` filenames are kept separate. It works with
-either MSA route (`jackhmmer_af2` or `mmseqs2_colabfold`), with `--msa_subsample`,
-and with homo-oligomer inputs; under `jackhmmer_af2` a multimer still needs a
+either MSA route (`jackhmmer_af2` or `mmseqs2_colabfold`) and with homo-oligomer
+inputs; under `jackhmmer_af2` a multimer still needs a
 `uniprot/`-bearing `--af2_db_path` (same requirement as `af2` itself), because
 `af2_mono`'s per-chain MSAs come from AF2's multimer search even though the
 predict step then uses the monomer weights.
@@ -669,7 +664,9 @@ nextflow run Australian-Protein-Design-Initiative/nf-binder-design --method fold
 
 | Flag | Description |
 |------|-------------|
-| `--input` | Single FASTA, glob, or directory of FASTA files (required) |
+| `--input` | Single FASTA, glob, or directory of FASTA files, or a single mmCIF (`.cif`/`.mmcif`, optionally `.gz`) for assemblies with non-protein entities (required) |
+| `--bonds_from` | Reference mmCIF supplying `_struct_conn` covalent bond topology for an mmCIF `--input` |
+| `--drop_unsupported_entities` | Allow engines that cannot model non-protein entities or covalent bonds to drop them instead of failing (default: `false`) |
 | `--outdir` | Output directory (default: `results`) |
 | `--methods` | Comma-separated: `af2`, `af2_mono`, `boltz`, `rf3`, `protenix`, `af3`, `openfold3`, `chai1`, `esmfold2`, `esmfold2_fast` (default: `af2`) |
 | `--msa_method` | `jackhmmer_af2` (default) or `mmseqs2_colabfold` |
@@ -723,6 +720,7 @@ results/
 ├── params.json
 ├── logs/                     # report/trace/timeline/dag + gpu_trace_<datestamp>.txt
 ├── fold/
+│   ├── input/                # when --input is mmCIF: extracted FASTA + fold_spec.json + bond/drop checks
 │   ├── msa/<msa_method>/     # shared MSAs + a3m (jackhmmer_af2 or mmseqs2_colabfold)
 │   ├── af2/msas/             # AF2-only features.pkl (not under fold/msa/)
 │   ├── af2/ … boltz/ … rf3/ … protenix/ … af3/ … openfold3/ … chai1/ … esmfold2/ … esmfold2_fast/    # per-engine predictions + <tool>_fold_scores.tsv
@@ -749,16 +747,18 @@ as a prefix).
 
 | Column | Meaning | AF2 | Boltz | Protenix | RF3 | AF3 | OpenFold3 | Chai-1 | ESMFold2 / ESMFold2-Fast |
 |--------|---------|-----|-------|----------|-----|-----|-----------|--------|----------|
-| `ranking_score` | engine's overall ranking metric | `ranking_confidence` (0.8×ipTM + 0.2×pTM for multimer presets; mean pLDDT for monomer presets, incl. `af2_mono`) | confidence_score | ranking_score | ranking_score | ranking_score | sample_ranking_score | aggregate_score | – (not reported; rank on `iptm`/`plddt`/`ipsae`) |
+| `ranking_score` | engine's overall ranking metric | `ranking_confidence` (0.8×ipTM + 0.2×pTM for multimer presets; mean pLDDT for monomer presets, incl. `af2_mono`) | `confidence_score` | `ranking_score` | `ranking_score` | `ranking_score` | `sample_ranking_score` | `aggregate_score` | – (not reported; rank on `iptm`/`plddt`/`ipsae`) |
 | `ptm` / `iptm` | (interface) predicted TM-score | ✓ (pkl) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `iptm_binder` | highest target-binder chain-pair ipTM (when binder chains are defined) | – | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ |
 | `plddt` | mean pLDDT, **rescaled to 0–1** | ✓ | ✓ | ✓ | ✓ | ✓ (mean per-atom) | ✓ | ✓ (per-token) | ✓ (per-token) |
-| `pae` / `pde` | overall predicted aligned / distance error | – | pde | pde (`gpde`) | pae, pde | pae (mean) | pae (mean), pde (`gpde`) | pae (mean) | pae (mean) |
+| `pae` / `pde` | overall predicted aligned / distance error | – | pae (mean), pde | pde (`gpde`) | pae, pde | pae (mean) | pae (mean), pde (`gpde`) | pae (mean) | pae (mean) |
 | `has_clash` | steric-clash flag | – | – | ✓ | ✓ | ✓ | ✓ | ✓ (inter-chain) | – |
-| `ipsae`, `ipsae_d0chn`, `ipsae_d0dom`, `pdockq`, `pdockq2`, `lis` | ipSAE interface metrics (`bin/ipsae.py`) | ✓ (computed) | ipsae only | ✓ (computed) | ✓ (computed) | ✓ (computed) | ✓ (computed) | ✓ (computed) | ✓ (computed) |
+| `ipsae`, `ipsae_d0chn`, `ipsae_d0dom`, `pdockq`, `pdockq2`, `lis` | ipSAE interface metrics (`bin/ipsae.py`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `ipsae2` | whole-binder vs whole-target ipSAE2 (`bin/run_ipsae2.py`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-Blank where an engine doesn't report a metric. Asymmetric per-chain-pair scores
-(e.g. Protenix `chain_pair_iptm`, Boltz `pair_chains_iptm`) are intentionally
-omitted; only overall values are reported.
+Blank where an engine does not report a metric. Asymmetric per-chain-pair matrices
+are summarized into `iptm_binder` (best cross-boundary pair) rather than expanded
+into per-pair columns.
 
 ## Related
 

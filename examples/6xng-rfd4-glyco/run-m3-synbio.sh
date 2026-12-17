@@ -11,27 +11,27 @@
 # reported interface scores for a complex that was never designed, with no warning.
 # It now refolds against A, C and D together.
 #
-# The glycan chains E, F and G cannot go into a FASTA. They reach ESMFold2 through
-# the folding spec instead, so this run needs no --refold_drop_unsupported_entities:
-# nothing is dropped, because nothing is lost. Swap --refold_with to boltz and the
-# run stops, since boltz does not read the spec.
+# The glycan chains E, F and G cannot go into a FASTA. They reach spec-capable
+# engines (esmfold2, af3, protenix, chai1, boltz, rf3) through the folding spec,
+# so this run needs no --refold_drop_unsupported_entities. Swap --refold_with to
+# af2 (or openfold3 for multi-CCD glycans) and the run stops unless
+# --refold_drop_unsupported_entities is set.
 #
 # What to check in results/:
-#   refold/input/targets.fasta        three records, not one
+#   refold/input/targets.fasta        three records (A, C, D)
 #   refold/input/target_chains.tsv    A, C, D in record order
-#   refold/input/dropped_chains.txt   empty - esmfold2 folds them
+#   refold/input/dropped_chains.txt   empty - esmfold2 folds all glycans
 #   refold/input/refold_spec.json     the whole assembly, glycans and all, with the
 #                                     three Asn-NAG bonds inherited from the input
 #   refold/input/refold_spec_bonds.json
 #                                     seven bonds, three of them "inherited"
 #   refold/input/refold_spec_bond_check.json
-#                                     no errors, with the Asn-NAG bonds landing on
-#                                     A:15, A:37 and A:160 - asparagines, not the
-#                                     ARG/ILE/LEU a five-residue shift gave before
-#   refold/predictions/               SEVEN chains per prediction: three target, one
+#                                     no errors, with the Asn-NAG bonds on
+#                                     A:15, A:37 and A:160 (ASN ND2)
+#   refold/predictions/complex/       seven chains per prediction: three target, one
 #                                     binder, three glycans
-#   refold/refold_scores.tsv          ipsae from a binder-vs-target pair, and no
-#                                     refold_dropped_chains column
+#   refold/refold_scores.tsv          binder-specific iptm_binder/ipsae/ipsae2, and
+#                                     no refold_dropped_chains column
 #   the esmfold2 task log             "spec refold_spec.json: 3 non-polymer
 #                                     entity(ies), 7 bond(s)"
 #

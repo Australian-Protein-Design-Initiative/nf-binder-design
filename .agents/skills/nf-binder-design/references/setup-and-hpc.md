@@ -93,7 +93,8 @@ Use [Choosing a profile](#choosing-a-profile) below. Run a minimal test with the
 |------------------|---------|-------|
 | Single machine with local NVIDIA GPU(s) | `-profile local` | One pipeline instance at a time on a workstation; see dual-GPU caveats below |
 | SLURM cluster (generic) | `-profile slurm` | Add `--slurm_account=YOUR_ACCOUNT` if required |
-| Monash M3 | `-profile slurm,m3` or `-profile m3` | BDI partitions: `-profile slurm,m3_bdi` |
+| Monash M3 | `-profile slurm,m3` or `-profile m3` | BDI partitions: `-profile slurm,m3_bdi`; synbio partition: `-c conf/platforms/m3_synbio.config` |
+| arm64 / GB10 workstation | `-c conf/platforms/arm64.config -c nextflow.docker.config` | Covers `rfd`, `rfd_partial`, `rfd3`, `rfd4_proteina`, `bindcraft`, plus refold with `boltz`, `esmfold2`, `esmfold2_fast`, `rf3`, `protenix`, `openfold3` |
 | MLeRP | `-profile slurm,mlerp` | |
 | NCI Gadi (PBS Pro, not SLURM) | `-profile nci_gadi` | Uses PBS executor; set `PROJECT` env var |
 | Pawsey Setonix | `-profile pawsey_setonix` | AMD MI250X; see Pawsey docs in repo |
@@ -252,6 +253,8 @@ Site-specific configs in `conf/platforms/` can be activated with `-profile`:
 |---------|------|-------------------|
 | `m3` | Monash M3 HPC cluster | `slurm,m3` |
 | `m3_bdi` | Monash M3 with BDI partitions | `slurm,m3_bdi` |
+| `m3_synbio` | Monash M3 synbio partition | `-c conf/platforms/m3_synbio.config` |
+| `arm64` | arm64 / NVIDIA DGX Spark GB10 | `-c conf/platforms/arm64.config` |
 | `mlerp` | MLeRP HPC cluster | `slurm,mlerp` |
 | `nci_gadi` | NCI Gadi (PBS Pro, not SLURM) | `nci_gadi` |
 | `pawsey_setonix` | Pawsey Setonix (AMD MI250X GPUs) | `pawsey_setonix` |

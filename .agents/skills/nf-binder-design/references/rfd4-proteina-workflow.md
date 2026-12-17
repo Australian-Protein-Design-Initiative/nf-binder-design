@@ -57,7 +57,7 @@ Comma-separated, and not the same syntax as `rfd` or `rfd3`:
 
 Tokens between chainbreaks make one output chain. A chain holding a preserved segment inherits that segment's chain ID; a chain with no preserved segment is the binder and takes the first unused letter. So `"50-120, /0, A17-131"` gives target `A` and binder `B`. Naming a segment does not change this: `BINDER:` is a segment name, not a chain ID, and the binder chain is still `B`. Override with `--rfd4_target_chain` / `--rfd4_binder_chain`. Every contig needs at least one preserved segment.
 
-The pipeline derives the pair the same way in both modes: from `--contigs`, or by parsing the `--rfd4_config` spec (Nextflow bundles snakeyaml, so YAML is readable on the head node) and reading each design's `contig`, with `global_args.contig` as the shared default. Designs that resolve to different pairs stop the run - one pair is read for the whole run, so letting the first design decide is how the filter metrics come back blank. A spec with no contig warns and falls back to A/B. Note a preserved segment naming a chain that is not in the input structure is an error in rfd4-generate, not a designed chain, so the derivation never needs to open the input.
+The pipeline derives target and binder chain lists the same way in both modes (including multi-chain targets and multi-chain binders): from `--contigs`, or by parsing `--rfd4_config` (`global_args.contig` as shared default). Designs resolving to inconsistent chain lists stop the run. A spec with no contig warns and falls back to `A` and `B`. Override with `--rfd4_target_chain` / `--rfd4_binder_chain` (or `--refold_target_chain` / `--refold_binder_chain` for refold scoring).
 
 ## Parameters
 
@@ -75,7 +75,7 @@ The pipeline derives the pair the same way in both modes: from `--contigs`, or b
 | `--rfd4_seed` | 0 | Base seed; task seeds are base + task index |
 | `--rfd4_nsteps` | 60 (model default) | Integration steps in the sampling schedule |
 | `--rfd4_recycle_strategy` | `medium/front_loaded` | Trunk recycle schedule, eg `thinking_medium`, `high/midpeak` |
-| `--rfd4_metrics_tags` | `ppi_refolding,apo_refolding,hotspot_conditioning` | Inline metrics, comma-separated; `false` disables; ignored with `quickstart` |
+| `--rfd4_metrics_tags` | `ppi_refolding,hotspot_conditioning` | Inline metrics, comma-separated (`apo_refolding` optional); `false` disables; ignored with `quickstart` |
 | `--rfd4_inference_experiment` | `inference_on_user_inputs` | Preset; `quickstart` for fast test runs |
 | `--rfd4_compile_lengths` | `true` | `false` runs the trunk eagerly, skipping `torch.compile` warm-up |
 | `--rfd4_compile_cache_dir` | `<workDir>/rfd4_compile_cache` | Persistent `TORCH_COMPILE_CACHE_BLOB` and `AF3_JAX_CACHE_DIR`, scoped per GPU compute capability; `false` disables |
@@ -137,10 +137,10 @@ nextflow run Australian-Protein-Design-Initiative/nf-binder-design \
   --method rfd4_proteina --rfd4_config pdl1_binder.yaml
 ```
 
-Covered on arm64: nf-binder-design-utils, Boltz-2, ESMFold2, RF3, Protenix, BindCraft, FoldSeek. Limits:
+Covered on arm64: `nf-binder-design-utils`, Boltz-2, ESMFold2, OpenFold3, RF3, Protenix, BindCraft, RFdiffusion, ProteinMPNN, AF2 initial guess, FoldSeek. Limits:
 
 - FoldSeek runs CPU-only; upstream GPU binaries are x86_64.
-- Refold engines available: `boltz`, `esmfold2`, `esmfold2_fast`, `rf3`, `protenix`. AF2, AF3, Chai-1 and OpenFold3 have no arm64 images.
+- Refold engines available: `boltz`, `esmfold2`, `esmfold2_fast`, `rf3`, `protenix`, `openfold3`. AF2, AF3, and Chai-1 have no arm64 images.
 - RF3 on GB10 needs the `-ngc2606` image. `rc-foundry:0.2.0_arm64-weights` is built on CUDA 12.8, whose nvrtc cannot target `sm_121`, and PyTorch's jiterator compiles `erfinv` for the host arch, so RF3 dies with `nvrtc: error: invalid value for --gpu-architecture (-arch)`. The config already points at the CUDA 13.3 rebuild.
 - Protenix on GB10 needs the dedicated arm64 image: its fused layer-norm extension is built for `sm_70`-`sm_100`, so on `sm_121` inference fails with `no kernel image is available for execution on the device`. The arm64 image adds `sm_120`/`sm_121`.
 
