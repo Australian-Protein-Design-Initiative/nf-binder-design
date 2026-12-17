@@ -260,7 +260,7 @@ workflow BC2 {
         exit(1)
     }
 
-    if (params.containsKey('refold_with') && params.refold_with) {
+    if (params.refold_with) {
         error 'bc2: --refold_with is not yet supported in the bc2 workflow. Run --method fold_pulldown on the ranked designs instead.'
     }
 
