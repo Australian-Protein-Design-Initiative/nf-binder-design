@@ -34,6 +34,7 @@ process REFOLD_SPEC {
     path bonds_from
     val publish_dir
     val prefix
+    val strip_binder_chains
 
     output:
     path "${prefix}_spec.json", emit: spec
@@ -43,6 +44,7 @@ process REFOLD_SPEC {
 
     script:
     def has_bonds_src = bonds_from.name != 'no_refold_bonds.cif'
+    def strip_arg = strip_binder_chains ? "--strip-binder-chemistry '${strip_binder_chains}'" : ''
     // fail, not warn-drop: an engine-specific drop here would put the silent degradation
     // back in, one layer down. af3 is the output dialect because it is the only one that
     // expresses multi-CCD entities and bonds together; converting to an engine's own
@@ -83,6 +85,7 @@ process REFOLD_SPEC {
     # folds - against the wrong residue. Asparagine has an ND2 and arginine does not, so
     # the component dictionary settles it.
     python ${projectDir}/bin/refold/check_spec_bonds.py ${prefix}_spec.json \\
+        ${strip_arg} \\
         --report ${prefix}_spec_bond_check.json
     """
 }

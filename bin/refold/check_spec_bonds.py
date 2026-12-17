@@ -157,15 +157,84 @@ def check(spec: dict) -> Tuple[List[str], List[str]]:
     return errors, notes
 
 
+def strip_binder_chemistry(spec: dict, binder_chains: set[str]) -> bool:
+    """Remove modifications on and bonds touching `binder_chains` so design #0's binder
+    chemistry is never asymmetrically applied to design #0 while omitted from siblings.
+
+    Keeps the binder's protein record intact so downstream inspection still sees the
+    representative assembly shape. Returns True when the spec was modified.
+    """
+    if not binder_chains:
+        return False
+    changed = False
+    for item in spec.get("sequences", []) or []:
+        prot = item.get("protein")
+        if not prot or not prot.get("modifications"):
+            continue
+        ids = prot.get("id")
+        id_list = [ids] if isinstance(ids, str) else list(ids or [])
+        if any(cid in binder_chains for cid in id_list):
+            if all(cid in binder_chains for cid in id_list):
+                log.warning(
+                    "Stripping %d PTM(s) on spec binder chain(s) %s so all designs in the "
+                    "batch fold the same chemical system",
+                    len(prot["modifications"]),
+                    ",".join(id_list),
+                )
+                prot.pop("modifications", None)
+                changed = True
+            else:
+                # Split shared entity so target copies retain PTMs while binder copies do not.
+                target_ids = [cid for cid in id_list if cid not in binder_chains]
+                binder_ids = [cid for cid in id_list if cid in binder_chains]
+                prot["id"] = target_ids[0] if len(target_ids) == 1 else target_ids
+                binder_copy = dict(prot)
+                binder_copy["id"] = binder_ids[0] if len(binder_ids) == 1 else binder_ids
+                binder_copy.pop("modifications", None)
+                spec["sequences"].append({"protein": binder_copy})
+                changed = True
+    bonds = spec.get("bondedAtomPairs") or []
+    if bonds:
+        kept = []
+        removed = 0
+        for bond in bonds:
+            (c1, _, _), (c2, _, _) = bond
+            if c1 in binder_chains or c2 in binder_chains:
+                removed += 1
+            else:
+                kept.append(bond)
+        if removed:
+            log.warning(
+                "Stripping %d covalent bond(s) touching spec binder chain(s) %s so all "
+                "designs in the batch fold the same chemical system",
+                removed,
+                ",".join(sorted(binder_chains)),
+            )
+            if kept:
+                spec["bondedAtomPairs"] = kept
+            else:
+                spec.pop("bondedAtomPairs", None)
+            changed = True
+    return changed
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("spec", type=Path, help="AlphaFold3 input JSON")
     parser.add_argument(
         "--report", type=Path, help="Write the per-endpoint result here as JSON"
     )
+    parser.add_argument(
+        "--strip-binder-chemistry",
+        default="",
+        help="Comma-separated binder chain IDs whose PTMs/bonds should be stripped from the shared refold spec",
+    )
     args = parser.parse_args()
 
     spec = json.loads(args.spec.read_text())
+    binder_set = {c.strip() for c in args.strip_binder_chemistry.split(",") if c.strip()}
+    if binder_set and strip_binder_chemistry(spec, binder_set):
+        args.spec.write_text(json.dumps(spec, indent=4) + "\n")
     errors, notes = check(spec)
 
     if args.report:

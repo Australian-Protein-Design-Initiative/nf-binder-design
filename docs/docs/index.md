@@ -20,7 +20,7 @@ This project provides Nextflow workflows for _de novo_ design of protein binders
 - **Fold** - multi-method structure prediction (AF2, Boltz-2, RF3, Protenix, AlphaFold3, OpenFold3, Chai-1, ESMFold2) with shared MSAs and EnGens clustering
 - **Inverse Fold** - ProteinMPNN or RFD4-Proteina sequence design on existing backbones, with weight-variant fan-out and optional refolding + RMSD/DockQ against the input structure (`inverse_fold`)
 
-Every design workflow above can also run [refold scoring](subworkflows/refold.md) (`--refold_with`): an independent validation step that folds selected designs again with one or more external predictors in addition to the workflow's initial evaluation.
+The `rfd`, `rfd_partial`, `rfd3`, `rfd4_proteina`, `bindcraft`, and `germinal` workflows can also run [refold scoring](subworkflows/refold.md) (`--refold_with`): an independent validation step that folds selected designs again with one or more external predictors in addition to the workflow's initial evaluation.
 
 ![RFdiffusion workflow](images/rfd-workflow.png)
 

@@ -526,3 +526,38 @@ def test_openfold3_and_chai1_reject_unsupported_polymer_bonds_in_strict_mode(tmp
     chai_spec.loader.exec_module(chai_mod)
     with pytest.raises(ValueError, match="intra-protein covalent bond"):
         chai_mod.make_chai1_input(fasta, spec, on_unsupported="error")
+
+
+def test_strip_binder_chemistry_keeps_design_0_and_design_1_symmetric():
+    import importlib.util
+
+    repo = Path(__file__).resolve().parents[2]
+    csb_spec = importlib.util.spec_from_file_location("check_spec_bonds", repo / "bin" / "refold" / "check_spec_bonds.py")
+    csb = importlib.util.module_from_spec(csb_spec)
+    csb_spec.loader.exec_module(csb)
+    fs = _load()
+
+    spec = {
+        "sequences": [
+            {"protein": {"id": "A", "sequence": TARGET_1}},
+            {
+                "protein": {
+                    "id": "B",
+                    "sequence": DESIGN_BINDER,
+                    "modifications": [{"ptmType": "SEP", "ptmPosition": 2}],
+                }
+            },
+            {"ligand": {"id": "E", "ccdCodes": ["NAG"]}},
+        ],
+        "bondedAtomPairs": [
+            [["A", 3, "ND2"], ["E", 1, "C1"]],
+            [["A", 5, "SG"], ["B", 3, "SG"]],
+        ],
+    }
+    assert csb.strip_binder_chemistry(spec, {"B"}) is True
+    ov0 = fs.build_overlay(spec, [TARGET_1, DESIGN_BINDER])
+    ov1 = fs.build_overlay(spec, [TARGET_1, OTHER_BINDER])
+    assert ov0.modifications == {} and ov1.modifications == {}
+    assert len(ov0.bonds) == 1 and len(ov1.bonds) == 1
+    assert ov0.bonds[0].chain_id1 == "A" and ov0.bonds[0].chain_id2 == "C"
+    assert ov1.bonds[0].chain_id1 == "A" and ov1.bonds[0].chain_id2 == "C"

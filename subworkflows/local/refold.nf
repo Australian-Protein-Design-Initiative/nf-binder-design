@@ -121,26 +121,26 @@ workflow REFOLD {
     // --refold_bonds_from names the structure the designs were built from; --input_pdb
     // is it for every workflow that takes one. Nothing to inherit from is allowed - the
     // design's own _struct_conn is then taken as it stands.
-    def ch_bonds_from
-    if (params.refold_bonds_from) {
-        def explicit_bf = file(params.refold_bonds_from, checkIfExists: true)
+    def explicit_bf = params.refold_bonds_from ? file(params.refold_bonds_from, checkIfExists: true) : null
+    if (explicit_bf != null) {
         if ((explicit_bf instanceof List) || explicit_bf.isDirectory()) {
             error("refold: --refold_bonds_from must point to a single structure file, got: ${params.refold_bonds_from}")
         }
-        ch_bonds_from = Channel.value(explicit_bf)
-    }
-    else {
-        def fallback_bf = null
-        if (params.containsKey('input_pdb') && params.input_pdb) {
-            def cand = file(params.input_pdb, checkIfExists: true)
-            if (!(cand instanceof List) && !cand.isDirectory()) {
-                fallback_bf = cand
-            }
+        if (!(explicit_bf.name.toLowerCase() ==~ /.*\.(cif|mmcif|bcif)(\.gz)?$/)) {
+            error("refold: --refold_bonds_from requires an mmCIF or BCIF file (PDB has no _struct_conn), got: ${params.refold_bonds_from}")
         }
-        ch_bonds_from = ch_default_bonds_from.map { f ->
+    }
+    def raw_fallback_bf = (explicit_bf == null && params.containsKey('input_pdb') && params.input_pdb)
+        ? file(params.input_pdb, checkIfExists: true)
+        : null
+    def fallback_bf = (raw_fallback_bf != null && !(raw_fallback_bf instanceof List) && !raw_fallback_bf.isDirectory())
+        ? raw_fallback_bf
+        : null
+    def ch_bonds_from = explicit_bf != null
+        ? Channel.value(explicit_bf)
+        : ch_default_bonds_from.map { f ->
             (f.name == 'no_refold_bonds.cif' && fallback_bf != null) ? fallback_bf : f
         }
-    }
 
     REFOLD_SPEC(
         ch_refold_inputs
@@ -149,6 +149,7 @@ workflow REFOLD {
         ch_bonds_from,
         params.refold_publish_dir ?: 'refold',
         'refold',
+        binder_chains.join(','),
     )
 
     // A value channel, two ways: .first() so the one spec broadcasts to every fold task

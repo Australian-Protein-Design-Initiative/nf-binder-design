@@ -317,6 +317,7 @@ workflow FOLD_PULLDOWN {
         Channel.value(bonds_from_file),
         params.fold_publish_dir ?: 'fold_pulldown',
         'fold_pulldown',
+        '',
     )
     def spec_label = target_is_cif ? target_file_obj.name : 'complex structure'
     ch_spec = FOLD_SPEC.out.spec

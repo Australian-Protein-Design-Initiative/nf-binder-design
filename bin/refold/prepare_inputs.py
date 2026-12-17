@@ -467,24 +467,25 @@ def main() -> int:
     spec_non_prot = spec_non_protein_chains(spec_path) if spec_path is not None else []
     spec_non_prot_set = set(spec_non_prot)
     present_prot = {c for v in sequences.values() for c in v["targets"]}
-    # Inspect all chain IDs present in the design structures (including non-protein
-    # HETATM chains) so real non-protein PDB chains without a spec still flow through
-    # --on-unsupported, while typos / truly absent chains fail immediately.
-    import gzip as _gzip
-    from Bio.PDB import MMCIFParser as _MMCIFParser, PDBParser as _PDBParser
-
+    # When no spec is present (e.g. PDB-only designs), inspect all chain IDs in the
+    # design structures (including non-protein HETATM chains) so real non-protein PDB
+    # chains still flow through --on-unsupported, while typos / truly absent chains fail.
     struct_chain_ids = set()
-    for p in structures:
-        lower = p.name.lower()
-        is_cif = lower.endswith(".cif") or lower.endswith(".cif.gz") or lower.endswith(".mmcif") or lower.endswith(".mmcif.gz")
-        opener = _gzip.open if lower.endswith(".gz") else open
-        try:
-            with opener(p, "rt") as fh:
-                st = (_MMCIFParser(QUIET=True) if is_cif else _PDBParser(QUIET=True)).get_structure("s", fh)
-            for ch in st[0]:
-                struct_chain_ids.add(ch.get_id())
-        except Exception:
-            pass
+    if spec_path is None:
+        import gzip as _gzip
+        from Bio.PDB import MMCIFParser as _MMCIFParser, PDBParser as _PDBParser
+
+        for p in structures:
+            lower = p.name.lower()
+            is_cif = lower.endswith(".cif") or lower.endswith(".cif.gz") or lower.endswith(".mmcif") or lower.endswith(".mmcif.gz")
+            opener = _gzip.open if lower.endswith(".gz") else open
+            try:
+                with opener(p, "rt") as fh:
+                    st = (_MMCIFParser(QUIET=True) if is_cif else _PDBParser(QUIET=True)).get_structure("s", fh)
+                for ch in st[0]:
+                    struct_chain_ids.add(ch.get_id())
+            except Exception as exc:
+                logging.warning("could not inspect chain IDs in %s: %s", p.name, exc)
     absent_requested = [
         c for c in target_chains
         if c not in present_prot
