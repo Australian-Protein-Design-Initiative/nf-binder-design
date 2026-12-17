@@ -320,11 +320,12 @@ workflow RFD {
     if (refold_engines) {
         REFOLD(
             ch_af2ig_scored,
-            ['A'],  // binder_chains
-            ['B'],  // target_chains
+            (params.refold_binder_chain ?: 'A').toString().split(',').collect { it.trim() }.findAll { it },
+            (params.refold_target_chain ?: 'B').toString().split(',').collect { it.trim() }.findAll { it },
             refold_selection,
             refold_engines,
             foldParams(params, 'msa_method'),
+            Channel.value(file("${projectDir}/assets/dummy_files/no_refold_bonds.cif")),
         )
         ch_refold_scores = REFOLD.out.scores
     }

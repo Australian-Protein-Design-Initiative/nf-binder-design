@@ -10,7 +10,7 @@
 // The FOLD_PREDICT engines that read the spec. Kept here rather than in refold.nf so
 // --method fold and the refold cannot drift apart on which engines carry entities.
 def foldSpecEngines() {
-    return ['esmfold2', 'esmfold2_fast', 'af3', 'protenix', 'openfold3', 'chai1', 'boltz']
+    return ['esmfold2', 'esmfold2_fast', 'af3', 'protenix', 'openfold3', 'chai1', 'boltz', 'rf3']
 }
 
 // Short descriptions of everything in the spec a FASTA would lose, empty when the spec

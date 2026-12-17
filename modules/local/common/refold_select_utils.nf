@@ -403,13 +403,22 @@ def refoldHelpText(Map params) {
                        --refold_rf3_early_stopping_plddt_threshold
 
             --refold_target_fasta  Refold against this target instead of the one in the
-                                   designs, as a FASTA of exactly one record. This is how a
-                                   design made against a truncated construct is refolded
-                                   against the full-length protein; pair it with
-                                   --refold_templates and --refold_target_msa for that
-                                   target's structure and MSA.
-                                   [default: ${params.refold_target_fasta}]
-            --refold_target_id     Name given to the target record [default: ${params.refold_target_id}]
+                                   designs: one FASTA record per target polymer chain, in
+                                   --refold_target_chain order. This is how a design made
+                                   against a truncated construct is refolded against the
+                                   full-length protein; pair it with --refold_templates
+                                   and --refold_target_msa for that target's structure and
+                                   MSA [default: ${params.refold_target_fasta}]
+            --refold_target_id     Name given to the target assembly [default: ${params.refold_target_id}]
+            --refold_bonds_from    Structure whose _struct_conn bond topology is inherited
+                                   into the refold folding spec (defaults to the workflow's
+                                   input structure) [default: ${foldParams(params, 'bonds_from')}]
+            --refold_drop_unsupported_entities
+                                   Allow refolding with engines that cannot represent
+                                   non-protein entities or covalent bonds in the target
+                                   [default: ${foldParams(params, 'drop_unsupported_entities')}]
+            --refold_dockq         Compute DockQ, fnat, iRMSD, LRMSD, interface lDDT and
+                                   clash counts [default: ${params.refold_dockq}]
 
             Renamed, still accepted with a warning: --refold_oracles and
             --refold_oracles_max are --refold_with and --refold_max;
@@ -463,6 +472,7 @@ all. The refold's own flag is the same name with refold_ in front.
 */
 def refoldRenamedFoldStackParams() {
     return [
+        'bonds_from', 'drop_unsupported_entities',
         'n_predictions', 'msa_method', 'create_target_msa', 'create_binder_msa',
         'target_msa', 'use_msa_server', 'templates', 'msa_subsample',
         'msa_subsample_include_full',

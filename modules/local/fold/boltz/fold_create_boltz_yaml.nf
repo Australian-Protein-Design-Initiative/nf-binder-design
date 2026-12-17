@@ -29,15 +29,18 @@ process FOLD_CREATE_BOLTZ_YAML {
         template_chains ? "--template_chains ${template_chains.join(' ')}" : '',
         force ? "--template_force --template_threshold ${foldParams(params, 'boltz_template_threshold')}" : '',
     ].findAll { it }.join(' ') : ''
+    def use_msa_server_flag = foldParams(params, 'use_msa_server') ? '--use_msa_server' : ''
+    def drop_unsupported = foldParams(params, 'drop_unsupported_entities') ? 'drop' : 'error'
     // The spec reaches the monomer path too: a single protein chain can still have
     // a glycan or a ligand bonded to it, and n_chains counts only protein records.
-    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}'"
+    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}' --on-unsupported '${drop_unsupported}'"
     """
-    ${projectDir}/bin/fold/make_boltz_complex_yaml.py \
-        --fasta ${fasta} \
-        --msa ${a3m} \
-        --output_yaml ${yaml} \
-        ${templates_flag} \
+    ${projectDir}/bin/fold/make_boltz_complex_yaml.py \\
+        --fasta ${fasta} \\
+        --msa ${a3m} \\
+        --output_yaml ${yaml} \\
+        ${use_msa_server_flag} \\
+        ${templates_flag} \\
         ${spec_arg}
     """
 }

@@ -229,7 +229,7 @@ workflow FOLD_MSA {
             // it (plain String) so the downstream .join() below matches on a plain
             // value rather than depending on GroupKey's equality semantics.
             ch_grouped = ANNOTATE_MSA.out.rendered
-                .map { cm, rf3, pp, pu, bc -> [groupKey(cm.base_id, cm.total_chains), cm.base_id, cm.chain_index, rf3, pp, pu, bc] }
+                .map { cm, rf3, pp, pu, bc -> [groupKey(cm.base_id, cm.total_chains as int), cm.base_id, cm.chain_index, rf3, pp, pu, bc] }
                 .groupTuple()
                 .map { _gkey, base_ids, idxs, rf3s, pps, pus, bcs ->
                     def base_id = base_ids[0]
@@ -262,7 +262,7 @@ workflow FOLD_MSA {
         // fold_validation rejects that combination up front.
         if (need_af2_colabfold_multi) {
             ch_chain_a3m_grouped = ch_chain_a3m
-                .map { cm, _f, a3m -> [groupKey(cm.base_id, cm.total_chains), cm.base_id, cm.chain_index, cm.chain_id, a3m] }
+                .map { cm, _f, a3m -> [groupKey(cm.base_id, cm.total_chains as int), cm.base_id, cm.chain_index, cm.chain_id, a3m] }
                 .groupTuple()
                 .map { _gkey, base_ids, idxs, chain_ids, a3ms ->
                     def order = (0..<idxs.size()).toList().sort { idxs[it] }

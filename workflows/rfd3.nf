@@ -107,10 +107,8 @@ include {
     buildMpnnArgs;
     canonicalizeMpnnWeightsNoiseParam;
     normaliseContigToV3;
-    mpnnDesignedChainsFirst;
     extractRfd3InputPaths;
     resolveRfd3ChainLists;
-    resolveRfd3TargetBinderChains;
     validateRfd3MpnnPresetParams;
 } from '../modules/local/rfd3/rfd3_utils'
 include { REFOLD } from '../subworkflows/local/refold'
@@ -527,13 +525,20 @@ workflow RFD3 {
         }
 
     if (refold_engines) {
+        refold_binders = params.refold_binder_chain
+            ? params.refold_binder_chain.toString().split(',').collect { it.trim() }.findAll { it }
+            : rfd3BinderChains
+        refold_targets = params.refold_target_chain
+            ? params.refold_target_chain.toString().split(',').collect { it.trim() }.findAll { it }
+            : rfd3TargetChains
         REFOLD(
             ch_rf3_scored,
-            rfd3BinderChains,
-            rfd3TargetChains,
+            refold_binders,
+            refold_targets,
             refold_selection,
             refold_engines,
             foldParams(params, 'msa_method'),
+            ch_input_pdb,
         )
         ch_refold_scores = REFOLD.out.scores
     }

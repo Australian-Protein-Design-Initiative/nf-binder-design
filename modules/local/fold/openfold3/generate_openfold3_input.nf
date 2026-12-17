@@ -23,9 +23,10 @@ process GENERATE_OPENFOLD3_INPUT {
         : ''
     // The spec reaches the monomer path too: a single protein chain can still have
     // a glycan or a ligand bonded to it, and n_chains counts only protein records.
+    def drop_unsupported = foldParams(params, 'drop_unsupported_entities') ? 'drop' : 'error'
     def spec_arg = spec.name == 'no_fold_spec.json' \
         ? '' \
-        : "--spec '${spec}' --on-unsupported '${params.refold_drop_unsupported_entities ? 'drop' : 'error'}'"
+        : "--spec '${spec}' --on-unsupported '${drop_unsupported}'"
     """
     python ${projectDir}/bin/fold/make_openfold3_input.py \\
         --fasta ${fasta} \\

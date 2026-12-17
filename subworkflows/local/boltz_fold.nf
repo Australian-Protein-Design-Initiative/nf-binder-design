@@ -124,21 +124,23 @@ workflow BOLTZ_FOLD {
     // Zero bytes, and parse_boltz_confidence.py reads that as "no PAE matrix" rather
     // than failing. Only reachable if Boltz stopped writing pae_*.npz.
     empty_pae_npz = file("${projectDir}/assets/dummy_files/empty_pae.npz")
+    no_ipsae_struct = file("${projectDir}/assets/dummy_files/no_ipsae_structure.cif")
 
-    // Pair each model's confidence JSON with its own ipSAE TSV (ipsae.py writes
-    // one <model>_10_10_ipsae.tsv per diffusion sample - see boltz.nf's per-pae
-    // loop) so B2's ipsae_d0chn/ipsae_d0dom/pdockq/pdockq2/lis columns get
-    // filled for Boltz too, not just RF3/Protenix/AF3/OpenFold3.
+    // Pair each model's confidence JSON with its own ipSAE TSV, PAE npz, and predicted
+    // mmCIF so Boltz fills ipsae, ipsae_d0chn/d0dom/pdockq/pdockq2/lis, iptm_binder,
+    // and ipsae2 uniformly with the other engines.
     ch_conf_per_model = BOLTZ.out.confidence_json_all
         .join(BOLTZ.out.ipsae_tsv)
         .join(BOLTZ.out.pae_npz)
-        .flatMap { meta, jsons, ipsae_tsvs, pae_npzs ->
+        .join(BOLTZ.out.structure_all)
+        .flatMap { meta, jsons, ipsae_tsvs, pae_npzs, structs ->
             // Boltz seeds every sample in the job alike, so all of a job's rows carry
             // the job's seed; the model index is what tells them apart.
             def seed = meta.boltz_seed != null ? meta.boltz_seed : ''
             def files = (jsons instanceof List) ? jsons : [jsons]
             def ipsae_files = (ipsae_tsvs instanceof List) ? ipsae_tsvs : [ipsae_tsvs]
             def pae_files = (pae_npzs instanceof List) ? pae_npzs : [pae_npzs]
+            def struct_files = (structs instanceof List) ? structs : [structs]
             files.collect { j ->
                 def m = (j.name =~ /_model_(\d+)\.json$/)
                 def idx = m ? m[0][1] : '0'
@@ -150,7 +152,8 @@ workflow BOLTZ_FOLD {
                 def ipsae = ipsae_files.find { it.name.startsWith("${stem}_") && it.name.endsWith('_ipsae.tsv') }
                 // Boltz names them pae_<stem>.npz, one per diffusion sample.
                 def pae_npz = pae_files.find { it.name == "pae_${stem}.npz" }
-                [meta, idx, seed, struct, pred, j, ipsae ?: empty_ipsae_tsv, pae_npz ?: empty_pae_npz]
+                def struct_file = struct_files.find { it.name == struct }
+                [meta, idx, seed, struct, pred, j, ipsae ?: empty_ipsae_tsv, pae_npz ?: empty_pae_npz, struct_file ?: no_ipsae_struct]
             }
         }
 

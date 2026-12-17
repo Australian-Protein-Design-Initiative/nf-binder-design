@@ -287,9 +287,9 @@ workflow RFD4_PROTEINA {
         // A spec may be YAML, which the head node cannot parse, so resolve its input paths in a
         // task that has PyYAML (same approach as PARSE_BOLTZGEN_CONFIG).
         PARSE_RFD4_CONFIG(ch_config_spec, Channel.value(config_file.parent.toString()))
-        ch_input_structures = PARSE_RFD4_CONFIG.out
-            .map { stdout_text ->
-                def paths = stdout_text.trim().split('\n').findAll { it.trim() }.unique()
+        ch_input_structures = PARSE_RFD4_CONFIG.out.paths
+            .map { paths_file ->
+                def paths = paths_file.text.trim().split('\n').findAll { it.trim() }.unique()
                 if (paths.isEmpty()) {
                     throw new Exception("No 'input' path found in --rfd4_config ${params.rfd4_config}")
                 }
@@ -403,19 +403,25 @@ workflow RFD4_PROTEINA {
     // Refold scoring: fold each design's binder against its target with every engine in
     // --refold_with, compare the result with the design, and score the interface.
     ch_refold_scores = Channel.empty()
+    def ch_default_bonds_from = ch_input_structures
+        .map { files -> files instanceof List ? files[0] : files }
+        .ifEmpty(file("${projectDir}/assets/dummy_files/no_refold_bonds.cif"))
+        .first()
     if (refold_engines) {
+        refold_binders = params.refold_binder_chain
+            ? params.refold_binder_chain.toString().split(',').collect { it.trim() }.findAll { it }
+            : rfd4BinderChains
+        refold_targets = params.refold_target_chain
+            ? params.refold_target_chain.toString().split(',').collect { it.trim() }.findAll { it }
+            : rfd4TargetChains
         REFOLD(
             ch_scored_designs,
-            // Every designed chain, not just the first: a contig can name several, and
-            // refolding one of them scores a different complex from the designed one.
-            rfd4BinderChains,
-            // Every preserved target chain, not just the first: the contig can name
-            // several, and folding the binder against one of them scores a complex
-            // the design was not built against.
-            rfd4TargetChains,
+            refold_binders,
+            refold_targets,
             refold_selection,
             refold_engines,
             foldParams(params, 'msa_method'),
+            ch_default_bonds_from,
         )
         ch_refold_scores = REFOLD.out.scores
     }

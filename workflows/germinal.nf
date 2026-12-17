@@ -202,6 +202,7 @@ workflow GERMINAL {
             refold_selection,
             refold_engines,
             foldParams(params, 'msa_method'),
+            Channel.value(file("${projectDir}/assets/dummy_files/no_refold_bonds.cif")),
         )
         ch_refold_scores = REFOLD.out.scores
     }

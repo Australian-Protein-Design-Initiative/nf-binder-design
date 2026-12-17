@@ -35,10 +35,10 @@ workflow FOLD_PREDICT {
     methods        // List<String>
     publish_label  // String: prefix for the merged scores file ('' for the only fold run)
     // The whole designed assembly as an AF3 JSON: the non-polymer entities, bonds and
-    // modifications a pair FASTA cannot carry. Handed to the engines that can fold them
-    // (esmfold2, esmfold2_fast, af3, protenix, openfold3), so every other engine is
-    // untouched by it. A fold run with nothing to overlay passes
-    // assets/dummy_files/no_fold_spec.json.
+    // modifications a pair FASTA cannot carry. Handed to every engine that supports
+    // non-protein entities (esmfold2, esmfold2_fast, af3, protenix, openfold3, chai1,
+    // boltz, rf3); AF2/AF2-monomer stay protein-only. A fold run with nothing to overlay
+    // passes assets/dummy_files/no_fold_spec.json.
     ch_spec
 
     main:
@@ -76,7 +76,7 @@ workflow FOLD_PREDICT {
         ch_scores = ch_scores.mix(BOLTZ_FOLD.out.tsv)
     }
     if ('rf3' in methods) {
-        ROSETTAFOLD3_FOLD(ch_for_rf3, ch_templates, publish_label)
+        ROSETTAFOLD3_FOLD(ch_for_rf3, ch_templates, ch_spec, publish_label)
         ch_rf3_pred = ROSETTAFOLD3_FOLD.out.predictions.map { meta, files -> [meta + [fold_tool: 'rf3'], files] }
         ch_scores = ch_scores.mix(ROSETTAFOLD3_FOLD.out.tsv)
     }

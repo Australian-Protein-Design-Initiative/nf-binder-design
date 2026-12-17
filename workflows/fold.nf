@@ -34,9 +34,9 @@ workflow FOLD {
         FOLD WORKFLOW (multi-method structure prediction)
         ==================================================================
 
-        Predict structures for one or more FASTA files with any combination of
-        AlphaFold2, Boltz-2, RosettaFold3, Protenix, AlphaFold3 and OpenFold3,
-        sharing one MSA-generation stage.
+        Predict structures for one or more FASTA files (or an mmCIF assembly) with any
+        combination of AlphaFold2, Boltz-2, RosettaFold3, Protenix, AlphaFold3, OpenFold3,
+        Chai-1 and ESMFold2, sharing one MSA-generation stage.
 
         Multimer: a multi-record FASTA folds as a protein complex (one record
         = one chain -> chain IDs A, B, C, ...; homo-oligomers = repeated
@@ -52,7 +52,8 @@ workflow FOLD {
                                                 Or one mmCIF, to fold that whole assembly: its protein
                                                 chains become the complex and its glycans, ligands,
                                                 ions, DNA/RNA chains and covalent bonds are folded too
-                                                by esmfold2, esmfold2_fast, af3, protenix and openfold3.
+                                                by esmfold2, esmfold2_fast, af3, protenix, openfold3,
+                                                chai1, boltz and rf3 (subject to engine limits).
                                                 One structure per run, and not mixed with FASTAs.
 
         Optional arguments:
@@ -109,14 +110,15 @@ workflow FOLD {
             --af2_chain_break_offset            residue_index jump at each chain break; must exceed AF2's
                                                 relative-position clip of 32 [default: ${params.af2_chain_break_offset}]
 
-            Templates (every engine except esmfold2 / esmfold2_fast):
-            --fold_bonds_from                  Structure whose _struct_conn is trusted over the --input
+            mmCIF assemblies (--input is an mmCIF):
+            --bonds_from                       Structure whose _struct_conn is trusted over the --input
                                                mmCIF's own, for a writer that declares a glycan's internal
-                                               bonds but not the one attaching it [default: ${params.fold_bonds_from}]
-            --fold_drop_unsupported_entities   Allow an engine that cannot carry the assembly's entities
-                                               to fold the protein chains alone. It then measures a
-                                               different molecule [default: ${params.fold_drop_unsupported_entities}]
+                                               bonds but not the one attaching it [default: ${params.bonds_from}]
+            --drop_unsupported_entities        Allow an engine that cannot represent the assembly's entities
+                                               to fold the remaining chains instead of stopping the run
+                                               [default: ${params.drop_unsupported_entities}]
 
+            Templates (every engine except esmfold2 / esmfold2_fast):
             --templates                        Template structures (.pdb/.cif; dir or glob), matched to chains
                                                by sequence alignment; not used by esmfold2 [default: ${params.templates}]
             --template_min_identity            Min identity over aligned residues [default: ${params.template_min_identity}]
@@ -244,7 +246,7 @@ workflow FOLD {
     def p = params.input
     // A glob makes file() return a List, which has no isDirectory().
     def given = file(p)
-    def resolved = (!(given instanceof List) && given.isDirectory()) ? file("${p}/*.{fasta,fa,faa,cif}") : given
+    def resolved = (!(given instanceof List) && given.isDirectory()) ? file("${p}/*.{fasta,fa,faa,cif,mmcif,cif.gz,mmcif.gz}") : given
     List input_paths = (resolved instanceof List) ? resolved : [resolved]
 
     if (!input_paths) {
@@ -329,14 +331,14 @@ workflow FOLD {
 
     def no_spec = file("${projectDir}/assets/dummy_files/no_fold_spec.json")
 
-    // --fold_bonds_from names a structure whose _struct_conn is trusted over the
+    // --bonds_from names a structure whose _struct_conn is trusted over the
     // input's own, for the case the refold hit: a writer that declares the bonds
     // inside a glycan but not the ones attaching it. Usually there is nothing to
     // inherit and the input's own bonds stand.
     // Declared out here, not inside the branch below: the 24.04.3 parser rejects a
     // `def` holding a Channel inside a conditional block in a workflow body.
-    def bonds_from_file = params.fold_bonds_from
-        ? file(params.fold_bonds_from, checkIfExists: true)
+    def bonds_from_file = params.bonds_from
+        ? file(params.bonds_from, checkIfExists: true)
         : file("${projectDir}/assets/dummy_files/no_refold_bonds.cif")
     def unsupported = methods.findAll { !(it in foldSpecEngines()) }
 
@@ -348,24 +350,31 @@ workflow FOLD {
         // n_chains comes off the converted FASTA rather than the structure: only the
         // protein chains reach the FASTA, and those are the chains FOLD_MSA routes on.
         ch_input = FOLD_STRUCTURE_TO_FASTA.out.fasta.map { f ->
-            [[id: structure.baseName, n_chains: f.countFasta()], f]
+            def n_chains = f.countFasta() as int
+            if (n_chains > MAX_CHAINS) {
+                error(
+                    "fold: ${structure.name} has ${n_chains} protein chains but at most ${MAX_CHAINS} " +
+                    "chains (A-Z) are supported. Reduce the chain count."
+                )
+            }
+            [[id: structure.baseName, n_chains: n_chains], f]
         }
 
         ch_spec = FOLD_SPEC.out.spec.map { spec ->
             def entities = foldSpecNonProteinEntities(spec)
-            if (entities && unsupported && !params.fold_drop_unsupported_entities) {
+            if (entities && unsupported && !params.drop_unsupported_entities) {
                 error(
-                    "fold: ${structure.name} holds ${entities.join('; ')}, which " +
+                    "fold: ${structure.name} contains ${entities.join('; ')}, which " +
                     "${unsupported.join(', ')} cannot fold - those engines would fold the protein " +
                     "chains alone and report scores for a different molecule. Fold with " +
                     "${foldSpecEngines().join(', ')} instead, or pass " +
-                    "--fold_drop_unsupported_entities to accept the partial fold."
+                    "--drop_unsupported_entities to accept the partial fold."
                 )
             }
             if (entities && unsupported) {
                 log.warn(
                     "fold: ${unsupported.join(', ')} will fold without ${entities.join('; ')} " +
-                    "(--fold_drop_unsupported_entities)."
+                    "(--drop_unsupported_entities)."
                 )
             }
             spec

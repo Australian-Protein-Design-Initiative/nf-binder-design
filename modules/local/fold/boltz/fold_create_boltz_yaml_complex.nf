@@ -39,9 +39,8 @@ process FOLD_CREATE_BOLTZ_YAML_COMPLEX {
     // does not fetch an MSA for a chain --create_binder_msa false disabled it for.
     def query_only_chains = (meta.query_only_chains ?: []) as List
     def query_only_flag = query_only_chains ? "--query_only_chains ${query_only_chains.join(' ')}" : ''
-    // Boltz carries the whole spec natively - CCD ligands, nucleic acids, modified
-    // residues and covalent bonds - so there is nothing to gate here.
-    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}'"
+    def drop_unsupported = foldParams(params, 'drop_unsupported_entities') ? 'drop' : 'error'
+    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}' --on-unsupported '${drop_unsupported}'"
     """
     ${projectDir}/bin/fold/make_boltz_complex_yaml.py \
         --fasta ${fasta} \

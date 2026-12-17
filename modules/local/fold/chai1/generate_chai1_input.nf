@@ -1,3 +1,5 @@
+include { foldParams } from '../common/fold_params'
+
 // Chai-1 entity FASTA and covalent-bond restraints for a folding spec.
 //
 // Runs in nf-binder-design-utils rather than the Chai-1 image: converting a CCD
@@ -21,9 +23,10 @@ process GENERATE_CHAI1_INPUT {
     tuple val(meta), path(fasta), path(a3ms), path('chai_input.fasta'), path('chai_bonds.restraints'), path('chai_ligand_names.json'), emit: with_entities
 
     script:
+    def drop_unsupported = foldParams(params, 'drop_unsupported_entities') ? 'drop' : 'error'
     def spec_arg = spec.name == 'no_fold_spec.json' \
         ? '' \
-        : "--spec '${spec}' --on-unsupported '${params.refold_drop_unsupported_entities ? 'drop' : 'error'}'"
+        : "--spec '${spec}' --on-unsupported '${drop_unsupported}'"
     """
     set -euo pipefail
 

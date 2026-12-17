@@ -4,8 +4,8 @@ nextflow.enable.dsl = 2
 
 /*
 Fold pulldown: co-fold every binder against every target with one or more of
-AF2 / AF2-monomer (af2_mono) / Boltz-2 / RF3 / Protenix / AlphaFold3 / OpenFold3,
-then summarise interface scores.
+AF2 / AF2-monomer (af2_mono) / Boltz-2 / RF3 / Protenix / AlphaFold3 / OpenFold3 /
+Chai-1 / ESMFold2, then summarise interface scores.
 
 Usage via main.nf:
   nextflow run main.nf --method fold_pulldown \
@@ -22,7 +22,10 @@ include { COMPARE_TO_REFERENCE } from '../subworkflows/local/compare_to_referenc
 include { EXTRACT_COMPLEX_STRUCTURES } from '../modules/local/fold_pulldown/extract_complex_structures'
 include { FOLD_PULLDOWN_CORE } from '../subworkflows/local/fold_pulldown_core'
 include { FOLD_PULLDOWN_REPORTING } from '../modules/local/common/fold_pulldown_reporting'
+include { FOLD_STRUCTURE_TO_FASTA } from '../modules/local/fold/common/fold_structure_to_fasta'
+include { REFOLD_SPEC as FOLD_SPEC } from '../modules/local/refold/refold_spec'
 include { foldIdsExtractFastaIds; foldIdsValidatePulldownIds } from '../modules/local/fold/common/fold_ids'
+include { foldSpecEngines; foldSpecNonProteinEntities } from '../modules/local/fold/common/fold_spec_entities'
 include { foldValidationParseMethods; foldValidationValidate } from '../modules/local/fold/common/fold_validation'
 include { msaSubsampleIsEnabled } from '../modules/local/fold/common/msa_subsample'
 workflow FOLD_PULLDOWN {
@@ -41,14 +44,31 @@ workflow FOLD_PULLDOWN {
         ==================================================================
 
         Co-fold every binder against every target with one or more structure
-        predictors (AF2, Boltz-2, RF3, Protenix, AlphaFold3, OpenFold3), then summarise interface
-        scores (iptm, ipsae) across replicates and models.
+        predictors (AF2, Boltz-2, RF3, Protenix, AlphaFold3, OpenFold3, Chai-1,
+        ESMFold2), then summarise interface scores (iptm, ipsae, ipsae2) across
+        replicates and models.
 
         Required arguments:
-            --targets             FASTA file of target sequences. Optional with
+            --targets             FASTA file of target sequences (one record per target,
+                                  or one multi-chain target assembly with
+                                  --target_as_assembly), or an mmCIF assembly (.cif/.mmcif,
+                                  optionally .gz) whose protein chains, non-polymer
+                                  entities, nucleic acids, PTMs, and covalent bonds are
+                                  folded as a single target assembly. Optional with
                                   --complex_structures, which can read the target back
-                                  out of each complex's target chain.
+                                  out of each complex's target chain(s).
             --binders             FASTA file of binder sequences (or --complex_structures)
+
+        Multi-chain / mmCIF target options:
+            --target_as_assembly  Treat all records in a --targets FASTA as chains of
+                                  one multi-chain target assembly [default: ${params.target_as_assembly}]
+            --bonds_from          Structure whose _struct_conn bond topology is inherited
+                                  when building the folding spec from an mmCIF target or
+                                  complex [default: ${params.bonds_from}]
+            --drop_unsupported_entities
+                                  Allow engines that do not support non-protein entities or
+                                  covalent bonds in an mmCIF target to fold the remaining
+                                  chains instead of stopping [default: ${params.drop_unsupported_entities}]
 
         Supplied complexes (alternative to --binders):
             --complex_structures  Target-binder complexes (.pdb/.cif; dir or glob). The
@@ -59,12 +79,11 @@ workflow FOLD_PULLDOWN {
             --binder_chains       Binder chain id(s) in those complexes, comma-separated.
                                   Several means several binder records per complex.
                                   Required with --complex_structures.
-            --target_chains       Chain used as the superposition reference. A single
-                                  chain id, or 'auto' to pick it per complex by matching
-                                  against --targets. Default: the one non-binder chain.
-                                  A multi-chain target is not supported: the pulldown
-                                  folds two-chain pairs, so there is nothing to
-                                  superimpose a second target chain onto.
+            --target_chains       Target chain id(s) used as the superposition reference:
+                                  one chain id, a comma-separated list (e.g. 'A,C,D') for
+                                  a multi-chain target assembly, or 'auto' to pick a single
+                                  chain per complex by matching against --targets. Default:
+                                  the single non-binder chain.
 
         Optional arguments:
             --outdir              Output directory [default: ${params.outdir}]
@@ -106,7 +125,7 @@ workflow FOLD_PULLDOWN {
             --method fold defaults to 'best'.
 
             Ranking (summary table):
-            --consensus_metric    ipsae|iptm; metric averaged into consensus_z [default: ${params.consensus_metric}]
+            --consensus_metric    ipsae|ipsae2|iptm; metric averaged into consensus_z [default: ${params.consensus_metric}]
             --z_stat              max|mean; per-complex statistic over samples that is
                                    standardised [default: ${params.z_stat}]
             --z_scope             target|global; standardise within (target, tool) or over all
@@ -208,11 +227,35 @@ workflow FOLD_PULLDOWN {
         error("fold_pulldown: --msa_subsample is not supported (multimer pairs only).")
     }
 
+    // Detect whether --targets is an mmCIF assembly rather than a FASTA file.
+    def target_file_obj = params.targets ? file(params.targets, checkIfExists: true) : null
+    if (target_file_obj instanceof List) {
+        error("fold_pulldown: --targets must name a single FASTA or mmCIF file, got ${target_file_obj.size()} files.")
+    }
+    def target_is_pdb = target_file_obj && target_file_obj.name.toLowerCase() ==~ /.*\.pdb(\.gz)?$/
+    if (target_is_pdb) {
+        error(
+            "fold_pulldown: --targets ${target_file_obj.name} is a PDB. A PDB carries no CCD codes " +
+            "and no _struct_conn, so its ligands, glycans and bonds cannot be read. Pass an mmCIF " +
+            "(.cif/.mmcif) or a FASTA file instead."
+        )
+    }
+    def target_is_cif = target_file_obj && target_file_obj.name.toLowerCase() ==~ /.*\.(cif|mmcif)(\.gz)?$/
+    if (target_is_cif && params.target_chains == 'auto') {
+        error("fold_pulldown: --target_chains auto requires a FASTA --targets file, not an mmCIF.")
+    }
+
+    def target_assembly_id = target_file_obj
+        ? target_file_obj.name.replaceFirst(/(?i)\.(cif|mmcif|fasta|fa|faa)(\.gz)?$/, '')
+        : 'target'
+
     // With --complex_structures the binder FASTA is written by a task, so there is no
     // file to read ids out of here. EXTRACT_COMPLEX_STRUCTURES rejects duplicate binder
     // ids itself, which is the check this would have done.
     if (!params.complex_structures) {
-        def target_ids = foldIdsExtractFastaIds(file(params.targets))
+        def target_ids = (target_is_cif || params.target_as_assembly)
+            ? [target_assembly_id]
+            : foldIdsExtractFastaIds(target_file_obj)
         def binder_ids = foldIdsExtractFastaIds(file(params.binders))
         def id_errors = foldIdsValidatePulldownIds(target_ids, binder_ids)
         if (id_errors) {
@@ -220,41 +263,116 @@ workflow FOLD_PULLDOWN {
         }
     }
 
+    def no_spec = file("${projectDir}/assets/dummy_files/no_fold_spec.json")
+    def bonds_from_file = params.bonds_from
+        ? file(params.bonds_from, checkIfExists: true)
+        : file("${projectDir}/assets/dummy_files/no_refold_bonds.cif")
+    def unsupported = methods.findAll { !(it in foldSpecEngines()) }
+    def multi_target_chains = params.target_chains && params.target_chains != 'auto' && params.target_chains.toString().contains(',')
+    def target_is_assembly = target_is_cif || params.target_as_assembly || (!params.targets && multi_target_chains)
+
     ch_complex_chains = Channel.empty()
+    ch_spec_source = Channel.empty()
+
+    if (target_is_cif) {
+        FOLD_STRUCTURE_TO_FASTA(Channel.value(target_file_obj))
+        ch_targets_fasta = FOLD_STRUCTURE_TO_FASTA.out.fasta
+        ch_spec_source = Channel.value(target_file_obj)
+    }
+
     if (params.complex_structures) {
+        ch_complex_paths = Channel.fromPath(params.complex_structures, checkIfExists: true)
         EXTRACT_COMPLEX_STRUCTURES(
-            Channel.fromPath(params.complex_structures, checkIfExists: true).collect(),
+            ch_complex_paths.collect(),
             params.binder_chains,
             params.target_chains ?: '',
-            params.targets
+            (params.targets && !target_is_cif)
                 ? Channel.fromPath(params.targets, checkIfExists: true)
                 : file("${projectDir}/assets/dummy_files/no_pulldown_targets.fasta"),
         )
         ch_binders_fasta = EXTRACT_COMPLEX_STRUCTURES.out.binders
-        // Without --targets the targets are the complexes' own target chains, read back
-        // out and deduplicated by sequence.
-        ch_targets_fasta = params.targets
-            ? Channel.fromPath(params.targets)
-            : EXTRACT_COMPLEX_STRUCTURES.out.targets
+        if (!target_is_cif) {
+            // Without --targets the targets are the complexes' own target chain(s), read
+            // back out and deduplicated by sequence.
+            ch_targets_fasta = params.targets
+                ? Channel.fromPath(params.targets)
+                : EXTRACT_COMPLEX_STRUCTURES.out.targets
+            if (!params.targets) {
+                ch_spec_source = ch_complex_paths
+                    .filter { f -> f.name.toLowerCase() ==~ /.*\.(cif|mmcif)(\.gz)?$/ }
+                    .first()
+            }
+        }
         ch_complex_chains = EXTRACT_COMPLEX_STRUCTURES.out.chains
     }
     else {
         ch_binders_fasta = Channel.fromPath(params.binders)
-        ch_targets_fasta = Channel.fromPath(params.targets)
+        if (!target_is_cif) {
+            ch_targets_fasta = Channel.fromPath(params.targets)
+        }
     }
 
-    ch_targets_meta = ch_targets_fasta
-        .splitFasta(record: [id: true, seqString: true])
-        .map { record -> [id: record.id, seq: record.seqString] }
+    FOLD_SPEC(
+        ch_spec_source,
+        Channel.value(bonds_from_file),
+        params.fold_publish_dir ?: 'fold_pulldown',
+        'fold_pulldown',
+    )
+    def spec_label = target_is_cif ? target_file_obj.name : 'complex structure'
+    ch_spec = FOLD_SPEC.out.spec
+        .map { spec ->
+            def entities = foldSpecNonProteinEntities(spec)
+            if (entities && unsupported && !params.drop_unsupported_entities) {
+                error(
+                    "fold_pulldown: ${spec_label} contains ${entities.join('; ')}, which " +
+                    "${unsupported.join(', ')} cannot fold - those engines would fold the protein " +
+                    "chains alone and report scores for a different molecule. Fold with " +
+                    "${foldSpecEngines().join(', ')} instead, or pass --drop_unsupported_entities " +
+                    "to accept the partial fold."
+                )
+            }
+            if (entities && unsupported) {
+                log.warn(
+                    "fold_pulldown: ${unsupported.join(', ')} will fold without ${entities.join('; ')} " +
+                    "(--drop_unsupported_entities)."
+                )
+            }
+            spec
+        }
+        .ifEmpty(no_spec)
+        .first()
+
+    if (target_is_assembly) {
+        ch_targets = ch_targets_fasta
+            .splitFasta(record: [id: true, seqString: true])
+            .map { record -> [record.id, record.seqString] }
+            .collect(flat: false)
+            .map { records -> [records] }
+            .combine(ch_targets_fasta)
+            .map { records, fasta ->
+                [
+                    [
+                        id: target_assembly_id,
+                        seqs: records.collect { r -> r[1] },
+                        chain_names: records.collect { r -> r[0] },
+                    ],
+                    fasta,
+                ]
+            }
+    }
+    else {
+        ch_targets_meta = ch_targets_fasta
+            .splitFasta(record: [id: true, seqString: true])
+            .map { record -> [id: record.id, seq: record.seqString] }
+        ch_targets_fasta_paths = ch_targets_fasta.splitFasta(file: true)
+        ch_targets = ch_targets_meta.merge(ch_targets_fasta_paths)
+    }
 
     ch_binders_meta = ch_binders_fasta
         .splitFasta(record: [id: true, seqString: true])
         .map { record -> [id: record.id, seq: record.seqString] }
 
-    ch_targets_fasta_paths = ch_targets_fasta.splitFasta(file: true)
     ch_binders_fasta_paths = ch_binders_fasta.splitFasta(file: true)
-
-    ch_targets = ch_targets_meta.merge(ch_targets_fasta_paths)
     ch_binders = ch_binders_meta.merge(ch_binders_fasta_paths)
 
     // Binders are only templated with --binder_templates (see meta.template_chains).
@@ -266,9 +384,7 @@ workflow FOLD_PULLDOWN {
         params.binder_templates \
             ? ch_targets_fasta.mix(ch_binders_fasta)
             : ch_targets_fasta,
-        // --method fold_pulldown folds the FASTAs it is given; there is no designed
-        // assembly to read non-polymer entities or bonds out of.
-        Channel.value(file("${projectDir}/assets/dummy_files/no_fold_spec.json")),
+        ch_spec,
     )
 
     // --complex_structures: compare every predicted complex back to the complex its
@@ -287,7 +403,9 @@ workflow FOLD_PULLDOWN {
             .map { row -> tuple(row.complex, row.binder_id, row.binder_chain, row.target_chain) }
             .combine(ch_complex_files, by: 0)
             .map { _name, binder_id, binder_chain, target_chain, structure ->
-                tuple(binder_id, structure, [binder_chain], [target_chain])
+                def b_chains = binder_chain.toString().split(',').findAll { it } as List
+                def t_chains = target_chain.toString().split(',').findAll { it } as List
+                tuple(binder_id, structure, b_chains, t_chains)
             }
 
         COMPARE_TO_REFERENCE(

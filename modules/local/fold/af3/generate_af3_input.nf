@@ -13,6 +13,7 @@ process GENERATE_AF3_INPUT {
     input:
     tuple val(meta), path(fasta), path(a3m)
     path templates
+    path spec
 
     output:
     tuple val(meta), path(fasta), path('chain_*_{unpaired,paired}.a3m'), path('af3_input.json'), emit: with_json
@@ -22,6 +23,7 @@ process GENERATE_AF3_INPUT {
     def templates_arg = foldParams(params, 'templates') \
         ? "--templates-dir ${templates}" + (template_chains ? " --template-chains ${template_chains.join(' ')}" : '') \
         : ''
+    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}'"
     // Germinal parity: see generate_af3_input_complex.nf for why these two modes exist.
     def mode_args = af3InputModeArgs(params)
     def seeds = (meta.af3_seeds ?: [meta.af3_seed]).join(' ')
@@ -33,6 +35,7 @@ process GENERATE_AF3_INPUT {
         --seed ${seeds} \\
         ${mode_args} \\
         ${templates_arg} \\
+        ${spec_arg} \\
         -o af3_input.json
     """
 }

@@ -419,7 +419,7 @@ workflow FOLD_PULLDOWN_MSA {
         // One ordered bundle per target assembly, keyed by target id.
         ch_t_rend = ANNOTATE_MSA_TARGET.out.rendered
             .map { cmeta, rf3, pp, pu, bc ->
-                [groupKey(cmeta.target_id, cmeta.total_chains), cmeta.target_id, cmeta.chain_index, rf3, pp, pu, bc]
+                [groupKey(cmeta.target_id, cmeta.total_chains as int), cmeta.target_id, cmeta.chain_index, rf3, pp, pu, bc]
             }
             .groupTuple()
             .map { _gk, tids, idxs, rf3s, pps, pus, bcs ->
@@ -436,7 +436,7 @@ workflow FOLD_PULLDOWN_MSA {
         // pair of chains would silently fold a different complex.
         ch_b_rend = ANNOTATE_MSA_BINDER.out.rendered
             .map { cmeta, rf3, pp, pu, bc ->
-                [groupKey(cmeta.binder_id, cmeta.total_chains), cmeta.binder_id, cmeta.chain_index, rf3, pp, pu, bc]
+                [groupKey(cmeta.binder_id, cmeta.total_chains as int), cmeta.binder_id, cmeta.chain_index, rf3, pp, pu, bc]
             }
             .groupTuple()
             .map { _gk, bids, idxs, rf3s, pps, pus, bcs ->
@@ -492,13 +492,13 @@ workflow FOLD_PULLDOWN_MSA {
         // Prefer jackhmmer msas dirs when present; else ColabFold/mmseqs2 a3ms.
         ch_target_a3ms_by_id = ch_target_a3m
             .map { cmeta, _fasta, a3m ->
-                [groupKey(cmeta.target_id, cmeta.total_chains), cmeta.target_id, cmeta.chain_index, a3m]
+                [groupKey(cmeta.target_id, cmeta.total_chains as int), cmeta.target_id, cmeta.chain_index, a3m]
             }
             .groupTuple()
             .map { _gk, tids, idxs, a3ms -> [tids[0], orderByChainIndex(idxs, a3ms)] }
 
         ch_target_af2_msas_by_id = ch_target_af2_msas
-            .map { tid, total, idx, msas -> [groupKey(tid, total), tid, idx, msas] }
+            .map { tid, total, idx, msas -> [groupKey(tid, total as int), tid, idx, msas] }
             .groupTuple()
             .map { _gk, tids, idxs, dirs -> [tids[0], orderByChainIndex(idxs, dirs)] }
 

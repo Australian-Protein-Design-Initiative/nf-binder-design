@@ -79,6 +79,7 @@ workflow REFOLD {
     selection       // Map: [filter: String, sort_by: String, max: Integer] - see SELECT_FOR_REFOLD
     engines         // List<String>: FOLD_PREDICT method names
     msa_method      // 'jackhmmer_af2' | 'mmseqs2_colabfold'
+    ch_default_bonds_from // value: default input structure for _struct_conn bond inheritance, or no_refold_bonds.cif
 
     main:
 
@@ -120,14 +121,18 @@ workflow REFOLD {
     // --refold_bonds_from names the structure the designs were built from; --input_pdb
     // is it for every workflow that takes one. Nothing to inherit from is allowed - the
     // design's own _struct_conn is then taken as it stands.
-    def bonds_from = params.refold_bonds_from ?: params.input_pdb
-    def ch_bonds_from = bonds_from
-        ? Channel.value(file(bonds_from, checkIfExists: true))
-        : Channel.value(file("${projectDir}/assets/dummy_files/no_refold_bonds.cif"))
+    def raw_bonds_from = params.refold_bonds_from ?: (params.containsKey('input_pdb') ? params.input_pdb : false)
+    def resolved_bonds_from = raw_bonds_from ? file(raw_bonds_from, checkIfExists: true) : null
+    def single_bonds_from = (resolved_bonds_from instanceof List)
+        ? null
+        : (resolved_bonds_from && !resolved_bonds_from.isDirectory() ? resolved_bonds_from : null)
+    def ch_bonds_from = single_bonds_from
+        ? Channel.value(single_bonds_from)
+        : ch_default_bonds_from
 
     REFOLD_SPEC(
         ch_refold_inputs
-            .map { structures, _ids -> structures.find { it.name.endsWith('.cif') } }
+            .map { structures, _ids -> structures.find { it.name.toLowerCase() ==~ /.*\.(cif|mmcif)(\.gz)?$/ } }
             .filter { design -> design != null },
         ch_bonds_from,
         params.refold_publish_dir ?: 'refold',

@@ -1,3 +1,5 @@
+include { foldParams } from '../fold/common/fold_params'
+
 // Extract the target and per-design binder sequences from a set of design complexes,
 // as the targets.fasta / binders.fasta pair FOLD_PULLDOWN_CORE takes. One task for
 // the whole set, so the target is read once and every design is checked against it.
@@ -84,6 +86,7 @@ process REFOLD_PREPARE_INPUTS {
     def missing_list = (entities_missing_from instanceof List) ? entities_missing_from : [entities_missing_from.toString()]
     def limited_list = (spec_limited_engines instanceof List) ? spec_limited_engines : [spec_limited_engines.toString()]
     def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}'"
+    def drop_unsupported = foldParams(params, 'drop_unsupported_entities') ? 'drop' : 'error'
     """
     set -euo pipefail
 
@@ -103,7 +106,7 @@ process REFOLD_PREPARE_INPUTS {
         --binder-chains-out binder_chains.tsv \\
         --binder-fasta-dir binder_fastas \\
         --dropped-chains-out dropped_chains.txt \\
-        --on-unsupported '${params.refold_drop_unsupported_entities ? 'drop' : 'error'}' \\
+        --on-unsupported '${drop_unsupported}' \\
         --entities-missing-from '${missing_list.findAll { it }.join(',')}'
     """
 }

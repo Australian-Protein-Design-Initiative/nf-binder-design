@@ -358,13 +358,15 @@ workflow RFD_PARTIAL {
 
     ch_refold_scores = Channel.empty()
     if (refold_engines) {
+        default_target = binder_chain_for_contigs == 'B' ? 'A' : 'B'
         REFOLD(
             ch_af2ig_scored,
-            [binder_chain_for_contigs],
-            ['B'],  // target_chains
+            (params.refold_binder_chain ?: binder_chain_for_contigs).toString().split(',').collect { it.trim() }.findAll { it },
+            (params.refold_target_chain ?: default_target).toString().split(',').collect { it.trim() }.findAll { it },
             refold_selection,
             refold_engines,
             foldParams(params, 'msa_method'),
+            Channel.value(file("${projectDir}/assets/dummy_files/no_refold_bonds.cif")),
         )
         ch_refold_scores = REFOLD.out.scores
     }

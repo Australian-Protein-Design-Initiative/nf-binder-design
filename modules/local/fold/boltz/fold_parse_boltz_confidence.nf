@@ -21,10 +21,10 @@
 process FOLD_PARSE_BOLTZ_CONFIDENCE {
     tag "${meta.id}${meta.fold_batch ? "_batch${meta.fold_batch}" : ''}_model_${model}"
 
-    container 'ghcr.io/australian-protein-design-initiative/containers/nf-binder-design-utils:0.1.8'
+    container 'ghcr.io/australian-protein-design-initiative/containers/nf-binder-design-utils:0.1.11'
 
     input:
-    tuple val(meta), val(model), val(seed), val(original_file), val(predictions_file), path(json_file), path(ipsae_tsv), path(pae_npz)
+    tuple val(meta), val(model), val(seed), val(original_file), val(predictions_file), path(json_file), path(ipsae_tsv), path(pae_npz), path(structure_file)
 
     output:
     stdout
@@ -34,23 +34,37 @@ process FOLD_PARSE_BOLTZ_CONFIDENCE {
     // columns (not a mangled id) are what keep rows unique across
     // --n_predictions batches / --msa_subsample depth jobs; fold_pulldown's
     // summariser looks ids up in pairs.tsv, so a "${id}_batchN" id broke that.
-    // See FOLD_PARSE_CONFIDENCE for why the binder chain has to be named here.
     // Every binder chain, not just the first: a multi-chain designed binder's own
     // pairs all count as the binder's, and the parser excludes the pairs internal
     // to it.
     def binder_chain = (meta.pred_binder_chains ?: []).join(',')
+    def do_ipsae2 = structure_file.name != 'no_ipsae_structure.cif' && pae_npz.name != 'empty_pae.npz'
     """
-    python3 ${projectDir}/bin/parse_boltz_confidence.py \
-        --json "${json_file}" \
-        --id "${meta.id}" \
-        --model "${model}" \
-        --seed "${seed}" \
-        --batch "${meta.fold_batch ?: ''}" \
-        --msa-depth "${meta.msa_depth_tag ?: ''}" \
-        --original-file "${original_file}" \
-        --predictions-file "${predictions_file}" \
-        --merge-ipsae "${ipsae_tsv}" \
-        --binder-chain "${binder_chain}" \
-        --pae-npz "${pae_npz}"
+    set -euo pipefail
+    ipsae2_args=()
+    if [[ "${do_ipsae2}" == "true" ]] && [[ -s "${pae_npz}" ]] && [[ -s "${structure_file}" ]]; then
+        python3 ${projectDir}/bin/fold/run_ipsae2.py \\
+            "${structure_file}" "${pae_npz}" \\
+            --summary "${json_file}" \\
+            --binder-chain "${binder_chain}" \\
+            --output ipsae2.tsv >&2 \\
+            || echo "ipsae2 failed for ${structure_file}" >&2
+        if [[ -s ipsae2.tsv ]]; then
+            ipsae2_args=(--ipsae2-tsv ipsae2.tsv)
+        fi
+    fi
+    python3 ${projectDir}/bin/parse_boltz_confidence.py \\
+        --json "${json_file}" \\
+        --id "${meta.id}" \\
+        --model "${model}" \\
+        --seed "${seed}" \\
+        --batch "${meta.fold_batch ?: ''}" \\
+        --msa-depth "${meta.msa_depth_tag ?: ''}" \\
+        --original-file "${original_file}" \\
+        --predictions-file "${predictions_file}" \\
+        --merge-ipsae "${ipsae_tsv}" \\
+        --binder-chain "${binder_chain}" \\
+        --pae-npz "${pae_npz}" \\
+        "\${ipsae2_args[@]}"
     """
 }

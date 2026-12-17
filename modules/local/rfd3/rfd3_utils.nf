@@ -304,37 +304,6 @@ List<String> extractRfd3InputPaths(String configPath, String configDir = null) {
 }
 
 /**
- * First chain ID from resolved designed_chains (e.g. "A,B" -> "A").
- */
-def mpnnDesignedChainsFirst(String resolvedDesignedChains) {
-    def s = resolvedDesignedChains?.toString()?.trim()
-    if (!s) {
-        return 'B'
-    }
-    return s.split(',')[0].trim()
-}
-
-/**
- * RFD3 target/binder chain letters (polymer order: first polymer A, second B, …).
- * Two-polymer contigs only. With explicit --mpnn_designed_chains, passes first letter as --binder.
- */
-List<String> resolveRfd3TargetBinderChains(params) {
-    String contig
-    if (params.rfd3_config) {
-        contig = contigFromRfd3ConfigPath(params.rfd3_config.toString())
-    } else if (params.contigs?.toString()?.trim()) {
-        contig = params.contigs.toString().trim()
-    } else {
-        throw new Exception('Cannot infer RFD3 target/binder chains without --rfd3_config or --contigs')
-    }
-    def mpnnRaw = params.mpnn_designed_chains?.toString()?.trim()
-    def explicitBinder = (mpnnRaw && !mpnnRaw.equalsIgnoreCase('auto'))
-        ? mpnnDesignedChainsFirst(mpnnRaw)
-        : null
-    return resolveRfd3TargetBinderChainLetters(contig, explicitBinder)
-}
-
-/**
  * RFD3 target and binder chain lists in polymer order ([targetChains, binderChains]).
  * Passes all comma-separated letters from --mpnn_designed_chains when not 'auto'.
  */

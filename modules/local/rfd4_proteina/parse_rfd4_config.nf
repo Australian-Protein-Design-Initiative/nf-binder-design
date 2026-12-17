@@ -10,10 +10,10 @@ process PARSE_RFD4_CONFIG {
     val config_dir
 
     output:
-    stdout
+    path 'input_paths.txt', emit: paths
 
     script:
     """
-    ${projectDir}/bin/rfd4_proteina/rfd4_config.py parse-inputs ${config_spec} --config-dir "${config_dir}"
+    ${projectDir}/bin/rfd4_proteina/rfd4_config.py parse-inputs ${config_spec} --config-dir "${config_dir}" >input_paths.txt
     """
 }

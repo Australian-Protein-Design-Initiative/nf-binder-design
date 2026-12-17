@@ -30,12 +30,14 @@ process FOLD_ASSEMBLE_AF2_MULTIMER_MSAS {
     def a3ms = (target_a3ms instanceof List) ? target_a3ms : [target_a3ms]
     def dirs_arg = dirs.collect { "\"${it}\"" }.join(' ')
     def a3ms_arg = a3ms.collect { "\"${it}\"" }.join(' ')
+    def n_targets_arg = (meta.pred_target_chains ?: []) ? "--n-targets ${(meta.pred_target_chains as List).size()}" : ''
     """
     python ${projectDir}/bin/fold/assemble_af2_multimer_msas.py \\
         --pair-fasta "${pair_fasta}" \\
         --pair-id '${meta.id}' \\
         --target-msa-dirs ${dirs_arg} \\
         --target-a3ms ${a3ms_arg} \\
+        ${n_targets_arg} \\
         -o .
 
     python ${projectDir}/bin/fold/af2_multimer_features_from_msas.py \\

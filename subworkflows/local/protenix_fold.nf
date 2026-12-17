@@ -48,7 +48,7 @@ workflow PROTENIX_FOLD {
     main:
     ch_mono = ch_for_protenix.filter { meta, fasta, msa -> (meta.n_chains ?: 1) == 1 }
     ch_multi = ch_for_protenix.filter { meta, fasta, msa -> (meta.n_chains ?: 1) > 1 }
-    GENERATE_PROTENIX_INPUT(ch_mono, ch_templates)
+    GENERATE_PROTENIX_INPUT(ch_mono, ch_templates, ch_spec)
     GENERATE_PROTENIX_INPUT_COMPLEX(ch_multi, ch_templates, ch_spec)
     ch_with_json = GENERATE_PROTENIX_INPUT.out.with_json.mix(GENERATE_PROTENIX_INPUT_COMPLEX.out.with_json)
 
