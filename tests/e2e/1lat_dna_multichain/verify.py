@@ -77,6 +77,8 @@ class Verify1LatE2E(unittest.TestCase):
 
         if self.method == "rfd4_proteina":
             self.assertEqual(sorted(zn_chains), ["E", "F", "G", "H"])
+        else:
+            self.assertEqual(len(zn_chains), 4, f"Expected 4 ZN chains in {self.method} spec, got {zn_chains}")
 
     def test_predicted_complex_cifs(self) -> None:
         pred_dir = self._method_dir() / "refold" / "predictions" / "complex"
@@ -107,8 +109,7 @@ class Verify1LatE2E(unittest.TestCase):
                 if engine in ("af2", "af2_mono"):
                     continue
                 self.assertEqual(dna_lens, [19, 19], f"{cif_path.name}: {summary}")
-                if self.method == "rfd4_proteina":
-                    self.assertEqual(zn_count, 4, f"{cif_path.name}: expected 4 ZN")
+                self.assertEqual(zn_count, 4, f"{cif_path.name}: expected 4 ZN")
 
     def test_predicted_monomer_cifs(self) -> None:
         pred_dir = self._method_dir() / "refold" / "predictions" / "monomer"

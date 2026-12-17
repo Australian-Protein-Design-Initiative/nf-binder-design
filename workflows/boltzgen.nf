@@ -132,6 +132,10 @@ workflow BOLTZGEN {
 
     def design_name = params.design_name
     
+    if (params.containsKey('refold_with') && params.refold_with) {
+        error 'boltzgen: --refold_with is not yet supported in the boltzgen workflow. Run --method fold_pulldown on the final designs instead.'
+    }
+
     // Set design_name from config_yaml basename if not explicitly set
     if (!params.design_name) {
         def config_file = new File(params.config_yaml)

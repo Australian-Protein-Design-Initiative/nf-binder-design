@@ -235,9 +235,9 @@ def test_intra_protein_bond_is_dropped(tmp_path):
         "sequences": [{"protein": {"id": "A", "sequence": SEQ_A}}],
         "bondedAtomPairs": [[["A", 2, "SG"], ["A", 9, "SG"]]],
     }
-    _, restraints, dropped, _ = _inputs(tmp_path, spec)
+    _, restraints, dropped, _ = _inputs(tmp_path, spec, on_unsupported="drop")
     assert restraints is None
-    assert dropped == []
+    assert dropped == ["A:2-9"]
 
 
 # --- unsupported handling ----------------------------------------------------

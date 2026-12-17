@@ -1715,18 +1715,21 @@ def main():
         if rf3:
             prefix = "rf3_"
             
-        if binder_chain in unique_chains and target_chain in unique_chains:
-            ipsae_binder_target = float(
-                ipsae_d0res_asym[binder_chain][target_chain]
-            )
-            ipsae_target_binder = float(
-                ipsae_d0res_asym[target_chain][binder_chain]
-            )
-            ch_lo, ch_hi = (
-                min(binder_chain, target_chain),
-                max(binder_chain, target_chain),
-            )
-            ipsae_min = float(ipsae_d0res_min[ch_hi][ch_lo])
+        binder_chains = [c.strip() for c in str(binder_chain).split(",") if c.strip() and c.strip() in unique_chains]
+        target_chains = [c.strip() for c in str(target_chain).split(",") if c.strip() and c.strip() in unique_chains]
+        bt_vals, tb_vals, min_vals = [], [], []
+        for b in binder_chains:
+            for t in target_chains:
+                if b == t:
+                    continue
+                bt_vals.append(float(ipsae_d0res_asym[b][t]))
+                tb_vals.append(float(ipsae_d0res_asym[t][b]))
+                ch_lo, ch_hi = (min(b, t), max(b, t))
+                min_vals.append(float(ipsae_d0res_min[ch_hi][ch_lo]))
+        if min_vals:
+            ipsae_binder_target = max(bt_vals)
+            ipsae_target_binder = max(tb_vals)
+            ipsae_min = max(min_vals)
         if os.path.exists(summary_path):
             with open(summary_path, "r") as f:
                 summary_data = json.load(f)

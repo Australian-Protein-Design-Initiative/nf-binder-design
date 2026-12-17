@@ -42,7 +42,7 @@ process REFOLD_SPEC {
     path "${prefix}_spec_bond_check.json", emit: bond_check
 
     script:
-    def bonds_arg = bonds_from.name == 'no_refold_bonds.cif' ? '' : "--bonds-from '${bonds_from}'"
+    def has_bonds_src = bonds_from.name != 'no_refold_bonds.cif'
     // fail, not warn-drop: an engine-specific drop here would put the silent degradation
     // back in, one layer down. af3 is the output dialect because it is the only one that
     // expresses multi-CCD entities and bonds together; converting to an engine's own
@@ -52,6 +52,20 @@ process REFOLD_SPEC {
 
     python3 ${projectDir}/bin/refold/normalize_spec_cif.py '${design}' _spec_input.cif
 
+    bonds_args=()
+    if [[ "${has_bonds_src}" == "true" ]]; then
+        bf_lower=\$(echo '${bonds_from}' | tr '[:upper:]' '[:lower:]')
+        case "\${bf_lower}" in
+            *.cif|*.mmcif|*.cif.gz|*.mmcif.gz|*.bcif|*.bcif.gz)
+                python3 ${projectDir}/bin/refold/normalize_spec_cif.py '${bonds_from}' _bonds_from.cif
+                bonds_args=(--bonds-from _bonds_from.cif)
+                ;;
+            *)
+                echo "WARNING: skipping --bonds-from '${bonds_from}' (not mmCIF/bcif; no _struct_conn table)" >&2
+                ;;
+        esac
+    fi
+
     pxm gen-input \\
         -i _spec_input.cif \\
         -it cif \\
@@ -59,7 +73,7 @@ process REFOLD_SPEC {
         -ns 1 \\
         --keep_polymer_crosslinks \\
         --on-unsupported fail \\
-        ${bonds_arg} \\
+        "\${bonds_args[@]}" \\
         --report ${prefix}_spec_bonds.json \\
         --drop-report ${prefix}_spec_drops.json \\
         -o ${prefix}_spec.json

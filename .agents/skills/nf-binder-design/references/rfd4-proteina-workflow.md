@@ -6,7 +6,7 @@
 
 **Pipeline**: `rfd4-generate` → (optional) structural filters → (optional) refold scoring → (optional) FoldSeek → `combined_scores.tsv`.
 
-The difference from `rfd3` that matters for everything downstream: RFD4-Proteina co-designs sequence and structure in one pass, so there is **no inverse-folding step and no cofold of its own**. Each design comes out with both a backbone and a binder sequence, and nothing has scored the pair. Validation is entirely the refold's job.
+The difference from `rfd3` that matters for everything downstream: RFD4-Proteina co-designs sequence and structure in one pass, so there is **no separate inverse-folding step**. Inline OpenFold3 metrics run by default (see below), while `--refold_with` provides held-out multi-engine validation.
 
 Inline metrics (`ppi_refolding`, `hotspot_conditioning`) run by default via the OpenFold3 weights baked into the container; `--rfd4_metrics_tags false` switches them off (`~metrics`). They are ignored with `--rfd4_inference_experiment quickstart`. Their per-design values are merged into `combined_scores.tsv` prefixed `rfd4_`, with dots replaced by underscores (`rfd4_oracle_ppi_overall_iptm`, `rfd4_hotspot_obedience_hotspot_obedience`, `rfd4_ppi_pass`); the join is done in `bin/rfd4_proteina/collect_rfd4_designs.py`, inside the task, because rfd4-generate's example ids repeat across batches. `--rfd4_filters` only sees structural metrics, but `--refold_filter` sees these: the workflow joins the per-batch design table into the scores `SELECT_FOR_REFOLD` gates on, so `--refold_filter 'rfd4_ppi_pass>=1'` works.
 

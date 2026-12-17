@@ -403,3 +403,126 @@ def test_check_spec_bonds_uses_modifications_and_allows_smiles(tmp_path):
     assert errors == []
     assert any("SEP: ok" in n for n in notes)
     assert any("SMILES" in n for n in notes)
+
+
+def test_short_binder_subsequence_does_not_transfer_crosslink():
+    mod = _load()
+    spec = {
+        "sequences": [
+            {"protein": {"id": "A", "sequence": TARGET_1}},
+            {"protein": {"id": "B", "sequence": "ACC"}},
+        ],
+        "bondedAtomPairs": [[["A", 1, "SG"], ["B", 3, "SG"]]],
+    }
+    ov = mod.build_overlay(spec, [TARGET_1, "GACCG"])
+    assert "B" not in ov.chain_map
+    assert ov.bonds == []
+
+
+def test_prepare_inputs_rejects_missing_target_chain_and_gates_af2_ptms_bonds(tmp_path):
+    import json
+    import subprocess
+    import sys
+
+    repo = Path(__file__).resolve().parents[2]
+    prep = repo / "bin" / "refold" / "prepare_inputs.py"
+    designs_dir = tmp_path / "designs"
+    designs_dir.mkdir()
+    # Minimal 2-chain PDB (target A, binder B)
+    (designs_dir / "d1.pdb").write_text(
+        "ATOM      1  CA  CYS A   1       0.000   0.000   0.000  1.00 90.00           C\n"
+        "ATOM      2  CA  SER A   2       3.800   0.000   0.000  1.00 90.00           C\n"
+        "ATOM      3  CA  ALA B   1      10.000   0.000   0.000  1.00 90.00           C\n"
+        "END\n"
+    )
+    def _prep_args(out_dir: Path, target_chain: str, extra: list[str]) -> list[str]:
+        out_dir.mkdir(exist_ok=True)
+        return [
+            sys.executable, str(prep),
+            str(designs_dir),
+            "--binder-chain", "B",
+            "--target-chain", target_chain,
+            "--targets-out", str(out_dir / "targets.fasta"),
+            "--binders-out", str(out_dir / "binders.fasta"),
+            "--target-chains-out", str(out_dir / "target_chains.tsv"),
+            "--dropped-chains-out", str(out_dir / "dropped_chains.txt"),
+            *extra,
+        ]
+
+    # 1. Missing target chain Q fails even when entities_missing_from is empty
+    res_missing = subprocess.run(
+        _prep_args(tmp_path / "out_missing", "A,Q", ["--entities-missing-from", ""]),
+        capture_output=True, text=True, check=False,
+    )
+    assert res_missing.returncode != 0
+    assert "Q" in res_missing.stderr
+
+    # 2. AF2 strict mode rejects PTM + covalent bond in spec; drop mode records them
+    spec_path = tmp_path / "spec.json"
+    spec_path.write_text(json.dumps({
+        "sequences": [
+            {"protein": {"id": "A", "sequence": "CS", "modifications": [{"ptmType": "SEP", "ptmPosition": 2}]}},
+            {"protein": {"id": "B", "sequence": "A"}},
+        ],
+        "bondedAtomPairs": [[["A", 1, "SG"], ["B", 1, "CB"]]],
+    }))
+    res_af2_strict = subprocess.run(
+        _prep_args(
+            tmp_path / "out_af2_strict",
+            "A",
+            ["--spec", str(spec_path), "--entities-missing-from", "af2", "--on-unsupported", "error"],
+        ),
+        capture_output=True, text=True, check=False,
+    )
+    assert res_af2_strict.returncode != 0
+    assert "PTM" in res_af2_strict.stderr or "bond" in res_af2_strict.stderr
+
+    out_drop = tmp_path / "out_af2_drop"
+    res_af2_drop = subprocess.run(
+        _prep_args(
+            out_drop,
+            "A",
+            ["--spec", str(spec_path), "--entities-missing-from", "af2", "--on-unsupported", "drop"],
+        ),
+        capture_output=True, text=True, check=False,
+    )
+    assert res_af2_drop.returncode == 0, res_af2_drop.stderr
+    dropped_lines = (out_drop / "dropped_chains.txt").read_text().splitlines()
+    assert "PTMs" in dropped_lines and "bonds" in dropped_lines
+
+
+def test_openfold3_and_chai1_reject_unsupported_polymer_bonds_in_strict_mode(tmp_path):
+    import importlib.util
+    import json
+
+    repo = Path(__file__).resolve().parents[2]
+    fasta = tmp_path / "pair.fasta"
+    fasta.write_text(f">A\n{TARGET_1}\n>B\n{DESIGN_BINDER}\n")
+    a3m_a = tmp_path / "a.a3m"
+    a3m_b = tmp_path / "b.a3m"
+    a3m_a.write_text(f">A\n{TARGET_1}\n")
+    a3m_b.write_text(f">B\n{DESIGN_BINDER}\n")
+    spec = tmp_path / "spec.json"
+    spec.write_text(json.dumps({
+        "sequences": [
+            {"protein": {"id": "A", "sequence": TARGET_1}},
+            {"protein": {"id": "B", "sequence": DESIGN_BINDER}},
+        ],
+        "bondedAtomPairs": [[["A", 1, "SG"], ["A", 5, "SG"]]],
+    }))
+
+    of3_spec = importlib.util.spec_from_file_location("make_openfold3_input", repo / "bin" / "fold" / "make_openfold3_input.py")
+    of3_mod = importlib.util.module_from_spec(of3_spec)
+    of3_spec.loader.exec_module(of3_mod)
+    with pytest.raises(ValueError, match="polymer covalent bond"):
+        of3_mod.make_openfold3_input(
+            fasta, "cx", tmp_path / "of3_out",
+            main_a3m_paths=[a3m_a, a3m_b],
+            spec_path=spec, on_unsupported="error",
+        )
+
+    chai_spec = importlib.util.spec_from_file_location("make_chai1_input", repo / "bin" / "fold" / "make_chai1_input.py")
+    chai_mod = importlib.util.module_from_spec(chai_spec)
+    chai_spec.loader.exec_module(chai_mod)
+    with pytest.raises(ValueError, match="intra-protein covalent bond"):
+        chai_mod.make_chai1_input(fasta, spec, on_unsupported="error")

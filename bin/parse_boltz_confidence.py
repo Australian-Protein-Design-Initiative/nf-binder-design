@@ -146,10 +146,19 @@ def main():
     with open(args.json, "r") as f:
         conf_data = json.load(f)
 
-    # Flatten the nested dictionaries from the JSON data
-    df_flat = pd.json_normalize(conf_data, sep="_")
-
     binders = {c.strip() for c in str(args.binder_chain or "").split(",") if c.strip()}
+
+    # Build a fixed metric schema so collectFile(keepHeader: true, skip: 1) never
+    # shifts columns when samples have different chain counts or optional metrics.
+    # Drop legacy A-B ipsae_min when --binder-chain is set so merge_fold_scores.py
+    # can never promote a target-target A-B score as the binder score.
+    scalar_conf = {
+        k: v
+        for k, v in conf_data.items()
+        if not isinstance(v, (dict, list))
+        and not (binders and k in ("ipsae_min", "ipsae_binder_target", "ipsae_target_binder"))
+    }
+    df_flat = pd.DataFrame([scalar_conf])
 
     # Merge IPSAE data if provided
     if args.merge_ipsae:
@@ -236,33 +245,71 @@ def main():
             except Exception as e:  # a readable structure with an unreadable PAE is not fatal
                 print(f"Warning: could not read PAE from {pae_path}: {e}", file=sys.stderr)
 
-    # Add the metadata columns to the beginning of the DataFrame
+    # Enforce a fixed column order for all metric columns so concatenated per-sample
+    # TSVs stay aligned even when some samples lack optional metrics (e.g. ipsae2, pae).
+    fixed_metrics = [
+        "confidence_score",
+        "ptm",
+        "iptm",
+        "ligand_iptm",
+        "protein_iptm",
+        "complex_plddt",
+        "complex_iplddt",
+        "complex_pde",
+        "complex_ipde",
+        "pae",
+        "ipSAE_min",
+        "ipSAE_d0chn",
+        "ipSAE_d0dom",
+        "pDockQ",
+        "pDockQ2",
+        "LIS",
+        "iptm_binder",
+        "ipsae2",
+    ]
+    if not binders and "ipsae_min" in df_flat.columns:
+        fixed_metrics.append("ipsae_min")
+    for col in fixed_metrics:
+        if col not in df_flat.columns:
+            df_flat[col] = ""
+
+    meta_cols = ["id"]
     df_flat.insert(0, "id", args.id)
     insert_at = 1
     if args.target:
         df_flat.insert(insert_at, "target", args.target)
+        meta_cols.append("target")
         insert_at += 1
     if args.binder:
         df_flat.insert(insert_at, "binder", args.binder)
+        meta_cols.append("binder")
         insert_at += 1
     if args.model is not None:
         df_flat.insert(insert_at, "model", args.model)
+        meta_cols.append("model")
         insert_at += 1
     if args.seed is not None:
         df_flat.insert(insert_at, "seed", args.seed)
+        meta_cols.append("seed")
         insert_at += 1
     if args.batch:
         df_flat.insert(insert_at, "batch", args.batch)
+        meta_cols.append("batch")
         insert_at += 1
     if args.msa_depth:
         df_flat.insert(insert_at, "msa_depth", args.msa_depth)
+        meta_cols.append("msa_depth")
         insert_at += 1
     if args.original_file:
         df_flat.insert(insert_at, "original_file", args.original_file)
+        meta_cols.append("original_file")
         insert_at += 1
     if args.predictions_file:
         df_flat.insert(insert_at, "predictions_file", args.predictions_file)
+        meta_cols.append("predictions_file")
         insert_at += 1
+
+    df_flat = df_flat[meta_cols + fixed_metrics]
 
     # Write the flattened data to stdout as a TSV
     df_flat.to_csv(sys.stdout, sep="\t", index=False, lineterminator="\n")

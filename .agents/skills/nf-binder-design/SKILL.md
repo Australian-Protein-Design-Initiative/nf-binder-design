@@ -116,7 +116,7 @@ Add `--do_foldseek` to `rfd`, `rfd3`, `rfd4_proteina`, `bindcraft`, `bc2`, or `b
 
 ### Refold scoring (`--refold_with`)
 
-Every design workflow - `rfd`, `rfd_partial`, `rfd3`, `rfd4_proteina`, `bindcraft`, `germinal`, and `inverse_fold` - takes `--refold_with`, which folds selected designs again with one or more independent predictors. For the backbone-design workflows it is a held-out second opinion **in addition to** each workflow's own cofold (AF2 initial guess in `rfd`/`rfd_partial`, RF3 in `rfd3`, BindCraft's and Germinal's own AF2 passes), not a replacement for it; that first cofold's scores are what the refold selects on. Off by default.
+Shared `REFOLD` (`--refold_with`) is supported in `rfd`, `rfd_partial`, `rfd3`, `rfd4_proteina`, `bindcraft`, and `germinal`, folding selected designs again with one or more independent predictors (`inverse_fold` uses its own fold step; `bc2` and `boltzgen` reject `--refold_with` until wired). For the backbone-design workflows it is a held-out second opinion **in addition to** each workflow's own cofold (AF2 initial guess in `rfd`/`rfd_partial`, RF3 in `rfd3`, BindCraft's and Germinal's own AF2 passes), not a replacement for it; that first cofold's scores are what the refold selects on. Off by default.
 
 `rfd4_proteina` is the exception: it co-designs sequence and structure in one pass and has no cofold, so the refold is the only held-out validation. Selection still has scores to read -- RFD4-Proteina's own inline metrics, prefixed `rfd4_`, which every design carries by default -- so `--refold_filter 'rfd4_ppi_pass>=1'` and `--refold_sort_by='-rfd4_oracle_ppi_overall_iptm'` work with no `--rfd4_filters` set. With `--rfd4_metrics_tags false` there are no inline metrics and only `--rfd4_filters` scores and `--refold_max` apply. See `references/rfd4-proteina-workflow.md`.
 
@@ -132,7 +132,7 @@ Every design workflow - `rfd`, `rfd_partial`, `rfd3`, `rfd4_proteina`, `bindcraf
 | `--refold_drop_unsupported_entities` | Allow engines that cannot model non-protein entities or covalent bonds (`af2`/`af2_mono`, or `openfold3` for multi-CCD glycans/covalent bonds) to drop them instead of failing; records dropped chains in `refold_dropped_chains` |
 | `--refold_templates` / `--refold_target_msa` / `--refold_create_target_msa` | Target template structures, precomputed A3M (single-chain targets only), or MSA search. Unprefixed fold-stack names are rejected in design workflows |
 
-Multi-entity folding-spec support across engines: `esmfold2`, `esmfold2_fast`, `af3`, `protenix`, `boltz`, `rf3`, `chai1`, and `openfold3` consume `refold_spec.json` (or `fold_spec.json` in `fold`/`fold_pulldown`), whereas `af2` and `af2_mono` fold protein chains only. See `references/fold-stack.md` for the per-engine capability table.
+Multi-entity folding-spec support across engines: `esmfold2`, `esmfold2_fast`, `af3`, `protenix`, `boltz`, `rf3`, `chai1`, and `openfold3` consume `refold_spec.json` (`fold_spec.json` in `fold`, `fold_pulldown_spec.json` in `fold_pulldown`), whereas `af2` and `af2_mono` fold protein chains only. See `references/fold-stack.md` for the per-engine capability table.
 
 Sampling and aggregation, shared with `fold` / `fold_pulldown`:
 
@@ -140,7 +140,7 @@ Sampling and aggregation, shared with `fold` / `fold_pulldown`:
 |------|---------|---------|
 | `--refold_n_predictions` | 5 | Structures per design per engine, as N independent seeds (42, 43, ...) of one sample each. Engines accepting a seed list (`esmfold2`, `esmfold2_fast`, `openfold3`, `protenix`, `af3`) run all seeds in one job. AF2 emits 5 trained models per run, so `--refold_af2_keep_models` sets the run count |
 | `--refold_<engine>_batch_size` | 1 | Samples per fold job for that engine (`--refold_boltz_batch_size`, `--refold_rf3_batch_size`, `--refold_protenix_batch_size`, ...). `--refold_n_predictions 6 --refold_boltz_batch_size 3` is 2 seeds of 3 samples |
-| `--refold_fold_seed_list` | `true` | Pass the full seed list to engines supporting multi-seed invocation (`esmfold2`, `esmfold2_fast`, `openfold3`, `protenix`, `af3`), saving repeated model loads. Boltz and RF3 run one job per seed regardless. `false` disables grouping everywhere |
+| `--refold_fold_seed_list` | `true` | Pass the full seed list to engines supporting multi-seed invocation (`esmfold2`, `esmfold2_fast`, `openfold3`, `protenix`, `af3`), saving repeated model loads (AF3 groups auto-generated seed ranges; explicit `--refold_af3_seeds` lists run per seed). Boltz and RF3 run one job per seed regardless. `false` disables grouping everywhere |
 | `--refold_structure_stat` | `selected` | How structural and interface columns reduce across samples. `selected` takes them all from the top sample ranked by `--refold_consensus_metric` so they describe a single structure; `min`/`mean`/`max`/`first` apply per column. Confidence columns get direct aggregates (`_max`, `_mean`, `n`) |
 | `--refold_consensus_metric` | `ipsae` | Metric (`ipsae`, `ipsae2`, or `iptm`) that ranks samples for `selected` and builds `consensus_z` |
 | `--refold_metrics` | `iptm_max,iptm_mean,iptm_binder_max,iptm_binder_mean,ipsae_max,ipsae_mean,ipsae2_max,ipsae2_mean,plddt_max,plddt_mean,ptm_max,pae_mean,n` | Summary metrics added to `combined_scores.tsv` |

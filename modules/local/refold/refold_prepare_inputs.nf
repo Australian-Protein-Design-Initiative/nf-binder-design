@@ -77,7 +77,7 @@ process REFOLD_PREPARE_INPUTS {
     // has to survive because that is how the structure's format is recognised.
     def links = [ids, design_files].transpose().collect { id, design ->
         def name = design.name
-        def ext = ['.cif.gz', '.pdb.gz', '.cif', '.pdb'].find { name.endsWith(it) } ?: ''
+        def ext = ['.cif.gz', '.mmcif.gz', '.pdb.gz', '.cif', '.mmcif', '.pdb'].find { name.endsWith(it) } ?: ''
         "ln -s '../${design}' 'designs/${id}${ext}'"
     }.join('\n    ')
     def b_list = (binder_chains instanceof List) ? binder_chains : [binder_chains.toString()]

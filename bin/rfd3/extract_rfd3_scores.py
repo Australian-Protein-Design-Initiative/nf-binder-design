@@ -66,50 +66,104 @@ def extract_rfdiffusion3(json_path: Path) -> dict[str, Any]:
     return row
 
 
-def _chain_ptm_indices_for_target_binder(
+def _parse_chain_list(raw: Optional[str]) -> list[str]:
+    if not raw:
+        return []
+    return [c.strip() for c in str(raw).split(",") if c.strip()]
+
+
+def _resolve_chain_axis(
+    data: dict[str, Any],
+    n_chains: int,
+    json_path: Optional[Path] = None,
+) -> Optional[list[str]]:
+    """Resolve the chain ID order for chain_ptm / chain_pair_* matrices, normalizing unique _<n> suffixes."""
+    raw_ids = data.get("chain_ids")
+    if not (isinstance(raw_ids, list) and len(raw_ids) == n_chains) and json_path is not None:
+        # Sibling full confidences JSON carries token_chain_ids in matrix order.
+        name = json_path.name
+        if name.endswith("_summary_confidences.json"):
+            full_path = json_path.with_name(name.replace("_summary_confidences.json", "_confidences.json"))
+            if full_path.exists():
+                try:
+                    full_data = json.loads(full_path.read_text())
+                    tchains = full_data.get("token_chain_ids")
+                    if isinstance(tchains, list):
+                        uniq = list(dict.fromkeys(str(c).strip() for c in tchains if str(c).strip()))
+                        if len(uniq) == n_chains:
+                            raw_ids = uniq
+                except (OSError, ValueError):
+                    pass
+    if not (isinstance(raw_ids, list) and len(raw_ids) == n_chains):
+        return None
+    cleaned = [str(x).strip() for x in raw_ids]
+    stripped = [re.sub(r"_\d+$", "", c) for c in cleaned]
+    if len(set(stripped)) == len(stripped):
+        return stripped
+    return cleaned
+
+
+def _chain_indices_for_target_binder(
     data: dict[str, Any],
     chain_ptm: list,
     target_chain: Optional[str],
     binder_chain: Optional[str],
-) -> tuple[Optional[int], Optional[int]]:
-    """Map target/binder chain IDs to chain_ptm indices (two-chain models)."""
-    if not target_chain or not binder_chain or len(chain_ptm) < 2:
-        return None, None
-    tc = target_chain.split(",")[0].strip()
-    bc = binder_chain.split(",")[0].strip()
-    cids = data.get("chain_ids")
-    if isinstance(cids, list) and len(cids) == len(chain_ptm):
+    json_path: Optional[Path] = None,
+) -> tuple[list[int], list[int], bool]:
+    """Map target and binder chain IDs to matrix indices.
 
-        def find_idx(ch: str) -> Optional[int]:
-            for i, x in enumerate(cids):
-                if str(x).strip() == ch:
-                    return i
-            return None
+    Returns (target_indices, binder_indices, explicit_requested).
+    When target/binder chains are explicitly requested but cannot be mapped
+    unambiguously onto the prediction's chain axis, returns ([], [], True) so
+    callers emit None rather than misreporting a target-target pair.
+    """
+    t_chains = _parse_chain_list(target_chain)
+    b_chains = _parse_chain_list(binder_chain)
+    if not t_chains or not b_chains:
+        return [], [], False
+    if len(chain_ptm) < 2:
+        return [], [], True
 
-        it, ib = find_idx(tc), find_idx(bc)
-        if it is not None and ib is not None:
-            return it, ib
-    order = sorted([tc, bc])
-    try:
-        return order.index(tc), order.index(bc)
-    except ValueError:
-        return None, None
+    axis = _resolve_chain_axis(data, len(chain_ptm), json_path=json_path)
+    if axis is None:
+        # Without chain_ids metadata, only a two-chain complex with both chains named
+        # can be ordered alphabetically; multi-chain matrices are ambiguous.
+        all_req = list(dict.fromkeys(t_chains + b_chains))
+        if len(all_req) == len(chain_ptm) == 2:
+            axis = sorted(all_req)
+        else:
+            return [], [], True
+
+    idx_by_id = {cid: i for i, cid in enumerate(axis)}
+    t_idx = [idx_by_id[c] for c in t_chains if c in idx_by_id]
+    b_idx = [idx_by_id[c] for c in b_chains if c in idx_by_id]
+    if not t_idx or not b_idx:
+        return [], [], True
+    return t_idx, b_idx, True
 
 
 def _pair_metric_for_binder_target(
     matrix: list[list[Any]],
-    it: Optional[int],
-    ib: Optional[int],
+    t_indices: list[int],
+    b_indices: list[int],
+    explicit_requested: bool,
 ) -> Optional[float]:
-    """Return binder-target off-diagonal metric (preferring min across (it, ib)/(ib, it)), else first off-diagonal."""
-    if it is not None and ib is not None and it != ib:
+    """Return min off-diagonal metric across all (target, binder) chain pairs.
+
+    Never falls back to an arbitrary off-diagonal (which can be target-target)
+    when target/binder chains were explicitly specified.
+    """
+    if explicit_requested:
         vals = []
-        if it < len(matrix) and ib < len(matrix[it]) and matrix[it][ib] is not None:
-            vals.append(float(matrix[it][ib]))
-        if ib < len(matrix) and it < len(matrix[ib]) and matrix[ib][it] is not None:
-            vals.append(float(matrix[ib][it]))
-        if vals:
-            return min(vals)
+        for it in t_indices:
+            for ib in b_indices:
+                if it == ib:
+                    continue
+                if it < len(matrix) and ib < len(matrix[it]) and matrix[it][ib] is not None:
+                    vals.append(float(matrix[it][ib]))
+                if ib < len(matrix) and it < len(matrix[ib]) and matrix[ib][it] is not None:
+                    vals.append(float(matrix[ib][it]))
+        return min(vals) if vals else None
     return _first_off_diagonal_non_null(matrix)
 
 
@@ -139,10 +193,14 @@ def extract_rf3(
     }
 
     chain_ptm = data.get("chain_ptm") or []
-    it, ib = _chain_ptm_indices_for_target_binder(data, chain_ptm, target_chain, binder_chain)
-    if it is not None and ib is not None:
-        row["ptm_target"] = chain_ptm[it] if it < len(chain_ptm) else None
-        row["ptm_binder"] = chain_ptm[ib] if ib < len(chain_ptm) else None
+    t_idx, b_idx, explicit = _chain_indices_for_target_binder(
+        data, chain_ptm, target_chain, binder_chain, json_path=json_path
+    )
+    if explicit:
+        t_vals = [float(chain_ptm[i]) for i in t_idx if i < len(chain_ptm) and chain_ptm[i] is not None]
+        b_vals = [float(chain_ptm[i]) for i in b_idx if i < len(chain_ptm) and chain_ptm[i] is not None]
+        row["ptm_target"] = (sum(t_vals) / len(t_vals)) if t_vals else None
+        row["ptm_binder"] = (sum(b_vals) / len(b_vals)) if b_vals else None
     else:
         row["ptm_target"] = chain_ptm[0] if len(chain_ptm) > 0 else None
         row["ptm_binder"] = chain_ptm[1] if len(chain_ptm) > 1 else None
@@ -154,7 +212,11 @@ def extract_rf3(
         ("chain_pair_pde", "pair_pde"),
     ]:
         matrix = data.get(src_key)
-        row[out_key] = _pair_metric_for_binder_target(matrix, it, ib) if isinstance(matrix, list) else None
+        row[out_key] = (
+            _pair_metric_for_binder_target(matrix, t_idx, b_idx, explicit)
+            if isinstance(matrix, list)
+            else None
+        )
 
     row["plddt"] = data.get("overall_plddt")
     row["overall_pde"] = data.get("overall_pde")

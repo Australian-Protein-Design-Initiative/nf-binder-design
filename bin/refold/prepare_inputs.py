@@ -246,12 +246,26 @@ def openfold3_spec_unsupported_details(spec_path: Path) -> tuple:
             for cid in (c1, c2):
                 if cid in nuc_ids and cid not in dropped:
                     dropped.append(cid)
+        else:
+            reasons.append(f"polymer covalent bond {c1}--{c2}")
     return reasons, dropped
 
 
-def openfold3_spec_unsupported_reasons(spec_path: Path) -> List[str]:
-    """Return reasons OpenFold3 cannot carry `spec_path` (multi-CCD or covalent ligands)."""
-    reasons, _ = openfold3_spec_unsupported_details(spec_path)
+def spec_protein_only_unsupported_features(spec_path: Path) -> List[str]:
+    """Return PTM / covalent-bond feature descriptions in `spec_path` unsupported by protein-only engines (AF2)."""
+    if not spec_path.exists() or spec_path.stat().st_size == 0:
+        return []
+    data = json.loads(spec_path.read_text())
+    reasons: List[str] = []
+    for item in data.get("sequences", []) or []:
+        prot = item.get("protein")
+        if prot and prot.get("modifications"):
+            ids = prot.get("id")
+            ids_str = ids if isinstance(ids, str) else ",".join(ids or [])
+            reasons.append(f"PTM modification(s) on chain {ids_str}")
+    bonds = data.get("bondedAtomPairs") or []
+    if bonds:
+        reasons.append(f"{len(bonds)} covalent bond(s)")
     return reasons
 
 
@@ -450,11 +464,43 @@ def main() -> int:
         else [e for e in args.entities_missing_from.split(",") if e]
     )
     spec_path = Path(args.spec) if args.spec else None
-    spec_extra_chains = (
-        [c for c in spec_non_protein_chains(spec_path) if c not in binder_chains and c not in target_chains]
-        if spec_path is not None
-        else []
-    )
+    spec_non_prot = spec_non_protein_chains(spec_path) if spec_path is not None else []
+    spec_non_prot_set = set(spec_non_prot)
+    present_prot = {c for v in sequences.values() for c in v["targets"]}
+    # Inspect all chain IDs present in the design structures (including non-protein
+    # HETATM chains) so real non-protein PDB chains without a spec still flow through
+    # --on-unsupported, while typos / truly absent chains fail immediately.
+    import gzip as _gzip
+    from Bio.PDB import MMCIFParser as _MMCIFParser, PDBParser as _PDBParser
+
+    struct_chain_ids = set()
+    for p in structures:
+        lower = p.name.lower()
+        is_cif = lower.endswith(".cif") or lower.endswith(".cif.gz") or lower.endswith(".mmcif") or lower.endswith(".mmcif.gz")
+        opener = _gzip.open if lower.endswith(".gz") else open
+        try:
+            with opener(p, "rt") as fh:
+                st = (_MMCIFParser(QUIET=True) if is_cif else _PDBParser(QUIET=True)).get_structure("s", fh)
+            for ch in st[0]:
+                struct_chain_ids.add(ch.get_id())
+        except Exception:
+            pass
+    absent_requested = [
+        c for c in target_chains
+        if c not in present_prot
+        and c not in spec_non_prot_set
+        and (c not in struct_chain_ids or spec_path is not None)
+    ]
+    if absent_requested:
+        raise SystemExit(
+            f"ERROR: requested target chain(s) {','.join(absent_requested)} were not found "
+            "in any design structure (as protein) or in the folding spec (as nucleic acid/ligand/ion). "
+            "Check --refold_target_chain for typos or missing chains."
+        )
+
+    spec_extra_chains = [
+        c for c in spec_non_prot if c not in binder_chains and c not in target_chains
+    ]
     # Gate all non-protein entities present in the spec, even when not listed in
     # --target-chain (e.g. RFD3 ligands like ZN/ATP that are outside the polymer contig).
     gated_target_chains = target_chains + spec_extra_chains
@@ -465,6 +511,26 @@ def main() -> int:
         args.on_unsupported,
         entities_missing_from,
     )
+
+    if entities_missing_from and spec_path is not None:
+        prot_only_reasons = spec_protein_only_unsupported_features(spec_path)
+        if prot_only_reasons:
+            where = f" with {', '.join(entities_missing_from)}"
+            if args.on_unsupported == "error":
+                raise SystemExit(
+                    f"ERROR: refold spec contains feature(s) that cannot be carried{where}: "
+                    f"{'; '.join(prot_only_reasons)}. Pass --refold_drop_unsupported_entities "
+                    "to fold without them anyway."
+                )
+            logging.warning(
+                "refold spec contains feature(s) dropped%s: %s",
+                where,
+                "; ".join(prot_only_reasons),
+            )
+            for reason in prot_only_reasons:
+                tag = "PTMs" if reason.startswith("PTM") else "bonds"
+                if tag not in dropped_chains:
+                    dropped_chains.append(tag)
 
     spec_limited = [e for e in args.spec_limited_engines.split(",") if e]
     if "openfold3" in spec_limited and spec_path is not None:

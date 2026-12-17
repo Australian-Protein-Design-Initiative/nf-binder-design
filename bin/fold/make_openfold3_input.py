@@ -117,7 +117,12 @@ def make_openfold3_input(
                 covalent_ligand_ids.add(bond.chain_id2)
             if k1 in ("dna", "rna") or k2 in ("dna", "rna"):
                 covalent_nuc_bonds.append(bond)
-        if multi_ccd_ids or covalent_ligand_ids or covalent_nuc_bonds:
+        covalent_poly_bonds = [
+            b for b in overlay.bonds
+            if carried_kinds.get(b.chain_id1) not in ("ligand", "dna", "rna")
+            and carried_kinds.get(b.chain_id2) not in ("ligand", "dna", "rna")
+        ]
+        if multi_ccd_ids or covalent_ligand_ids or covalent_nuc_bonds or covalent_poly_bonds:
             reasons = []
             if multi_ccd_ids:
                 details = [
@@ -132,6 +137,8 @@ def make_openfold3_input(
                 )
             if covalent_nuc_bonds:
                 reasons.append(f"{len(covalent_nuc_bonds)} nucleic-acid covalent bond(s)")
+            if covalent_poly_bonds:
+                reasons.append(f"{len(covalent_poly_bonds)} polymer covalent bond(s)")
             msg = (
                 "OpenFold3 cannot represent " + "; ".join(reasons)
                 + ". Pass --drop_unsupported_entities (or --refold_drop_unsupported_entities) "
@@ -140,11 +147,6 @@ def make_openfold3_input(
             if on_unsupported == "error":
                 raise ValueError(msg)
             log.warning("%s (dropping unsupported entities/bonds)", msg)
-        elif overlay.bonds:
-            log.info(
-                "OpenFold3 query JSON does not encode %d polymer crosslink(s); omitting bonds",
-                len(overlay.bonds),
-            )
 
     n = len(sequences)
     main = _match_per_chain(main_a3m_paths, n, "--a3m")

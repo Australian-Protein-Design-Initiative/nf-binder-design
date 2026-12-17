@@ -114,6 +114,17 @@ def resolve_chains(
     cid: str,
 ) -> Tuple[List[str], str]:
     """Return (binder chain ids present, target chain id) for one complex."""
+    if len(set(binder_chains)) != len(binder_chains):
+        raise ValueError(f"{cid}: duplicate chain(s) in binder_chains: {','.join(binder_chains)}")
+    if target_chains and target_chains != ["auto"]:
+        if len(set(target_chains)) != len(target_chains):
+            raise ValueError(f"{cid}: duplicate chain(s) in target_chains: {','.join(target_chains)}")
+        overlap = sorted(set(binder_chains) & set(target_chains))
+        if overlap:
+            raise ValueError(
+                f"{cid}: chain(s) {','.join(overlap)} appear in both binder_chains and target_chains"
+            )
+
     present_binders = [c for c in binder_chains if c in chains]
     missing = [c for c in binder_chains if c not in chains]
     if missing:

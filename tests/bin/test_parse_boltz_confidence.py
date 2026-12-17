@@ -97,7 +97,7 @@ def test_merge_ipsae_no_min_row_is_harmless(tmp_path):
     )
     out = _run(["--json", str(j), "--id", "cx", "--merge-ipsae", str(ipsae)]).stdout
     r = _rows(out)[0]
-    assert "ipSAE_min" not in r
+    assert r["ipSAE_min"] == ""
 
 
 if __name__ == "__main__":
@@ -191,3 +191,58 @@ def test_missing_binder_chain_does_not_fall_back_to_target_target_pair(tmp_path)
     ]).stdout
     row = _rows(out)[0]
     assert "ipSAE_min" not in row or row["ipSAE_min"] == ""
+
+
+def test_legacy_json_ipsae_min_not_reintroduced_after_merge_fold_scores(tmp_path):
+    j = tmp_path / "confidence.json"
+    j.write_text(json.dumps({"confidence_score": 0.8, "ipsae_min": 0.91}))
+    pairs = tmp_path / "pairs.tsv"
+    pairs.write_text("Chn1\tChn2\tType\tipSAE\nA\tB\tmin\t0.91\n")
+    scores_tsv = tmp_path / "scores.tsv"
+    out = _run([
+        "--id", "example", "--binder-chain", "C",
+        "--json", str(j), "--merge-ipsae", str(pairs),
+    ]).stdout
+    scores_tsv.write_text(out)
+    merged = subprocess.run(
+        [sys.executable, str(BIN / "fold" / "merge_fold_scores.py"), "--input", str(scores_tsv)],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    row = _rows(merged)[0]
+    assert row["ipsae"] == ""
+
+
+def test_fixed_column_alignment_across_mixed_chain_counts_and_missing_ipsae2(tmp_path):
+    import numpy as np
+
+    j1 = tmp_path / "c1.json"
+    j1.write_text(json.dumps({
+        "confidence_score": 0.8,
+        "pair_chains_iptm": {"0": {"0": 0.9, "1": 0.5}, "1": {"0": 0.5, "1": 0.9}},
+    }))
+    j2 = tmp_path / "c2.json"
+    j2.write_text(json.dumps({
+        "confidence_score": 0.7,
+        "pair_chains_iptm": {
+            "0": {"0": 0.9, "1": 0.8, "2": 0.4},
+            "1": {"0": 0.8, "1": 0.9, "2": 0.3},
+            "2": {"0": 0.4, "1": 0.3, "2": 0.9},
+        },
+    }))
+    pae = tmp_path / "pae.npz"
+    np.savez(pae, pae=np.array([[1.0, 4.0], [4.0, 1.0]]))
+    ipsae2 = tmp_path / "ipsae2.tsv"
+    ipsae2.write_text("chn1\tchn2\tmol1\tmol2\tipsae\nA\tB\tprot\tprot\t0.65\n")
+
+    t1 = _run(["--id", "d1", "--model", "0", "--json", str(j1), "--binder-chain", "B", "--ipsae2-tsv", str(ipsae2), "--pae-npz", str(pae)]).stdout
+    t2 = _run(["--id", "d2", "--model", "0", "--json", str(j2), "--binder-chain", "C", "--pae-npz", str(pae)]).stdout
+
+    # Simulate Nextflow collectFile(keepHeader: true, skip: 1) in both row orders.
+    h1, r1 = t1.splitlines()[0], t1.splitlines()[1]
+    h2, r2 = t2.splitlines()[0], t2.splitlines()[1]
+    assert h1 == h2
+    for combined in (f"{h1}\n{r1}\n{r2}\n", f"{h2}\n{r2}\n{r1}\n"):
+        rows = {r["id"]: r for r in _rows(combined)}
+        assert float(rows["d1"]["ipsae2"]) == pytest.approx(0.65)
+        assert rows["d2"]["ipsae2"] == ""
+        assert float(rows["d2"]["pae"]) == pytest.approx(2.5)

@@ -145,3 +145,7 @@ def test_supplied_target_colliding_with_a_complex_stem_is_rejected(tmp_path):
 def test_multichain_target_chains_resolved_and_emitted():
     chains = {"A": BINDER, "B": TARGET, "C": "MKTAYIAKQR"}
     assert cs.resolve_chains(chains, ["A"], ["B", "C"], [], "c1") == (["A"], "B,C")
+    with pytest.raises(ValueError, match="both binder_chains and target_chains"):
+        cs.resolve_chains(chains, ["A"], ["A", "B"], [], "c1")
+    with pytest.raises(ValueError, match="duplicate"):
+        cs.resolve_chains(chains, ["A", "A"], ["B"], [], "c1")

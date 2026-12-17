@@ -9,7 +9,7 @@ process FOLD_STRUCTURE_TO_FASTA {
 
     container 'ghcr.io/australian-protein-design-initiative/containers/nf-binder-design-utils:0.1.8'
 
-    publishDir path: "${params.outdir}/fold/input", mode: 'copy'
+    publishDir path: "${params.outdir}/${params.fold_publish_dir ?: 'fold'}/input", mode: 'copy'
 
     input:
     path structure

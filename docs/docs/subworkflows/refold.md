@@ -93,10 +93,10 @@ All candidate designs evaluated for refolding are logged in
 
 ## Binder chain identification
 
-`--refold_binder_chain` and `--refold_target_chain` apply specifically to
-`--method bindcraft` and `--method germinal` (defaults: binder `B`, target `A`).
-`rfd3` and `rfd4_proteina` infer chains from contig specifications, whereas `rfd`
-and `rfd_partial` identify chains from AF2 initial guess complexes.
+`--refold_binder_chain` and `--refold_target_chain` override chain roles in any
+refold-enabled workflow. Defaults are binder `B` and target `A` in `bindcraft`
+and `germinal`, inferred from contigs in `rfd3` and `rfd4_proteina`, and inferred
+from AF2 initial guess complexes in `rfd` and `rfd_partial`.
 
 `--refold_target_chain` takes a comma-separated list, so a design built against a
 multi-chain target is refolded against all of it:
@@ -121,12 +121,13 @@ refolded. A chain cannot be named as both target and binder.
 
 ## Multi-chain targets
 
-Each target polymer chain is searched for its own MSA once per run and shared
-across all designs. The refolded complex lists target chains first, in the order
-specified, followed by binder chains in design order: a three-chain target with
-a single-chain binder yields target chains `A`, `B`, `C` and binder chain `D`.
-Interface metrics, DockQ, and pose RMSD evaluate the binder chains against the
-remaining chains.
+When `--refold_create_target_msa` is enabled (both target and binder MSA searches
+default to `false`), each target protein chain is searched for its own MSA once
+per run and shared across all designs. The refolded complex lists target chains
+first, in the order specified, followed by binder chains in design order: a
+three-chain target with a single-chain binder yields target chains `A`, `B`, `C`
+and binder chain `D`. Interface metrics, DockQ, and pose RMSD evaluate the binder
+chains against the remaining chains.
 
 ## Multi-chain binders
 
@@ -149,8 +150,9 @@ Downstream scoring treats all binder chains as a single group:
 A design missing any named binder chain is skipped so positional chain
 numbering stays aligned across designs.
 
-Target chains are paired with each other in the MSA as in `--method fold`; the
-binder remains query-only unless `--refold_create_binder_msa` is enabled.
+When `--refold_create_target_msa` is enabled, target chains are paired with each
+other in the MSA as in `--method fold`; the binder remains single-sequence unless
+`--refold_create_binder_msa` is enabled.
 
 ### Non-protein entities
 

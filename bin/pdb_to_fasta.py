@@ -19,7 +19,7 @@ from Bio.PDB import MMCIFParser, PDBParser
 from Bio.PDB.Polypeptide import protein_letters_3to1, protein_letters_3to1_extended, is_aa
 
 _SKIP_NAMES = frozenset({"empty.cif", "empty"})
-_STRUCTURE_GLOBS = ("*.pdb", "*.cif", "*.pdb.gz", "*.cif.gz")
+_STRUCTURE_GLOBS = ("*.pdb", "*.cif", "*.mmcif", "*.pdb.gz", "*.cif.gz", "*.mmcif.gz")
 
 # is_aa() says no to UNK, so without this an unknown residue would vanish from the
 # sequence instead of taking a position in it, shifting every residue after it.

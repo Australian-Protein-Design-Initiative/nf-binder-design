@@ -73,7 +73,11 @@ def _rebuild_reason(st: gemmi.Structure) -> Optional[str]:
 
 
 def _copy_uncompressed(in_path: Path, out_path: Path) -> None:
-    if in_path.name.endswith(".gz"):
+    lower = in_path.name.lower()
+    if lower.endswith(".bcif") or lower.endswith(".bcif.gz"):
+        st = gemmi.read_structure(str(in_path))
+        st.make_mmcif_document().write_file(str(out_path))
+    elif lower.endswith(".gz"):
         with gzip.open(in_path, "rb") as src, open(out_path, "wb") as dst:
             shutil.copyfileobj(src, dst)
     elif in_path.resolve() != out_path.resolve():

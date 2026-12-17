@@ -235,7 +235,7 @@ needs only `--binder_chains`. Pass `--target_chains` explicitly when a complex
 has more than two chains (use a comma-separated list such as `A,C,D` for a
 multi-chain target assembly).
 
-`--target_chains auto` resolves a single target chain per complex by sequence
+`--target_chains auto` (requires FASTA `--targets`) resolves a single target chain per complex by sequence
 alignment against `--targets` (useful for mixed-source complexes with varying
 chain IDs). Selected chains are logged per complex, and matches below 50%
 identity emit a warning.
@@ -247,7 +247,7 @@ identity emit a warning.
     contain more than one distinct target assembly, the run stops; pass
     `--targets` explicitly to specify the target(s). When `--targets` is
     omitted and `--complex_structures` are mmCIF files, a folding specification
-    (`fold_spec.json`) is extracted automatically from the first complex so
+    (`fold_pulldown/input/fold_pulldown_spec.json`) is extracted automatically from the first complex so
     non-protein entities and covalent bonds are included by spec-capable
     engines (controlled by `--bonds_from` and `--drop_unsupported_entities`).
 

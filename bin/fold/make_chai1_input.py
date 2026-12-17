@@ -242,10 +242,20 @@ def make_chai1_input(
     # not trained on intra-chain bonds, and upstream says so.
     intra: Dict[str, List[Tuple[int, str, int, str]]] = {}
     inter: List[SpecBond] = []
+    dropped: List[str] = []
     for bond in overlay.bonds:
         if bond.chain_id1 == bond.chain_id2:
             if bond.chain_id1 in protein_sequences:
-                log.info("chain %s: dropping an intra-chain bond Chai-1 has no input for", bond.chain_id1)
+                msg = (
+                    f"Chai-1 cannot represent intra-protein covalent bond on chain {bond.chain_id1} "
+                    f"({bond.res1}:{bond.atom1}--{bond.res2}:{bond.atom2}). "
+                    "Pass --drop_unsupported_entities (or --refold_drop_unsupported_entities) "
+                    "to drop it and fold the rest."
+                )
+                if on_unsupported == "error":
+                    raise ValueError(msg)
+                log.warning("%s (dropping bond)", msg)
+                dropped.append(f"{bond.chain_id1}:{bond.res1}-{bond.res2}")
                 continue
             intra.setdefault(bond.chain_id1, []).append((bond.res1, bond.atom1, bond.res2, bond.atom2))
         else:
@@ -254,7 +264,6 @@ def make_chai1_input(
     bonded_chains = {b.chain_id1 for b in inter} | {b.chain_id2 for b in inter}
 
     records: List[Tuple[str, str, str]] = []
-    dropped: List[str] = []
     ligand_names: Dict[str, str] = {}
     # Chai-1 assigns chain letters strictly by FASTA record position, not by name=.
     # Track orig_cid -> emitted_cid and glycan DFS old_res -> emitted_res so dropping

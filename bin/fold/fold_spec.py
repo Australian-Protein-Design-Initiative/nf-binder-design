@@ -115,9 +115,12 @@ def sequences_match(a: str, b: str) -> bool:
     return all(x == y or "X" in (x, y) for x, y in zip(au, bu))
 
 
+MIN_SUBSEQUENCE_LEN = 10
+
+
 def find_subsequence_offset(sub: str, full: str) -> Optional[int]:
     """0-based start of `sub` inside longer `full` (`X` wildcards), or None if absent/ambiguous."""
-    if not sub or len(sub) >= len(full):
+    if not sub or len(sub) < MIN_SUBSEQUENCE_LEN or len(sub) >= len(full):
         return None
     hits = [
         i
@@ -153,6 +156,7 @@ def build_overlay(
     spec: dict,
     run_sequences: Sequence[str],
     chain_ids: Sequence[str] = CHAIN_IDS,
+    allow_subsequence_run_ids: Optional[Sequence[str]] = None,
 ) -> Overlay:
     """Express `spec`'s entities and bonds in the lettering of a fold input.
 
@@ -188,7 +192,11 @@ def build_overlay(
             still_unmatched_runs.append((run_id, sequence))
 
     # Pass 2: unique subsequence match (--refold_target_fasta extending a cropped construct).
+    allowed_sub = set(allow_subsequence_run_ids) if allow_subsequence_run_ids is not None else None
     for run_id, sequence in still_unmatched_runs:
+        if allowed_sub is not None and run_id not in allowed_sub:
+            overlay.unmatched_run_chains.append(run_id)
+            continue
         for spec_id, entity in proteins:
             if spec_id in matched:
                 continue

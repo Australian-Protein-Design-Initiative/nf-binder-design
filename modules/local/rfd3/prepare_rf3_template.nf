@@ -19,12 +19,14 @@ process PREPARE_RF3_TEMPLATE {
     """
     set -euo pipefail
 
-    # Resolve contigs: from value (params mode) or from file (config mode)
+    # Resolve contigs and optional requested ligands: from value (params mode) or from file (config mode)
+    ligands=""
     if [[ -n '${esc}' ]]; then
         echo -n '${esc}' > contigs.txt
         contigs=\$(cat contigs.txt)
     elif [[ "${contigs_or_config}" == *.json ]]; then
         contigs=\$(python3 -c "import json; c=json.load(open('${contigs_or_config}')); v=list(c.values())[0] if c else {}; print(v.get('contig',''))")
+        ligands=\$(python3 -c "import json; c=json.load(open('${contigs_or_config}')); v=list(c.values())[0] if c else {}; lig=v.get('ligand',''); print(','.join(lig) if isinstance(lig, list) else (lig or ''))")
     else
         contigs=\$(cat "${contigs_or_config}" | tr -d '\\n' | sed 's#^[[:space:]]*##;s#[[:space:]]*\$##')
     fi
@@ -38,22 +40,33 @@ process PREPARE_RF3_TEMPLATE {
 
     # Step 1: Trim to contigs (skip if no contigs so we keep full structure)
     if [[ -n "\${contigs}" ]]; then
-        python3 ${projectDir}/bin/trim_to_contigs.py "\${work}" "\${contigs}" -o trimmed.pdb
+        lig_args=()
+        if [[ -n "\${ligands}" ]]; then
+            lig_args=(--keep-ligands "\${ligands}")
+        fi
+        python3 ${projectDir}/bin/trim_to_contigs.py "\${work}" "\${contigs}" "\${lig_args[@]}" -o trimmed.pdb
     else
         cp "\${work}" trimmed.pdb
     fi
 
-    # Step 2: Rename chains to target_chain list (single or comma-separated) to match RFD3 polymer order
+    # Step 2: Rename polymer chains to target_chain list (single or comma-separated) to match RFD3 polymer order
     chains=\$(python3 ${projectDir}/bin/rfd3/gemmi_list_chains.py trimmed.pdb || true)
     IFS=',' read -ra src_arr <<< "\$(echo \$chains | tr ' ' ',')"
     IFS=',' read -ra dst_arr <<< "${target_chain}"
     if [[ "\${#dst_arr[@]}" -le 1 ]]; then
         rename_args=""
-        for ch in \$chains; do
-            if [[ "\$ch" != "${target_chain}" ]]; then
-                rename_args="\${rename_args} --rename-chain=\${ch}:${target_chain}"
+        if [[ -n "\${ligands}" ]]; then
+            # Only rename the first (polymer) chain so preserved ligand chains keep distinct IDs
+            if [[ "\${#src_arr[@]}" -ge 1 && "\${src_arr[0]}" != "${target_chain}" ]]; then
+                rename_args="--rename-chain=\${src_arr[0]}:${target_chain}"
             fi
-        done
+        else
+            for ch in \$chains; do
+                if [[ "\$ch" != "${target_chain}" ]]; then
+                    rename_args="\${rename_args} --rename-chain=\${ch}:${target_chain}"
+                fi
+            done
+        fi
         if [[ -n "\${rename_args}" ]]; then
             gemmi convert trimmed.pdb template_rf3.pdb \${rename_args}
         else

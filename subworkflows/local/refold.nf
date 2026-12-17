@@ -121,14 +121,26 @@ workflow REFOLD {
     // --refold_bonds_from names the structure the designs were built from; --input_pdb
     // is it for every workflow that takes one. Nothing to inherit from is allowed - the
     // design's own _struct_conn is then taken as it stands.
-    def raw_bonds_from = params.refold_bonds_from ?: (params.containsKey('input_pdb') ? params.input_pdb : false)
-    def resolved_bonds_from = raw_bonds_from ? file(raw_bonds_from, checkIfExists: true) : null
-    def single_bonds_from = (resolved_bonds_from instanceof List)
-        ? null
-        : (resolved_bonds_from && !resolved_bonds_from.isDirectory() ? resolved_bonds_from : null)
-    def ch_bonds_from = single_bonds_from
-        ? Channel.value(single_bonds_from)
-        : ch_default_bonds_from
+    def ch_bonds_from
+    if (params.refold_bonds_from) {
+        def explicit_bf = file(params.refold_bonds_from, checkIfExists: true)
+        if ((explicit_bf instanceof List) || explicit_bf.isDirectory()) {
+            error("refold: --refold_bonds_from must point to a single structure file, got: ${params.refold_bonds_from}")
+        }
+        ch_bonds_from = Channel.value(explicit_bf)
+    }
+    else {
+        def fallback_bf = null
+        if (params.containsKey('input_pdb') && params.input_pdb) {
+            def cand = file(params.input_pdb, checkIfExists: true)
+            if (!(cand instanceof List) && !cand.isDirectory()) {
+                fallback_bf = cand
+            }
+        }
+        ch_bonds_from = ch_default_bonds_from.map { f ->
+            (f.name == 'no_refold_bonds.cif' && fallback_bf != null) ? fallback_bf : f
+        }
+    }
 
     REFOLD_SPEC(
         ch_refold_inputs

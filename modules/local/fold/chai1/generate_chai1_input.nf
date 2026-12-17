@@ -21,6 +21,7 @@ process GENERATE_CHAI1_INPUT {
 
     output:
     tuple val(meta), path(fasta), path(a3ms), path('chai_input.fasta'), path('chai_bonds.restraints'), path('chai_ligand_names.json'), emit: with_entities
+    path('chai_dropped_chains.txt'), emit: dropped
 
     script:
     def drop_unsupported = foldParams(params, 'drop_unsupported_entities') ? 'drop' : 'error'
@@ -40,6 +41,6 @@ process GENERATE_CHAI1_INPUT {
 
     # run_chai1.py treats both as optional, but Nextflow needs every declared output
     # to exist whether or not the spec held bonds or CCD ligands.
-    touch chai_bonds.restraints chai_ligand_names.json
+    touch chai_bonds.restraints chai_ligand_names.json chai_dropped_chains.txt
     """
 }

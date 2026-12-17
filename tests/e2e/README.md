@@ -13,6 +13,7 @@ Each `<case>/` directory contains:
 |---|---|---|
 | `1lat_dna_multichain` | Homodimer (`A,B`) + dsDNA (`C,D`) + `ZN` (`E..H`) + 2-chain binder | `rfd4_proteina`, `rfd3`; default `esmfold2,esmfold2_fast,af3,protenix,openfold3` |
 | `6xng_glyco` | 3-chain target (`A,C,D`) + 3 N-glycans (`E,F` NAG-NAG, `G` NAG-NAG-BMA) + `V8P` glycolipid (`I`) + inherited Asn-NAG bonds | `rfd4_proteina`; default `esmfold2,esmfold2_fast,af3,protenix,openfold3` (`openfold3` drops glycans via `--refold_drop_unsupported_entities` and keeps `V8P`) |
+| `fold_assembly` | 6XNG 3-chain + 3 N-glycans + `V8P` mmCIF assembly (plus 2 binders in `fold_pulldown` mode) | `fold`, `fold_pulldown`; default `esmfold2_fast,boltz,chai1,rf3,openfold3` (supports `af3`, `protenix`) |
 
 `chai1`, `boltz`, and `rf3` also support the folding spec, and both verifiers check their outputs when included in `REFOLD_WITH`:
 

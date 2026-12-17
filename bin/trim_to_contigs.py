@@ -20,16 +20,27 @@ from io import StringIO
 
 class ContigSelect(PDB.Select):
     """
-    Selects residues based on a list of contigs.
+    Selects residues based on a list of contigs, plus optional preserved ligand residue names.
     """
 
-    def __init__(self, ranges_to_keep: defaultdict[str, list[tuple[int, int]]]):
+    def __init__(
+        self,
+        ranges_to_keep: defaultdict[str, list[tuple[int, int]]],
+        keep_ligands: set[str] | None = None,
+    ):
         self.ranges_to_keep = ranges_to_keep
+        self.keep_ligands = {x.strip().upper() for x in (keep_ligands or set()) if x.strip()}
 
     def accept_chain(self, chain: PDB.Chain.Chain) -> bool:
-        return chain.get_id() in self.ranges_to_keep
+        if chain.get_id() in self.ranges_to_keep:
+            return True
+        if self.keep_ligands:
+            return any(res.get_resname().strip().upper() in self.keep_ligands for res in chain)
+        return False
 
     def accept_residue(self, residue: PDB.Residue.Residue) -> bool:
+        if self.keep_ligands and residue.get_resname().strip().upper() in self.keep_ligands:
+            return True
         chain_id = residue.get_parent().get_id()
         res_id = residue.get_id()[1]
 
@@ -96,6 +107,12 @@ def main() -> None:
         default="-",
         help="Output PDB file path. Default is stdout ('-').",
     )
+    parser.add_argument(
+        "--keep-ligands",
+        type=str,
+        default="",
+        help="Comma-separated ligand/ion residue names (e.g. ZN,HEM) to preserve even outside contig chains.",
+    )
 
     args = parser.parse_args()
 
@@ -118,7 +135,8 @@ def main() -> None:
 
     io = PDB.PDBIO()
     io.set_structure(structure)
-    selector = ContigSelect(ranges_to_keep)
+    keep_ligands = {x.strip().upper() for x in args.keep_ligands.split(",") if x.strip()}
+    selector = ContigSelect(ranges_to_keep, keep_ligands=keep_ligands)
 
     if args.output == "-":
         with StringIO() as output_handle:
