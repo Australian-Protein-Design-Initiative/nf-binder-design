@@ -127,12 +127,13 @@ def resolve_chains(
         )
 
     if target_chains and target_chains != ["auto"]:
-        target = target_chains[0]
-        if target not in chains:
+        missing_targets = [t for t in target_chains if t not in chains]
+        if missing_targets:
             raise ValueError(
-                f"{cid}: no target chain {target} (has {','.join(sorted(chains))})"
+                f"{cid}: no target chain(s) {','.join(missing_targets)} "
+                f"(has {','.join(sorted(chains))})"
             )
-        return present_binders, target
+        return present_binders, ",".join(target_chains)
 
     candidates = [c for c in sorted(chains) if c not in present_binders]
     if not candidates:
@@ -162,8 +163,8 @@ def resolve_chains(
     if len(candidates) > 1:
         raise ValueError(
             f"{cid}: {len(candidates)} chains ({','.join(candidates)}) are not binder "
-            "chains, so the target is ambiguous. Give --target_chains, or "
-            "--target_chains auto to pick by sequence."
+            "chains, so the target is ambiguous. Give --target_chains (e.g. a comma-separated "
+            "list for a multi-chain target), or --target_chains auto to pick by sequence."
         )
     return present_binders, candidates[0]
 
@@ -218,20 +219,12 @@ def main() -> int:
         if args.target_chains
         else None
     )
-    if target_chains and len(target_chains) > 1:
-        logging.error(
-            "--target_chains takes one chain id or 'auto', got '%s'. A pulldown folds "
-            "two-chain pairs (target as chain A, binder as chain B), so a multi-chain "
-            "target cannot be predicted and there is nothing to superimpose it onto.",
-            args.target_chains,
-        )
-        return 1
 
     target_seqs = [s for _, s in read_fasta(Path(args.targets))] if args.targets else []
 
     binder_records: List[Tuple[str, str]] = []
     chain_rows: List[Tuple[str, str, str, str]] = []
-    complex_targets: List[Tuple[str, str]] = []
+    complex_targets: List[Tuple[str, Tuple[Tuple[str, str], ...]]] = []
 
     for path in structures:
         cid = complex_id(path)
@@ -255,7 +248,8 @@ def main() -> int:
             binder_records.append((rec_id, chains[chain]))
             chain_rows.append((rec_id, path.name, chain, target_chain))
 
-        complex_targets.append((cid, chains[target_chain]))
+        resolved_tlist = [c for c in target_chain.split(",") if c]
+        complex_targets.append((cid, tuple((c, chains[c]) for c in resolved_tlist)))
 
     if not binder_records:
         logging.error("no binder sequences extracted")
@@ -292,12 +286,12 @@ def main() -> int:
     logging.info("wrote %d binder record(s)", len(binder_records))
 
     if args.targets_out:
-        # Deduplicate by sequence: the usual case is many binders against one target,
-        # which must become one target record and not one per complex, or the pulldown
-        # folds every binder against every copy of the same molecule.
-        by_seq: Dict[str, str] = {}
-        for cid, seq in complex_targets:
-            by_seq.setdefault(seq, cid)
+        # Deduplicate by sequence tuple: the usual case is many binders against one target
+        # (single-chain or multi-chain assembly), which must become one target assembly.
+        by_seq: Dict[Tuple[str, ...], Tuple[str, Tuple[Tuple[str, str], ...]]] = {}
+        for cid, chain_seq_pairs in complex_targets:
+            key = tuple(seq for _, seq in chain_seq_pairs)
+            by_seq.setdefault(key, (cid, chain_seq_pairs))
         if len(by_seq) > 1:
             logging.error(
                 "the complexes hold %d distinct target sequences (%s). A pulldown "
@@ -305,16 +299,19 @@ def main() -> int:
                 "fold %d pairs, most of them binder-against-someone-else's-target. "
                 "Pass --targets to say which target(s) to fold against.",
                 len(by_seq),
-                ", ".join(sorted(by_seq.values())),
+                ", ".join(sorted(cid for cid, _ in by_seq.values())),
                 len(by_seq) * len(binder_records),
             )
             return 1
-        # Named 'target', not after the complex it came from: that name is already the
-        # binder record's id, and the pulldown stages both chains' files side by side.
-        Path(args.targets_out).write_text(
-            "".join(f">target\n{seq}\n" for seq in by_seq)
-        )
-        logging.info("wrote %d target record(s)", len(by_seq))
+        _, chain_seq_pairs = next(iter(by_seq.values()))
+        # Named 'target' for a single chain (unchanged), or 'target_<chain>' per chain
+        # for a multi-chain target assembly.
+        if len(chain_seq_pairs) == 1:
+            fasta_text = f">target\n{chain_seq_pairs[0][1]}\n"
+        else:
+            fasta_text = "".join(f">target_{ch}\n{seq}\n" for ch, seq in chain_seq_pairs)
+        Path(args.targets_out).write_text(fasta_text)
+        logging.info("wrote %d target record(s)", len(chain_seq_pairs))
 
     return 0
 

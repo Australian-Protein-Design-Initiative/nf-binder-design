@@ -96,6 +96,23 @@ def _chain_ptm_indices_for_target_binder(
         return None, None
 
 
+def _pair_metric_for_binder_target(
+    matrix: list[list[Any]],
+    it: Optional[int],
+    ib: Optional[int],
+) -> Optional[float]:
+    """Return binder-target off-diagonal metric (preferring min across (it, ib)/(ib, it)), else first off-diagonal."""
+    if it is not None and ib is not None and it != ib:
+        vals = []
+        if it < len(matrix) and ib < len(matrix[it]) and matrix[it][ib] is not None:
+            vals.append(float(matrix[it][ib]))
+        if ib < len(matrix) and it < len(matrix[ib]) and matrix[ib][it] is not None:
+            vals.append(float(matrix[ib][it]))
+        if vals:
+            return min(vals)
+    return _first_off_diagonal_non_null(matrix)
+
+
 def extract_rf3(
     json_path: Path,
     target_chain: Optional[str] = None,
@@ -137,7 +154,7 @@ def extract_rf3(
         ("chain_pair_pde", "pair_pde"),
     ]:
         matrix = data.get(src_key)
-        row[out_key] = _first_off_diagonal_non_null(matrix) if isinstance(matrix, list) else None
+        row[out_key] = _pair_metric_for_binder_target(matrix, it, ib) if isinstance(matrix, list) else None
 
     row["plddt"] = data.get("overall_plddt")
     row["overall_pde"] = data.get("overall_pde")

@@ -154,7 +154,7 @@ def _share_identical_sequence_msas(entries: list) -> None:
                 protein["msa"] = chosen
 
 
-def spec_entries(overlay, chain_ids: List[str]) -> tuple:
+def spec_entries(overlay, on_unsupported: str = "error") -> tuple:
     """(extra `sequences:` entries, `constraints:` list) for a folding spec overlay."""
     entries = []
     smiles_chains = set()
@@ -182,11 +182,15 @@ def spec_entries(overlay, chain_ids: List[str]) -> tuple:
     constraints = []
     for bond in overlay.bonds:
         if bond.chain_id1 in smiles_chains or bond.chain_id2 in smiles_chains:
-            log.info(
-                "dropping the %s-%s bond: Boltz supports bond constraints for CCD "
-                "ligands and canonical residues, not SMILES ligands",
-                bond.chain_id1, bond.chain_id2,
+            msg = (
+                f"Boltz cannot represent covalent bond {bond.chain_id1}-{bond.chain_id2}: "
+                f"bond constraints are supported for CCD ligands and canonical residues, not SMILES ligands"
             )
+            if on_unsupported == "error":
+                raise ValueError(
+                    msg + ". Pass --drop_unsupported_entities (or --refold_drop_unsupported_entities) to omit the bond."
+                )
+            log.warning("%s (dropping bond)", msg)
             continue
         constraints.append({
             "bond": {
@@ -207,6 +211,7 @@ def make_boltz_complex_yaml(
     template_force: bool = False,
     template_threshold: float = 1.0,
     spec_path: Optional[Path] = None,
+    on_unsupported: str = "error",
 ) -> dict:
     sequences = parse_fasta_records(fasta_path)
     if not sequences:
@@ -254,7 +259,7 @@ def make_boltz_complex_yaml(
     data = {"version": 1, "sequences": entries}
 
     if overlay is not None:
-        extra, constraints = spec_entries(overlay, chain_ids)
+        extra, constraints = spec_entries(overlay, on_unsupported=on_unsupported)
         entries.extend(extra)
         if constraints:
             data["constraints"] = constraints
@@ -327,6 +332,13 @@ def main() -> int:
     )
     parser.add_argument("--output_yaml", required=True, help="Output YAML path")
     parser.add_argument("--spec", default=None, help="AlphaFold3-style folding spec JSON (REFOLD_SPEC/FOLD_SPEC)")
+    parser.add_argument(
+        "--on-unsupported",
+        dest="on_unsupported",
+        choices=("error", "drop"),
+        default="error",
+        help="How to handle covalent bonds touching SMILES ligands unsupported by Boltz [default: error]",
+    )
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s", stream=sys.stderr)
@@ -341,6 +353,7 @@ def main() -> int:
         template_force=args.template_force,
         template_threshold=args.template_threshold,
         spec_path=Path(args.spec) if args.spec else None,
+        on_unsupported=args.on_unsupported,
     )
 
     out = Path(args.output_yaml)

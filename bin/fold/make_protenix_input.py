@@ -137,6 +137,8 @@ def make_protenix_input(
     sequences = parse_fasta_records(fasta_path)
     if not sequences:
         raise ValueError(f"No FASTA records found in {fasta_path}")
+    if len(sequences) > len(CHAIN_IDS):
+        raise ValueError(f"{len(sequences)} chains exceeds the {len(CHAIN_IDS)} supported")
 
     overlay = None
     if spec_path is not None and spec_path.exists() and spec_path.stat().st_size > 0:
@@ -177,11 +179,14 @@ def make_protenix_input(
 
     if overlay is not None:
         for ent in overlay.entities:
-            chain_to_entity_id[ent.chain_id] = len(entries) + 1
             if ent.kind == "ligand":
                 lig_val = "CCD_" + "_".join(ent.ccd_codes) if ent.ccd_codes else ent.smiles
+                if not lig_val:
+                    continue
+                chain_to_entity_id[ent.chain_id] = len(entries) + 1
                 entries.append({"ligand": {"ligand": lig_val, "count": 1}})
             elif ent.kind in ("dna", "rna"):
+                chain_to_entity_id[ent.chain_id] = len(entries) + 1
                 key = "dnaSequence" if ent.kind == "dna" else "rnaSequence"
                 nuc = {"sequence": ent.sequence, "count": 1}
                 if ent.modifications:

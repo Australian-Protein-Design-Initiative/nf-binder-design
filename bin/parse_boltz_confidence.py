@@ -15,11 +15,99 @@ adding metadata columns for design ID, target, and binder names.
 """
 
 import argparse
+import csv
 import json
+import math
+import string
 import sys
 from pathlib import Path
 
 import pandas as pd
+
+
+def _num(val):
+    if val is None:
+        return None
+    try:
+        x = float(val)
+    except (TypeError, ValueError):
+        return None
+    return None if (math.isnan(x) or math.isinf(x)) else x
+
+
+def _boltz_chain_label(key: str):
+    key = str(key).strip()
+    if key.isdigit():
+        idx = int(key)
+        return string.ascii_uppercase[idx] if 0 <= idx < len(string.ascii_uppercase) else None
+    return key or None
+
+
+def _iptm_binder(conf_data: dict, binder_chain: str):
+    """Best inter-chain ipTM crossing the binder-target boundary from pair_chains_iptm."""
+    binders = {c.strip() for c in str(binder_chain or "").split(",") if c.strip()}
+    if not binders:
+        return None
+    pair_iptm = conf_data.get("pair_chains_iptm")
+    if not isinstance(pair_iptm, dict) or not pair_iptm:
+        return None
+    values = []
+    for k1, sub in pair_iptm.items():
+        if not isinstance(sub, dict):
+            continue
+        c1 = _boltz_chain_label(k1)
+        if not c1:
+            continue
+        for k2, val in sub.items():
+            c2 = _boltz_chain_label(k2)
+            if not c2 or c1 == c2:
+                continue
+            if (c1 in binders) != (c2 in binders):
+                v = _num(val)
+                if v is not None:
+                    values.append(v)
+    return max(values) if values else None
+
+
+def _read_ipsae2(path: str, binder_chain: str):
+    """Return DunbrackLab IPSAE2 score from its TSV output (matching parse_fold_confidence)."""
+    with open(path, newline="") as f:
+        rows = list(csv.DictReader(f, delimiter="\t"))
+    if not rows:
+        return None
+
+    binders = {c.strip() for c in str(binder_chain or "").split(",") if c.strip()}
+    if not binders:
+        vals = [v for v in (_num(r.get("ipsae")) for r in rows) if v is not None]
+        return max(vals) if vals else None
+
+    has_target_group = any(r.get("mol1") == "target" or r.get("mol2") == "target" for r in rows)
+
+    def _is_binder_side(chn, mol):
+        return mol == "binder" or (len(binders) == 1 and chn in binders)
+
+    def _is_target_side(chn, mol):
+        return mol == "target" or (not has_target_group and "+" not in chn and chn not in binders)
+
+    assembly_vals = []
+    cross_vals = []
+    for r in rows:
+        val = _num(r.get("ipsae"))
+        if val is None:
+            continue
+        c1, c2 = r.get("chn1", ""), r.get("chn2", "")
+        m1, m2 = r.get("mol1", ""), r.get("mol2", "")
+        if (_is_binder_side(c1, m1) and _is_target_side(c2, m2)) or (
+            _is_target_side(c1, m1) and _is_binder_side(c2, m2)
+        ):
+            assembly_vals.append(val)
+        s1 = {x for x in c1.split("+") if x}
+        s2 = {x for x in c2.split("+") if x}
+        if s1 and s2 and ((s1 <= binders and not (s2 & binders)) or (s2 <= binders and not (s1 & binders))):
+            cross_vals.append(val)
+
+    chosen = assembly_vals if assembly_vals else cross_vals
+    return max(chosen) if chosen else None
 
 
 def main():
@@ -37,11 +125,12 @@ def main():
     parser.add_argument("--original-file", help="Engine-native structure filename (optional); adds 'original_file'")
     parser.add_argument("--predictions-file", help="Renamed name in fold/predictions/ (optional); adds 'predictions_file'")
     parser.add_argument("--merge-ipsae", help="Path to *_ipsae.tsv file to merge (optional)")
+    parser.add_argument("--ipsae2-tsv", help="Path to IPSAE2 TSV output (optional)")
     parser.add_argument(
         "--binder-chain",
-        help="Binder chain id in the prediction. ipsae.py writes one Type==min row "
-        "per chain pair in sorted order, so without this the row merged is the first "
-        "pair - a target-target interface as soon as the target has several chains.",
+        help="Comma-separated binder chain id(s) in the prediction. ipsae.py writes one "
+        "Type==min row per chain pair in sorted order, so without this the row merged is "
+        "the first pair - a target-target interface as soon as the target has several chains.",
     )
     parser.add_argument(
         "--pae-npz",
@@ -55,72 +144,83 @@ def main():
 
     # Read the JSON file
     with open(args.json, "r") as f:
-        data = json.load(f)
+        conf_data = json.load(f)
 
     # Flatten the nested dictionaries from the JSON data
-    df_flat = pd.json_normalize(data, sep="_")
+    df_flat = pd.json_normalize(conf_data, sep="_")
+
+    binders = {c.strip() for c in str(args.binder_chain or "").split(",") if c.strip()}
 
     # Merge IPSAE data if provided
     if args.merge_ipsae:
         try:
             # Read IPSAE TSV
             df_ipsae = pd.read_csv(args.merge_ipsae, sep="\t")
-            
+
             # Filter for Type == 'min'
             if "Type" in df_ipsae.columns:
                 row_min = df_ipsae[df_ipsae["Type"] == "min"]
 
-                binder_rows = row_min.iloc[0:0]
-                if args.binder_chain and not row_min.empty:
-                    involves_binder = (row_min["Chn1"] == args.binder_chain) | (
-                        row_min["Chn2"] == args.binder_chain
-                    )
-                    binder_rows = row_min[involves_binder]
+                row_to_merge = None
+                if binders and not row_min.empty:
+                    chn1 = row_min["Chn1"].astype(str)
+                    chn2 = row_min["Chn2"].astype(str)
+                    # Cross-boundary pairs only: exclude target-target and binder-internal pairs.
+                    cross = chn1.isin(binders) ^ chn2.isin(binders)
+                    binder_rows = row_min[cross]
                     if binder_rows.empty:
                         print(
-                            f"Warning: no ipSAE rows for binder chain "
-                            f"{args.binder_chain}; using the first chain pair, which "
-                            f"may not involve the binder",
+                            f"Warning: no ipSAE rows pairing binder chain(s) "
+                            f"{','.join(sorted(binders))} with a target chain; "
+                            f"leaving ipSAE metrics empty",
                             file=sys.stderr,
                         )
-
-                if not binder_rows.empty:
-                    # The best binder-vs-target pair. A binder on one chain of a
-                    # multi-chain target has no interface with the others, which
-                    # ipsae.py scores as exactly 0, so the worst pair would report 0
-                    # for every such binder.
-                    row_to_merge = binder_rows.loc[
-                        [binder_rows["ipSAE"].astype(float).idxmax()]
-                    ].copy()
+                    else:
+                        scores = pd.to_numeric(binder_rows["ipSAE"], errors="coerce")
+                        best_idx = scores.idxmax() if scores.notna().any() else binder_rows.index[0]
+                        row_to_merge = binder_rows.loc[[best_idx]].copy()
                 elif not row_min.empty:
                     # Take the first match (unique for Type=min on a two-chain complex)
                     row_to_merge = row_min.iloc[[0]].copy()
 
-                if not row_min.empty:
-                    
+                if row_to_merge is not None:
                     # Identify columns to exclude
-                    cols_to_exclude = {"Chn1", "Chn2", "PAE", "Dist", "nres1", "nres2", 
+                    cols_to_exclude = {"Chn1", "Chn2", "PAE", "Dist", "nres1", "nres2",
                                        "dist1", "dist2", "Type", "Model"}
-                    cols_to_drop = [c for c in row_to_merge.columns 
+                    cols_to_drop = [c for c in row_to_merge.columns
                                     if c in cols_to_exclude or c.startswith("d0") or c.startswith("n0")]
-                    
+
                     row_to_merge.drop(columns=cols_to_drop, inplace=True, errors="ignore")
-                    
+
                     # Rename ipSAE to ipSAE_min
                     if "ipSAE" in row_to_merge.columns:
                         row_to_merge.rename(columns={"ipSAE": "ipSAE_min"}, inplace=True)
-                    
+
                     # Merge with df_flat
-                    df_flat = pd.concat([df_flat.reset_index(drop=True), 
+                    df_flat = pd.concat([df_flat.reset_index(drop=True),
                                          row_to_merge.reset_index(drop=True)], axis=1)
-                else:
+                elif row_min.empty:
                     print(f"Warning: No row with Type='min' found in {args.merge_ipsae}", file=sys.stderr)
             else:
                 print(f"Warning: 'Type' column not found in {args.merge_ipsae}", file=sys.stderr)
-                
+
         except Exception as e:
             print(f"Error merging IPSAE file: {e}", file=sys.stderr)
             sys.exit(1)
+
+    iptm_b = _iptm_binder(conf_data, args.binder_chain)
+    if iptm_b is not None:
+        df_flat["iptm_binder"] = iptm_b
+
+    if args.ipsae2_tsv:
+        ipsae2_path = Path(args.ipsae2_tsv)
+        if ipsae2_path.exists() and ipsae2_path.stat().st_size > 0:
+            try:
+                ipsae2_val = _read_ipsae2(str(ipsae2_path), args.binder_chain)
+                if ipsae2_val is not None:
+                    df_flat["ipsae2"] = ipsae2_val
+            except Exception as e:
+                print(f"Warning: could not read IPSAE2 from {ipsae2_path}: {e}", file=sys.stderr)
 
     # Mean PAE off the matrix, as bin/fold/parse_fold_confidence.py does for the
     # engines whose full confidences JSON carries one.
@@ -130,9 +230,9 @@ def main():
             try:
                 import numpy as np
 
-                with np.load(pae_path) as data:
-                    key = "pae" if "pae" in data else data.files[0]
-                    df_flat["pae"] = float(np.nanmean(np.asarray(data[key], dtype=float)))
+                with np.load(pae_path) as npz:
+                    key = "pae" if "pae" in npz else npz.files[0]
+                    df_flat["pae"] = float(np.nanmean(np.asarray(npz[key], dtype=float)))
             except Exception as e:  # a readable structure with an unreadable PAE is not fatal
                 print(f"Warning: could not read PAE from {pae_path}: {e}", file=sys.stderr)
 

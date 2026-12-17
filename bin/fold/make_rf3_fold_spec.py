@@ -43,10 +43,58 @@ import logging
 import string
 import sys
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fold_spec import CHAIN_IDS, build_overlay
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s", stream=sys.stderr)
 log = logging.getLogger(__name__)
+
+AA_1TO3 = {
+    "A": "ALA", "R": "ARG", "N": "ASN", "D": "ASP", "C": "CYS",
+    "Q": "GLN", "E": "GLU", "G": "GLY", "H": "HIS", "I": "ILE",
+    "L": "LEU", "K": "LYS", "M": "MET", "F": "PHE", "P": "PRO",
+    "S": "SER", "T": "THR", "W": "TRP", "Y": "TYR", "V": "VAL",
+    "U": "SEC", "O": "PYL", "X": "UNK",
+}
+DNA_1TO3 = {"A": "DA", "C": "DC", "G": "DG", "T": "DT", "U": "DU", "N": "DN"}
+RNA_1TO3 = {"A": "A", "C": "C", "G": "G", "U": "U", "T": "U", "N": "N"}
+
+
+def _chain_id_stream(used: set):
+    """Yield unused chain IDs in AtomWorks order: A..Z, AA, AB, ..."""
+    for c in string.ascii_uppercase:
+        if c not in used:
+            yield c
+    for c1 in string.ascii_uppercase:
+        for c2 in string.ascii_uppercase:
+            cid = f"{c1}{c2}"
+            if cid not in used:
+                yield cid
+
+
+def _seq_with_mods(seq: str, mods: Optional[List[Tuple[int, str]]]) -> str:
+    """Encode 1-based modifications inline as `(CCD)` for AtomWorks SequenceComponent."""
+    if not mods:
+        return seq
+    by_pos = {int(pos): code for pos, code in mods}
+    return "".join(f"({by_pos[i]})" if i in by_pos else ch for i, ch in enumerate(seq, start=1))
+
+
+def _residue_ccd(kind: str, seq: str, mods_by_pos: Dict[int, str], pos: int) -> str:
+    if pos in mods_by_pos:
+        return mods_by_pos[pos]
+    if not (1 <= pos <= len(seq)):
+        raise ValueError(f"bond references residue {pos} outside {len(seq)}-residue {kind} chain")
+    letter = seq[pos - 1].upper()
+    if kind == "protein":
+        return AA_1TO3.get(letter, "UNK")
+    if kind == "dna":
+        return DNA_1TO3.get(letter, "DN")
+    if kind == "rna":
+        return RNA_1TO3.get(letter, "N")
+    return "UNK"
 
 
 def parse_fasta_records(fasta_path: Path) -> List[str]:
@@ -108,13 +156,24 @@ def best_template(templates_dir: Optional[Path], seq: str) -> Optional[dict]:
     return hits[0] if hits else None
 
 
-def write_inplace_cif(template_cif: Path, hit: dict, seq: str, chain_id: str, out_path: Path) -> None:
+def write_inplace_cif(
+    template_cif: Path,
+    hit: dict,
+    seq: str,
+    chain_id: str,
+    out_path: Path,
+    modifications: Optional[List[Tuple[int, str]]] = None,
+) -> None:
     """The query chain with the template's coordinates on its aligned residues."""
     import gemmi
 
     tmpl = gemmi.read_structure(str(template_cif))[0][hit["template_chain"]]
     mapping = dict(zip(hit["query_indices"], hit["template_indices"]))
-    names = [gemmi.expand_one_letter(c, gemmi.ResidueKind.AA) or "UNK" for c in seq.upper()]
+    mods_by_pos = {int(pos): code for pos, code in (modifications or [])}
+    names = [
+        mods_by_pos.get(qi + 1, gemmi.expand_one_letter(c, gemmi.ResidueKind.AA) or "UNK")
+        for qi, c in enumerate(seq.upper())
+    ]
 
     st = gemmi.Structure()
     st.name = out_path.stem
@@ -155,12 +214,14 @@ def make_rf3_fold_spec(
     out_dir: Path = Path("."),
     templates_dir: Optional[Path] = None,
     template_chains: Optional[List[str]] = None,
+    spec_path: Optional[Path] = None,
+    on_unsupported: str = "error",
 ) -> dict:
     sequences = parse_fasta_records(fasta_path)
     if not sequences:
         raise ValueError(f"No FASTA records found in {fasta_path}")
 
-    chain_ids = list(string.ascii_uppercase)
+    chain_ids = list(CHAIN_IDS)
     if len(sequences) > len(chain_ids):
         raise ValueError(f"{fasta_path} has more than {len(chain_ids)} chains; not supported")
 
@@ -173,15 +234,31 @@ def make_rf3_fold_spec(
             f"pass exactly one a3m per chain in record order"
         )
 
+    overlay = None
+    if spec_path is not None and Path(spec_path).exists() and Path(spec_path).stat().st_size > 0:
+        overlay = build_overlay(json.loads(Path(spec_path).read_text()), sequences)
+
     (out_dir / TEMPLATE_DIR_NAME).mkdir(parents=True, exist_ok=True)
     components = []
     templated: List[str] = []
     msa_paths = {}
+
+    # Track per-chain sequence/modification metadata for AtomWorks bond strings
+    # ("CHAIN_ID/RES_NAME/RES_ID/ATOM_NAME"). Multi-CCD ligands are split into one
+    # CCDComponent per residue, recorded in ligand_res_map[(orig_cid, res_idx)].
+    polymer_info: Dict[str, Tuple[str, str, Dict[int, str]]] = {}
+    ligand_res_map: Dict[Tuple[str, int], Tuple[str, str, int]] = {}
+    smiles_chains: set = set()
+    used_chain_ids: set = set(chain_ids[: len(sequences)])
+
     for i, (chain_id, seq) in enumerate(zip(chain_ids, sequences)):
+        mods = overlay.modifications.get(chain_id) if overlay is not None else None
+        mods_by_pos = {int(pos): code for pos, code in (mods or [])}
+        polymer_info[chain_id] = ("protein", seq, mods_by_pos)
         # Declare the chain type: atomworks otherwise infers it from the alphabet, and a
         # low-complexity binder (eg poly-alanine from a degenerate ProteinMPNN pass) whose
-        # letters are all valid nucleotide codes gets folded as RNA. Protein-only stack.
-        comp = {"seq": seq, "chain_id": chain_id, "chain_type": "polypeptide(L)"}
+        # letters are all valid nucleotide codes gets folded as RNA.
+        comp = {"seq": _seq_with_mods(seq, mods), "chain_id": chain_id, "chain_type": "polypeptide(L)"}
         if a3m_paths:
             _check_query(a3m_paths[i], seq, i)
             # Basename so fold.nf can overwrite the staged a3m in-task
@@ -190,7 +267,7 @@ def make_rf3_fold_spec(
         hit = best_template(templates_dir, seq) if (not template_chains or chain_id in template_chains) else None
         if hit is not None:
             rel = f"{TEMPLATE_DIR_NAME}/chain_{chain_id}.cif"
-            write_inplace_cif(templates_dir / hit["cif"], hit, seq, chain_id, out_dir / rel)
+            write_inplace_cif(templates_dir / hit["cif"], hit, seq, chain_id, out_dir / rel, modifications=mods)
             if "msa_path" in comp:
                 msa_paths[chain_id] = comp["msa_path"]
             # add_missing_atoms keeps residues the template lacks (as unresolved,
@@ -200,7 +277,90 @@ def make_rf3_fold_spec(
             log.info("chain %s: template %s", chain_id, hit["source"])
         components.append(comp)
 
+    if overlay is not None:
+        id_gen = _chain_id_stream(used_chain_ids)
+
+        def _alloc(preferred: Optional[str] = None) -> str:
+            if preferred and preferred not in used_chain_ids:
+                used_chain_ids.add(preferred)
+                return preferred
+            cid = next(id_gen)
+            used_chain_ids.add(cid)
+            return cid
+
+        for ent in overlay.entities:
+            if ent.kind in ("dna", "rna"):
+                cid = _alloc(ent.chain_id)
+                mods_by_pos = {int(pos): code for pos, code in (ent.modifications or [])}
+                polymer_info[ent.chain_id] = (ent.kind, ent.sequence or "", mods_by_pos)
+                # Map orig_cid -> allocated cid if it had to move (e.g. after a split glycan).
+                if cid != ent.chain_id:
+                    polymer_info[cid] = polymer_info[ent.chain_id]
+                components.append({
+                    "seq": _seq_with_mods(ent.sequence or "", ent.modifications),
+                    "chain_id": cid,
+                    "chain_type": "polydeoxyribonucleotide" if ent.kind == "dna" else "polyribonucleotide",
+                    "is_polymer": True,
+                })
+                # Record identity mapping for bond endpoint resolution.
+                ligand_res_map[(ent.chain_id, -1)] = (cid, ent.kind, 0)
+            elif ent.kind == "ligand":
+                if ent.ccd_codes:
+                    # AtomWorks CCDComponent takes one ccd_code per component; multi-CCD
+                    # ligands (such as N-glycans) are emitted as one CCDComponent per
+                    # residue and linked by `bonds` (atomworks removes leaving atoms).
+                    for res_idx, code in enumerate(ent.ccd_codes, start=1):
+                        cid = _alloc(ent.chain_id if res_idx == 1 else None)
+                        ligand_res_map[(ent.chain_id, res_idx)] = (cid, code, 1)
+                        components.append({
+                            "ccd_code": code,
+                            "chain_id": cid,
+                            "chain_type": "non-polymer",
+                            "is_polymer": False,
+                        })
+                elif ent.smiles:
+                    cid = _alloc(ent.chain_id)
+                    smiles_chains.add(ent.chain_id)
+                    components.append({
+                        "smiles": ent.smiles,
+                        "chain_id": cid,
+                        "chain_type": "non-polymer",
+                        "is_polymer": False,
+                    })
+
+    bonds: List[List[str]] = []
+    if overlay is not None and overlay.bonds:
+        def _bond_endpoint(orig_cid: str, res_idx: int, atom: str) -> str:
+            if (orig_cid, res_idx) in ligand_res_map:
+                out_cid, res_name, out_res = ligand_res_map[(orig_cid, res_idx)]
+                return f"{out_cid}/{res_name}/{out_res}/{atom}"
+            if orig_cid in polymer_info:
+                kind, seq, mods_by_pos = polymer_info[orig_cid]
+                out_cid = ligand_res_map[(orig_cid, -1)][0] if (orig_cid, -1) in ligand_res_map else orig_cid
+                res_name = _residue_ccd(kind, seq, mods_by_pos, res_idx)
+                return f"{out_cid}/{res_name}/{res_idx}/{atom}"
+            raise ValueError(f"bond references unknown chain {orig_cid} residue {res_idx}")
+
+        for bond in overlay.bonds:
+            if bond.chain_id1 in smiles_chains or bond.chain_id2 in smiles_chains:
+                msg = (
+                    f"RF3 cannot express covalent bond {bond.chain_id1}-{bond.chain_id2}: "
+                    f"SMILES ligands do not carry CCD atom names"
+                )
+                if on_unsupported == "error":
+                    raise ValueError(
+                        msg + ". Pass --drop_unsupported_entities (or --refold_drop_unsupported_entities) to omit the bond."
+                    )
+                log.warning("%s (dropping bond)", msg)
+                continue
+            bonds.append([
+                _bond_endpoint(bond.chain_id1, bond.res1, bond.atom1),
+                _bond_endpoint(bond.chain_id2, bond.res2, bond.atom2),
+            ])
+
     spec = {"name": name, "components": components}
+    if bonds:
+        spec["bonds"] = bonds
     if templated:
         spec["template_selection"] = templated
     if msa_paths:
@@ -220,6 +380,9 @@ def main() -> int:
     )
     parser.add_argument("--templates-dir", dest="templates_dir", default=None, help="Matched-templates directory (bin/fold/match_templates.py)")
     parser.add_argument("--template-chains", dest="template_chains", nargs="+", default=None, help="Chain ID(s) that may be templated (default: all)")
+    parser.add_argument("--spec", default=None, help="Optional AF3 folding-spec JSON to overlay DNA/RNA, ligands, PTMs, and covalent bonds")
+    parser.add_argument("--on-unsupported", dest="on_unsupported", choices=("error", "drop"), default="error",
+                        help="How to handle covalent bonds touching SMILES ligands unsupported by RF3 [default: error]")
     parser.add_argument("-o", "--output", required=True, help="Output JSON path")
     args = parser.parse_args()
 
@@ -232,6 +395,8 @@ def main() -> int:
         out_dir=out_path.parent,
         templates_dir=Path(args.templates_dir) if args.templates_dir else None,
         template_chains=args.template_chains,
+        spec_path=Path(args.spec) if args.spec else None,
+        on_unsupported=args.on_unsupported,
     )
     # rf3 fold's `inputs=` argument is a JSON list of examples (see
     # bin/rfd3/make_rf3_input_spec.py's json-batch mode for the same

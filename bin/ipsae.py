@@ -558,6 +558,10 @@ def main():
     # For af3 and boltz: need mask to identify CA atom tokens in plddt vector and pae matrix;
     # Skip ligand atom tokens and non-CA-atom tokens in PTMs (those not in residue_set)
     token_mask = list()
+    token_mask_covale = list()
+    covale_residues = set()
+    struct_conn_fields = {}
+    in_struct_conn = False
     residue_set = {
         "ALA",
         "ARG",
@@ -594,6 +598,34 @@ def main():
     with open(pdb_path, "r") as PDB:
         for line in PDB:
 
+            if cif and rf3:
+                if line.startswith("_struct_conn."):
+                    fieldname = line.strip().split(".")[1]
+                    struct_conn_fields[fieldname] = len(struct_conn_fields)
+                    in_struct_conn = True
+                    continue
+                if in_struct_conn:
+                    stripped = line.strip()
+                    if not stripped or stripped.startswith("#") or stripped.startswith("_") or stripped.startswith("loop_"):
+                        in_struct_conn = False
+                    else:
+                        parts = stripped.split()
+                        if (
+                            "conn_type_id" in struct_conn_fields
+                            and len(parts) > max(struct_conn_fields.values())
+                            and parts[struct_conn_fields["conn_type_id"]] == "covale"
+                        ):
+                            c1 = parts[struct_conn_fields["ptnr1_label_asym_id"]]
+                            c2 = parts[struct_conn_fields["ptnr2_label_asym_id"]]
+                            if c1 != c2:
+                                for ck, sk in (
+                                    ("ptnr1_label_asym_id", "ptnr1_label_seq_id"),
+                                    ("ptnr2_label_asym_id", "ptnr2_label_seq_id"),
+                                ):
+                                    if sk in struct_conn_fields and parts[struct_conn_fields[sk]].isdigit():
+                                        covale_residues.add((parts[struct_conn_fields[ck]], int(parts[struct_conn_fields[sk]])))
+                        continue
+
             if line.startswith("_atom_site."):
                 line = line.strip()
                 (atomsite, fieldname) = line.split(".")
@@ -607,13 +639,22 @@ def main():
                     atom = parse_pdb_atom_line(line)
                 if atom is None:  # ligand atom
                     token_mask.append(0)
+                    token_mask_covale.append(0)
                     continue
 
                 if atom_num_base is None or atom["atom_num"] < atom_num_base:
                     atom_num_base = atom["atom_num"]
 
-                if atom["atom_name"] == "CA" or "C1" in atom["atom_name"]:
+                # Restrict C1'/C3' to nucleic acids and exclude calcium ions (resname CA)
+                # so numbered HETATM ligands/glycans (e.g. NAG C1/C3, V8P C10..C18) are not
+                # misclassified as polymer residues.
+                is_ca = atom["atom_name"] == "CA" and atom["residue_name"] != "CA"
+                is_na_c1 = atom["residue_name"] in nuc_residue_set and "C1'" in atom["atom_name"]
+                is_na_c3 = atom["residue_name"] in nuc_residue_set and "C3'" in atom["atom_name"]
+
+                if is_ca or is_na_c1:
                     token_mask.append(1)
+                    token_mask_covale.append(1)
                     residues.append(
                         {
                             "atom_num": atom["atom_num"],
@@ -627,8 +668,8 @@ def main():
                     chains.append(atom["chain_id"])
 
                 if (
-                    atom["atom_name"] == "CB"
-                    or "C3" in atom["atom_name"]
+                    (atom["atom_name"] == "CB" and atom["residue_name"] != "CB")
+                    or is_na_c3
                     or (atom["residue_name"] == "GLY" and atom["atom_name"] == "CA")
                 ):
                     cb_residues.append(
@@ -642,13 +683,14 @@ def main():
                         }
                     )
 
-                # add nucleic acids and non-CA atoms in PTM residues to tokens (as 0), whether labeled as "HETATM" (af3) or as "ATOM" (boltz)
-                if (
-                    atom["atom_name"] != "CA"
-                    and "C1" not in atom["atom_name"]
-                    and atom["residue_name"] not in residue_set
-                ):
-                    token_mask.append(0)
+                # add non-CA atoms of ligands/PTMs to tokens (as 0), whether labeled as "HETATM" (af3) or as "ATOM" (boltz)
+                if not is_ca and not is_na_c1:
+                    if atom["residue_name"] not in residue_set:
+                        token_mask.append(0)
+                        token_mask_covale.append(0)
+                    elif (atom["chain_id"], atom["residue_seq_num"]) in covale_residues:
+                        # RF3 atomizes standard polymer residues involved in inter-chain covalent bonds
+                        token_mask_covale.append(0)
 
     # Convert structure information to numpy arrays
     numres = len(residues)
@@ -829,7 +871,14 @@ def main():
             sys.exit()
 
         # Set pae_matrix from subset of full PAE matrix from json file
-        token_array = np.array(token_mask)
+        chosen_mask = token_mask
+        if (
+            rf3
+            and len(token_mask) != pae_matrix_full.shape[0]
+            and len(token_mask_covale) == pae_matrix_full.shape[0]
+        ):
+            chosen_mask = token_mask_covale
+        token_array = np.array(chosen_mask)
         pae_matrix = pae_matrix_full[
             np.ix_(token_array.astype(bool), token_array.astype(bool))
         ]

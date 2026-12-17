@@ -184,10 +184,39 @@ def rename_ligand_residues(cif_text: str, chain_to_ccd: Dict[str, str]) -> str:
         log.warning("no ligand residues matched %s; leaving the names alone", sorted(chain_to_ccd))
         return cif_text
 
+    # Rewrite _atom_site scoped to the matching chain(s) so unrelated residues with
+    # the same comp_id are never touched.
+    for row in block.find("_atom_site.", ["label_asym_id", "auth_asym_id", "label_comp_id", "auth_comp_id"]):
+        ccd = chain_to_ccd.get(row[0]) or chain_to_ccd.get(row[1])
+        if ccd:
+            if row[2] in renames:
+                row[2] = ccd
+            if row[3] in renames:
+                row[3] = ccd
+
     for prefix, tag in _COMP_ID_COLUMNS:
+        if prefix == "_atom_site.":
+            continue
         for row in block.find(prefix, [tag]):
             if row[0] in renames:
                 row[0] = renames[row[0]]
+
+    # Deduplicate _chem_comp.id rows if multiple chains mapped to the same CCD code.
+    chem_comp = block.find_loop("_chem_comp.id").get_loop() if block.find_loop("_chem_comp.id") else None
+    if chem_comp is not None:
+        id_col = list(chem_comp.tags).index("_chem_comp.id")
+        seen_ids = set()
+        keep_rows = []
+        n_cols = len(chem_comp.tags)
+        for r_idx in range(chem_comp.length()):
+            cid = chem_comp[r_idx, id_col]
+            if cid in seen_ids:
+                continue
+            seen_ids.add(cid)
+            keep_rows.append([chem_comp[r_idx, c] for c in range(n_cols)])
+        if len(keep_rows) < chem_comp.length():
+            chem_comp.set_all_values([list(col) for col in zip(*keep_rows)])
+
     log.info("renamed ligand residue(s): %s", ", ".join(f"{k} -> {v}" for k, v in sorted(renames.items())))
     return doc.as_string()
 
@@ -260,17 +289,20 @@ def prepare_inputs(
 def summary_json(ranking, plddt_mean: float, n_chains: int, seed: int, sample: int) -> Dict[str, object]:
     """AF3-shaped summary from a chai SampleRanking (all tensors have a leading batch dim of 1)."""
     pair = ranking.ptm_scores.per_chain_pair_iptm[0].tolist()
-    return {
+    chain_ids = list(CHAIN_IDS[:n_chains]) if n_chains <= len(CHAIN_IDS) else None
+    out = {
         "ranking_score": float(ranking.aggregate_score.item()),
         "ptm": float(ranking.ptm_scores.complex_ptm.item()),
         "iptm": float(ranking.ptm_scores.interface_ptm.item()),
         "plddt": plddt_mean,
         "has_clash": bool(ranking.clash_scores.has_inter_chain_clashes.any().item()),
         "chain_pair_iptm": [[float(v) for v in row] for row in pair],
-        "chain_ids": list(CHAIN_IDS[:n_chains]),
         "seed": seed,
         "sample": sample,
     }
+    if chain_ids is not None:
+        out["chain_ids"] = chain_ids
+    return out
 
 
 def main() -> int:
@@ -322,10 +354,11 @@ def main() -> int:
     for basename, rows in inputs["msas"].items():
         pd.DataFrame.from_records(rows).to_parquet(msa_dir / basename)
 
+    has_restraints = bool(args.restraints and args.restraints.exists() and args.restraints.stat().st_size > 0)
     log.info(
         "Chai-1 %s: %d chain(s), %d MSA(s), templates %s, bonds %s, %d sample(s), seed %d",
         args.name, inputs["n_chains"], len(inputs["msas"]), "yes" if inputs["m8"] else "no",
-        "yes" if args.restraints and args.restraints.exists() else "no",
+        "yes" if has_restraints else "no",
         args.num_diffusion_samples, seed,
     )
     raw_dir = args.work_dir / "raw"
@@ -334,7 +367,7 @@ def main() -> int:
         output_dir=raw_dir,
         use_esm_embeddings=not args.no_esm_embeddings,
         msa_directory=msa_dir if inputs["msas"] else None,
-        constraint_path=args.restraints if args.restraints and args.restraints.exists() else None,
+        constraint_path=args.restraints if has_restraints else None,
         template_hits_path=inputs["m8"],
         num_trunk_recycles=args.num_trunk_recycles,
         num_diffn_timesteps=args.num_diffn_timesteps,

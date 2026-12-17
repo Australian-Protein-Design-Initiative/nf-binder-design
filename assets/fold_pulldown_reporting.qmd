@@ -72,8 +72,11 @@ print(f"Complex x tool rows: {len(summary)}")
 print(f"Ranking basis: {z_basis_label}")
 if 'n_pool' in summary.columns and summary['n_pool'].notna().any():
     _smallest = int(summary['n_pool'].min())
-    print(f"Smallest z-score pool: {_smallest} complexes "
-          f"(|z| <= {(_smallest - 1) / (_smallest ** 0.5):.3f})")
+    if _smallest > 0:
+        print(f"Smallest z-score pool: {_smallest} complexes "
+              f"(|z| <= {(_smallest - 1) / (_smallest ** 0.5):.3f})")
+    else:
+        print("Smallest z-score pool: 0 complexes")
 if 'z_pool_small' in summary.columns:
     _flagged = summary['z_pool_small'].astype(str).str.lower().eq('true')
     if _flagged.any():

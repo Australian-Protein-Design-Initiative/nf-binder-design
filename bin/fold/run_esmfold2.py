@@ -147,9 +147,17 @@ def tokenised_residues(spi, bonds=()) -> Dict[str, List[List[str]]]:
         token = tokens[atom.token_index]
         by_residue.setdefault((token.asym_id, token.residue_index), []).append(atom.name)
 
-    out: Dict[str, List[List[str]]] = {c.chain_id: [] for c in chains}
-    for (asym_id, _res_idx), names in sorted(by_residue.items()):
-        out[chain_by_asym[asym_id]].append(names)
+    by_chain: Dict[str, Dict[int, List[str]]] = {c.chain_id: {} for c in chains}
+    for (asym_id, res_idx), names in by_residue.items():
+        by_chain[chain_by_asym[asym_id]][int(res_idx)] = names
+
+    out: Dict[str, List[List[str]]] = {}
+    for cid, res_map in by_chain.items():
+        if not res_map:
+            out[cid] = []
+        else:
+            max_idx = max(res_map)
+            out[cid] = [res_map.get(i, []) for i in range(max_idx + 1)]
     return out
 
 
@@ -241,7 +249,23 @@ def relabel_ligand_residues(cif_text: str, plan: Dict[str, List[Tuple[str, int]]
     seen = {chain_id: 0 for chain_id in plan}
 
     out = []
-    for line in lines:
+    in_atom_site_rows = False
+    atom_site_end_idx = start + len(tags)
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if i == atom_site_end_idx:
+            in_atom_site_rows = True
+        if in_atom_site_rows and (
+            not stripped
+            or stripped.startswith("#")
+            or stripped.startswith("loop_")
+            or stripped.startswith("_")
+            or stripped.startswith("data_")
+        ):
+            in_atom_site_rows = False
+        if not in_atom_site_rows:
+            out.append(line)
+            continue
         fields = line.split()
         if len(fields) <= max(cols.values()) or fields[cols["label_asym_id"]] not in per_atom:
             out.append(line)
@@ -428,7 +452,7 @@ def main() -> int:
     specs = build_chain_specs(args.fasta, args.a3m, args.single_sequence)
     overlay = (
         build_overlay(json.loads(args.spec.read_text()), [s.sequence for s in specs])
-        if args.spec
+        if args.spec is not None and args.spec.exists() and args.spec.stat().st_size > 0
         else Overlay()
     )
     n_with_msa = sum(1 for s in specs if s.a3m is not None)

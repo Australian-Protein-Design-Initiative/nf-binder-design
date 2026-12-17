@@ -43,15 +43,19 @@ BOLTZ_MAP = {
     # Not in Boltz's confidence JSON: parse_boltz_confidence.py --pae-npz
     # reads the mean off the sample's PAE matrix.
     "pae": "pae",
-    # bin/parse_boltz_confidence.py's --merge-ipsae only renames ipSAE ->
-    # ipSAE_min; the other Type==min interface metrics keep ipsae.py's own
-    # (mixed-case) column names.
+    # bin/parse_boltz_confidence.py's --merge-ipsae writes the binder-filtered
+    # score as ipSAE_min, whereas boltz.nf's ipsae.py --update-summary wrote
+    # lowercase ipsae_min for chain pair A-B into the JSON. Prefer ipSAE_min
+    # when present so multi-chain targets do not get the A-B target-target score.
+    "ipSAE_min": "ipsae",
     "ipsae_min": "ipsae",
     "ipSAE_d0chn": "ipsae_d0chn",
     "ipSAE_d0dom": "ipsae_d0dom",
     "pDockQ": "pdockq",
     "pDockQ2": "pdockq2",
     "LIS": "lis",
+    "iptm_binder": "iptm_binder",
+    "ipsae2": "ipsae2",
 }
 
 
@@ -70,7 +74,9 @@ def _boltz_rows(rows_in):
         out = {c: "" for c in COLUMNS}
         out["tool"] = "boltz"
         for native, canon in BOLTZ_MAP.items():
-            if native in r and r[native] not in (None, ""):
+            # Preserve the first non-empty source for a destination so ipSAE_min
+            # wins over legacy JSON ipsae_min when both columns exist.
+            if not out[canon] and native in r and r[native] not in (None, ""):
                 out[canon] = r[native]
         rows.append(out)
     return rows

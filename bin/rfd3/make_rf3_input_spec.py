@@ -86,7 +86,7 @@ def generate_rf3_input(
     binder_comps: list[dict] = []
     for bc, sc in zip(binder_chains, seq_chains):
         bseq = get_chain_sequence_from_cif(structure_cif, sc, pdb_to_fasta_script)
-        binder_comps.append({"seq": bseq, "chain_id": bc})
+        binder_comps.append({"seq": bseq, "chain_id": bc, "chain_type": "polypeptide(L)"})
     components: list[dict] = []
 
     def make_path(p: Path) -> str:
@@ -107,7 +107,7 @@ def generate_rf3_input(
     else:
         for i, tc in enumerate(target_chains):
             tseq = get_chain_sequence_from_cif(structure_cif, tc, pdb_to_fasta_script)
-            target_comp: dict = {"seq": tseq, "chain_id": tc}
+            target_comp: dict = {"seq": tseq, "chain_id": tc, "chain_type": "polypeptide(L)"}
             if i == 0 and target_msa_path is not None and target_msa_path.exists():
                 target_comp["msa_path"] = msa_path_str()
             components.append(target_comp)

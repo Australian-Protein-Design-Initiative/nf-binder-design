@@ -53,23 +53,37 @@ def _chain_ids(entity: dict) -> List[str]:
     return [ids] if isinstance(ids, str) else list(ids or [])
 
 
-def index_entities(spec: dict) -> Dict[str, Tuple[str, object]]:
-    """{chain_id: (kind, sequence or ccd code list)} for every chain in the spec."""
-    out: Dict[str, Tuple[str, object]] = {}
+def _mod_map(entity: dict) -> Dict[int, str]:
+    mods: Dict[int, str] = {}
+    for m in entity.get("modifications") or []:
+        pos = m.get("ptmPosition", m.get("basePosition"))
+        code = m.get("ptmType", m.get("modificationType"))
+        if pos is not None and code:
+            mods[int(pos)] = str(code)
+    return mods
+
+
+def index_entities(spec: dict) -> Dict[str, Tuple[str, object, Dict[int, str]]]:
+    """{chain_id: (kind, sequence or ccd code list, {pos: mod_ccd})} for every chain in the spec."""
+    out: Dict[str, Tuple[str, object, Dict[int, str]]] = {}
     for item in spec.get("sequences", []):
         for key, entity in item.items():
             for chain_id in _chain_ids(entity):
                 if key in _POLYMER_KEYS:
-                    out[chain_id] = (key, entity.get("sequence", ""))
+                    out[chain_id] = (key, entity.get("sequence", ""), _mod_map(entity))
                 elif key == "ligand":
                     codes = entity.get("ccdCodes")
                     if codes:
-                        out[chain_id] = ("ligand", list(codes))
+                        out[chain_id] = ("ligand", list(codes), {})
+                    elif entity.get("smiles"):
+                        out[chain_id] = ("smiles", entity.get("smiles"), {})
     return out
 
 
-def component_at(kind: str, content: object, position: int) -> Optional[str]:
+def component_at(kind: str, content: object, position: int, mods: Optional[Dict[int, str]] = None) -> Optional[str]:
     """The three-letter component code at a 1-based position, or None when unknown."""
+    if kind == "smiles":
+        return None
     if kind == "ligand":
         codes = content  # type: ignore[assignment]
         if not 1 <= position <= len(codes):
@@ -78,6 +92,8 @@ def component_at(kind: str, content: object, position: int) -> Optional[str]:
     sequence = str(content)
     if not 1 <= position <= len(sequence):
         return None
+    if mods and position in mods:
+        return mods[position]
     letter = sequence[position - 1]
     if kind != "protein":
         # Nucleic one-letter codes are the component code, modulo the D prefix.
@@ -96,12 +112,18 @@ def check(spec: dict) -> Tuple[List[str], List[str]]:
     errors: List[str] = []
     notes: List[str] = []
     for bond in spec.get("bondedAtomPairs", []) or []:
-        for chain_id, position, atom_name in bond:
+        for chain_id, raw_position, atom_name in bond:
+            position = int(raw_position)
             entry = chains.get(chain_id)
             if entry is None:
                 errors.append(f"bond names chain {chain_id}, which the spec has no entity for")
                 continue
-            kind, content = entry
+            kind, content, mods = entry
+            if kind == "smiles":
+                notes.append(
+                    f"{chain_id}:{position}:{atom_name} not checked: SMILES ligand has no CCD dictionary entry"
+                )
+                continue
             length = len(content)
             if not 1 <= position <= length:
                 errors.append(
@@ -109,7 +131,7 @@ def check(spec: dict) -> Tuple[List[str], List[str]]:
                     f"{length} residue(s)"
                 )
                 continue
-            component = component_at(kind, content, position)
+            component = component_at(kind, content, position, mods)
             if component is None:
                 notes.append(
                     f"{chain_id}:{position}:{atom_name} not checked: the residue is "

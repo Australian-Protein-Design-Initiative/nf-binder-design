@@ -43,7 +43,6 @@ from typing import Dict, Iterator, List, Optional, Sequence, Tuple
 log = logging.getLogger(__name__)
 
 CHAIN_IDS = string.ascii_uppercase
-POLYMER_KEYS = ("protein", "rna", "dna")
 # Everything a protein FASTA cannot express, and so everything the overlay carries:
 # the non-polymer entities, and the nucleic acid chains, which are polymers but not
 # protein ones. A protein chain is matched against the FASTA instead.
@@ -61,10 +60,6 @@ class CarriedEntity:
     smiles: Optional[str] = None
     sequence: Optional[str] = None
     modifications: Optional[List[Tuple[int, str]]] = None
-
-
-# The name this had when only non-polymers were carried.
-NonPolymerEntity = CarriedEntity
 
 
 @dataclass
@@ -108,8 +103,16 @@ def iter_spec_chains(spec: dict) -> Iterator[Tuple[str, str, dict]]:
 
 
 def sequences_match(a: str, b: str) -> bool:
-    """Same length and same residues, with `X` on either side matching anything."""
-    return len(a) == len(b) and all(x == y or "X" in (x, y) for x, y in zip(a, b))
+    """Same length and same residues (case-insensitive), with `X` on either side matching anything.
+
+    Rejects all-X placeholder sequences so an unresolved chain never matches an arbitrary protein.
+    """
+    au, bu = a.upper(), b.upper()
+    if len(au) != len(bu) or not au:
+        return False
+    if set(au) == {"X"} or set(bu) == {"X"}:
+        return False
+    return all(x == y or "X" in (x, y) for x, y in zip(au, bu))
 
 
 def find_subsequence_offset(sub: str, full: str) -> Optional[int]:
@@ -266,22 +269,25 @@ def _report(overlay: Overlay, proteins, matched) -> None:
             ),
         )
     # Identical sequences make the match ambiguous: either copy satisfies it, and
-    # which one gets the glycan is then decided by spec order rather than by
-    # anything in the data.
-    bonded = {b.chain_id1 for b in overlay.bonds} | {b.chain_id2 for b in overlay.bonds}
-    seqs = [str(e.get("sequence", "")) for cid, e in proteins if cid in matched]
+    # which one gets the glycan or PTM is decided by spec order rather than by the data.
+    bonded_or_mod = (
+        {b.chain_id1 for b in overlay.bonds}
+        | {b.chain_id2 for b in overlay.bonds}
+        | set(overlay.modifications.keys())
+    )
+    seqs = [str(e.get("sequence", "")).upper() for cid, e in proteins if cid in matched]
     ambiguous = sorted(
         {
             overlay.chain_map[cid]
             for cid, e in proteins
             if cid in matched
-            and seqs.count(str(e.get("sequence", ""))) > 1
-            and overlay.chain_map[cid] in bonded
+            and seqs.count(str(e.get("sequence", "")).upper()) > 1
+            and overlay.chain_map[cid] in bonded_or_mod
         }
     )
     if ambiguous:
         log.warning(
-            "chain(s) %s carry a bond and share their sequence with another chain, so "
-            "which copy got which bond is decided by the order they appear in the spec",
+            "chain(s) %s carry a bond or modification and share their sequence with another "
+            "chain, so which copy received it is decided by spec order",
             ",".join(ambiguous),
         )

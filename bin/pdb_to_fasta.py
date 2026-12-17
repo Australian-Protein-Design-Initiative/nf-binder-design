@@ -8,6 +8,7 @@
 
 import sys
 import os
+import re
 import argparse
 import logging
 import csv
@@ -58,8 +59,12 @@ def get_chain_sequences(pdb_file: str, chain_ids: Optional[List[str]] = None) ->
     
     sequences = {}
     
-    # Process each chain in the structure
-    for chain in structure.get_chains():
+    # Process each chain in the first model only (multi-model NMR/ensemble structures
+    # would otherwise overwrite chains with later models).
+    first_model = next(iter(structure), None)
+    if first_model is None:
+        return sequences
+    for chain in first_model.get_chains():
         chain_id = chain.id.strip()
         if not chain_id:
             continue
@@ -74,6 +79,11 @@ def get_chain_sequences(pdb_file: str, chain_ids: Optional[List[str]] = None) ->
         for residue in chain:
             res_name = residue.get_resname().upper()
             if not is_aa(residue) and res_name not in _UNKNOWN_AA:
+                continue
+            # Exclude free amino-acid HETATM ligands (standard 20 AAs carrying HETATM
+            # records such as free glycine/glutamate cofactors sharing a protein chain ID)
+            # while keeping modified polymer residues (MSE, SEP, TPO, PTR, etc.).
+            if residue.id[0] != " " and res_name in protein_letters_3to1:
                 continue
             # is_aa() gates on protein_letters_3to1_extended (1032 entries), so
             # looking the residue up in protein_letters_3to1 (20 entries) turned
@@ -181,7 +191,9 @@ def load_scores_table(scores_file: str) -> Dict[str, Dict[str, Any]]:
                 filename = row['filename']
                 # Extract just the basename without extension to match PDB files
                 basename = os.path.basename(filename)
-                basename_no_ext = os.path.splitext(basename)[0]
+                basename_no_ext = re.sub(r"\.(cif|mmcif|pdb)(\.gz)?$", "", basename, flags=re.IGNORECASE)
+                if basename_no_ext == basename:
+                    basename_no_ext = os.path.splitext(basename)[0]
                 scores_data[basename_no_ext] = row
                 
     except Exception as e:
@@ -240,7 +252,9 @@ def write_fasta(pdb_files: List[str], chain_ids: Optional[List[str]] = None,
         
         # Get the basename without extension for the sequence ID
         basename = os.path.basename(pdb_file)
-        seq_id_base = os.path.splitext(basename)[0]
+        seq_id_base = re.sub(r"\.(cif|mmcif|pdb)(\.gz)?$", "", basename, flags=re.IGNORECASE)
+        if seq_id_base == basename:
+            seq_id_base = os.path.splitext(basename)[0]
         
         # Get scores string if available
         score_string = ""

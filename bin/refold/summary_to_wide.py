@@ -47,7 +47,8 @@ from typing import Dict, List, Optional
 PAIR_COLUMNS = ("consensus_z", "consensus_z_metric", "n_tools")
 
 DEFAULT_METRICS = (
-    "iptm_max", "iptm_mean", "ipsae_max", "ipsae_mean",
+    "iptm_max", "iptm_mean", "iptm_binder_max", "iptm_binder_mean",
+    "ipsae_max", "ipsae_mean", "ipsae2_max", "ipsae2_mean",
     "plddt_max", "plddt_mean", "ptm_max", "pae_mean", "n",
 )
 
@@ -341,9 +342,8 @@ def main() -> int:
 
     dropped = ""
     if args.dropped_chains_file:
-        dropped = ",".join(
-            line.strip() for line in open(args.dropped_chains_file) if line.strip()
-        )
+        with open(args.dropped_chains_file) as fh:
+            dropped = ",".join(line.strip() for line in fh if line.strip())
     if dropped:
         columns.append("refold_dropped_chains")
         for row in by_design.values():

@@ -228,6 +228,8 @@ def make_af3_input(
                 entries.append({"ligand": lig})
             elif ent.kind in ("dna", "rna"):
                 nuc = {"id": ent.chain_id, "sequence": ent.sequence}
+                if ent.kind == "rna" and templates_mode != "search":
+                    nuc["unpairedMsa"] = ""
                 if ent.modifications:
                     nuc["modifications"] = [
                         {"modificationType": code, "basePosition": pos}
@@ -235,19 +237,20 @@ def make_af3_input(
                     ]
                 entries.append({ent.kind: nuc})
 
+    has_user_ccd = bool(spec_data and spec_data.get("userCCD"))
     result = {
         "name": sanitised_name(name),
         "modelSeeds": seeds,
         "sequences": entries,
         "dialect": "alphafold3",
-        "version": 2,
+        "version": 3 if has_user_ccd else 2,
     }
     if overlay is not None and overlay.bonds:
         result["bondedAtomPairs"] = [
             [[b.chain_id1, b.res1, b.atom1], [b.chain_id2, b.res2, b.atom2]]
             for b in overlay.bonds
         ]
-    if spec_data and spec_data.get("userCCD"):
+    if has_user_ccd:
         result["userCCD"] = spec_data["userCCD"]
     return result
 

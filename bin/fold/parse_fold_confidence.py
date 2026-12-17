@@ -129,11 +129,12 @@ def _iptm_binder(d, binder_chain):
     # per chain. Deduplicating in order gives the matrix axis labels for both, falling back
     # to positional A, B, C... when chain_ids is absent.
     raw_ids = d.get("chain_ids")
-    chain_ids = (
-        list(dict.fromkeys(raw_ids))
-        if raw_ids
-        else [string.ascii_uppercase[i] for i in range(len(matrix))]
-    )
+    if raw_ids:
+        chain_ids = list(dict.fromkeys(raw_ids))
+    elif len(matrix) <= len(string.ascii_uppercase):
+        chain_ids = [string.ascii_uppercase[i] for i in range(len(matrix))]
+    else:
+        return None
     if len(chain_ids) != len(matrix):
         return None
     values = [
@@ -186,12 +187,12 @@ def _read_ipsae_min(path, binder_chain=None):
     if binders and not binder_rows:
         logging.warning(
             "%s: no ipSAE rows pairing binder chain(s) %s with a target chain "
-            "(chain pairs present: %s); falling back to the first pair, which may "
-            "not involve the binder",
+            "(chain pairs present: %s); leaving ipSAE metrics empty",
             path,
             ",".join(sorted(binders)),
             ", ".join(sorted({f"{r.get('Chn1')}-{r.get('Chn2')}" for r in min_rows})),
         )
+        return {}
     # The best of the binder's interfaces. Without a binder chain the first row is
     # kept, as before - with two chains it is the only one.
     min_row = (
@@ -249,7 +250,7 @@ def _read_ipsae2(path, binder_chain=None):
             assembly_vals.append(val)
         s1 = {x for x in c1.split("+") if x}
         s2 = {x for x in c2.split("+") if x}
-        if (s1 <= binders and not (s2 & binders)) or (s2 <= binders and not (s1 & binders)):
+        if s1 and s2 and ((s1 <= binders and not (s2 & binders)) or (s2 <= binders and not (s1 & binders))):
             cross_vals.append(val)
 
     chosen = assembly_vals if assembly_vals else cross_vals
@@ -446,10 +447,10 @@ def main():
     p.add_argument(
         "--binder-chain",
         default="",
-        help="Chain id of the binder in the prediction. Narrows the ipSAE Type==min "
-        "rows to chain pairs involving it, and reports the worst of them. Without it "
-        "the first pair in the file is used, which is only the binder's pair when the "
-        "complex has two chains.",
+        help="Comma-separated binder chain id(s) in the prediction. Narrows the ipSAE "
+        "Type==min rows to chain pairs crossing the binder-target boundary, and "
+        "reports the best of them. Without it the first pair in the file is used, "
+        "which is only the binder's pair when the complex has two chains.",
     )
     p.add_argument("--no-header", action="store_true", help="omit the header line (for concatenation)")
     args = p.parse_args()

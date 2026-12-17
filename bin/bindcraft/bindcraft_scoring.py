@@ -31,10 +31,8 @@
 #     pyrosetta_installer.install_pyrosetta(skip_if_installed=True)
 
 import os
-import math
 import argparse
 import json
-import shutil
 import sys
 import contextlib
 import logging
@@ -42,17 +40,13 @@ import numpy as np
 import pyrosetta as pr
 from collections import defaultdict, OrderedDict
 from scipy.spatial import cKDTree
-from Bio.PDB import (
-    Selection,
-    Polypeptide,
-    Chain,
-)
+from Bio.PDB import Selection
 from Bio.PDB.PDBParser import PDBParser
 from Bio.PDB.DSSP import DSSP
-from Bio.PDB.PDBIO import PDBIO, Select
 from Bio.PDB.Superimposer import Superimposer
 from Bio.SeqUtils.ProtParam import ProteinAnalysis
 from Bio.PDB.Polypeptide import is_aa
+from Bio.Data.PDBData import protein_letters_3to1_extended
 
 from pyrosetta.rosetta.core.kinematics import MoveMap
 from pyrosetta.rosetta.core.select.residue_selector import ChainSelector
@@ -176,11 +170,14 @@ def interface_residues(
         binder_residue = binder_atoms[binder_idx].get_parent()
         binder_resname = binder_residue.get_resname()
 
-        # Convert three-letter code to single-letter code using the manual dictionary
-        if binder_resname in three_to_one_map:
-            aa_single_letter = three_to_one_map[binder_resname]
+        # Convert three-letter code to single-letter code (supporting modified residues)
+        aa_single_letter = three_to_one_map.get(binder_resname)
+        if aa_single_letter is None:
+            ext = protein_letters_3to1_extended.get(binder_resname.strip())
+            if ext and len(ext) == 1:
+                aa_single_letter = ext
+        if aa_single_letter is not None:
             for close_idx in close_indices:
-                target_residue = target_atoms[close_idx].get_parent()
                 # Keyed by (chain, residue number): two binder chains both number
                 # their residues from 1, so the number alone would merge them.
                 binder_chain_id = binder_residue.get_parent().id
@@ -361,18 +358,22 @@ def score_interface(pdb_file, binder_chain="A", target_chains_str="", source_pdb
     # calculate surface hydrophobicity
     # One pose holding every binder chain: the surface is the binder assembly's, so
     # on a two-chain binder the residues buried against its partner chain are not
-    # surface and must not be counted as such.
-    by_chain = {
-        pose.pdb_info().chain(pose.conformation().chain_begin(i)): p
-        for i, p in zip(range(1, pose.num_chains() + 1), pose.split_by_chain())
-    }
+    # surface and must not be counted as such. Prefer polymer sub-poses if a HETATM
+    # ligand shares the same PDB chain letter as a protein chain.
+    by_chain = {}
+    for i, p in zip(range(1, pose.num_chains() + 1), pose.split_by_chain()):
+        ch = pose.pdb_info().chain(pose.conformation().chain_begin(i))
+        is_poly = p.total_residue() > 0 and p.residue(1).is_protein()
+        if ch not in by_chain or is_poly:
+            by_chain[ch] = p
     binder_pose = pr.Pose()
     for c in chain_list(binder_chain):
-        pr.rosetta.core.pose.append_pose_to_pose(binder_pose, by_chain[c], True)
+        if c in by_chain:
+            pr.rosetta.core.pose.append_pose_to_pose(binder_pose, by_chain[c], True)
 
     layer_sel = pr.rosetta.core.select.residue_selector.LayerSelector()
     layer_sel.set_layers(pick_core=False, pick_boundary=False, pick_surface=True)
-    surface_res = layer_sel.apply(binder_pose)
+    surface_res = layer_sel.apply(binder_pose) if binder_pose.total_residue() > 0 else []
 
     exp_apol_count = 0
     total_count = 0
@@ -392,7 +393,7 @@ def score_interface(pdb_file, binder_chain="A", target_chains_str="", source_pdb
                 exp_apol_count += 1
             total_count += 1
 
-    surface_hydrophobicity = exp_apol_count / total_count
+    surface_hydrophobicity = (exp_apol_count / total_count) if total_count > 0 else 0.0
 
     # output interface score array and amino acid counts at the interface
     interface_scores = OrderedDict(
@@ -429,36 +430,6 @@ def score_interface(pdb_file, binder_chain="A", target_chains_str="", source_pdb
     )
 
     return interface_scores, interface_AA, interface_residues_pdb_ids_str
-
-
-# align pdbs to have same orientation
-def align_pdbs(reference_pdb, align_pdb, reference_chain_id, align_chain_id):
-    # initiate poses
-    reference_pose = pr.pose_from_pdb(reference_pdb)
-    align_pose = pr.pose_from_pdb(align_pdb)
-
-    align = AlignChainMover()
-    align.pose(reference_pose)
-
-    # If the chain IDs contain commas, split them and only take the first value
-    reference_chain_id = reference_chain_id.split(",")[0]
-    align_chain_id = align_chain_id.split(",")[0]
-
-    # Get the chain number corresponding to the chain ID in the poses
-    reference_chain = pr.rosetta.core.pose.get_chain_id_from_chain(
-        reference_chain_id, reference_pose
-    )
-    align_chain = pr.rosetta.core.pose.get_chain_id_from_chain(
-        align_chain_id, align_pose
-    )
-
-    align.source_chain(align_chain)
-    align.target_chain(reference_chain)
-    align.apply(align_pose)
-
-    # Overwrite aligned pdb
-    align_pose.dump_pdb(align_pdb)
-    clean_pdb(align_pdb)
 
 
 # calculate the rmsd without alignment
@@ -682,9 +653,17 @@ def target_pdb_rmsd(
 
 
 # detect C alpha clashes for deformed trajectories
-def calculate_clash_score(pdb_file, threshold=2.4, only_ca=False):
+_METAL_ELEMENTS = frozenset({
+    "ZN", "MG", "CA", "MN", "FE", "CU", "CO", "NI", "NA", "K", "CD", "HG", "PT", "AU", "MO", "W",
+})
+_COORDINATING_ELEMENTS = frozenset({"N", "O", "S", "SE"})
+
+
+def calculate_clash_score(pdb_file, threshold=2.4, only_ca=False, binder_chain=None):
     parser = PDBParser(QUIET=True)
     structure = parser.get_structure("protein", pdb_file)
+
+    binder_set = set(chain_list(binder_chain)) if binder_chain else set()
 
     atoms = []
     atom_info = []  # Detailed atom info for debugging and processing
@@ -692,23 +671,29 @@ def calculate_clash_score(pdb_file, threshold=2.4, only_ca=False):
     for model in structure:
         for chain in model:
             for residue in chain:
+                het = residue.id[0] != " "
+                resname = residue.get_resname().strip().upper()
                 for atom in residue:
-                    if atom.element == "H":  # Skip hydrogen atoms
+                    elem = (atom.element or "").strip().upper()
+                    if elem == "H":  # Skip hydrogen atoms
                         continue
                     if only_ca and atom.get_name() != "CA":
                         continue
                     atoms.append(atom.coord)
                     atom_info.append(
-                        (chain.id, residue.id[1], atom.get_name(), atom.coord)
+                        (chain.id, residue.id[1], atom.get_name(), resname, elem, het)
                     )
+
+    if not atoms:
+        return 0
 
     tree = cKDTree(atoms)
     pairs = tree.query_pairs(threshold)
 
     valid_pairs = set()
     for i, j in pairs:
-        chain_i, res_i, name_i, coord_i = atom_info[i]
-        chain_j, res_j, name_j, coord_j = atom_info[j]
+        chain_i, res_i, name_i, resname_i, elem_i, het_i = atom_info[i]
+        chain_j, res_j, name_j, resname_j, elem_j, het_j = atom_info[j]
 
         # Exclude clashes within the same residue
         if chain_i == chain_j and res_i == res_j:
@@ -720,6 +705,22 @@ def calculate_clash_score(pdb_file, threshold=2.4, only_ca=False):
 
         # If calculating sidechain clashes, only consider clashes between different chains
         if not only_ca and chain_i == chain_j:
+            continue
+
+        # Exclude inter-chain disulfide bonds (CYS SG - CYS SG ~2.03 A)
+        if resname_i == "CYS" and resname_j == "CYS" and name_i == "SG" and name_j == "SG":
+            continue
+
+        # Exclude metal-ion coordination bonds (e.g. CYS:SG-ZN ~2.3 A, HIS:NE2-ZN ~2.05 A)
+        if (elem_i in _METAL_ELEMENTS and elem_j in _COORDINATING_ELEMENTS) or (
+            elem_j in _METAL_ELEMENTS and elem_i in _COORDINATING_ELEMENTS
+        ):
+            continue
+
+        # Exclude target-internal HETATM contacts (e.g. N-glycan ASN:ND2-NAG:C1 and
+        # 1-3 neighbours across target protein/glycan chains) while preserving all
+        # binder-vs-target clashes (including binder clashing into a target glycan).
+        if (het_i or het_j) and binder_set and chain_i not in binder_set and chain_j not in binder_set:
             continue
 
         valid_pairs.add((i, j))
@@ -796,12 +797,16 @@ def calc_ss_percentage(
         ss_interface_counts["sheet"],
     )
 
-    i_plddt = (
-        round(sum(plddts_interface) / len(plddts_interface) / 100, 2)
-        if plddts_interface
-        else 0
-    )
-    ss_plddt = round(sum(plddts_ss) / len(plddts_ss) / 100, 2) if plddts_ss else 0
+    def _plddt_mean_frac(vals):
+        if not vals:
+            return 0
+        mean_val = sum(vals) / len(vals)
+        # Some engines store pLDDT on 0-1 in B-factors, others on 0-100.
+        frac = mean_val / 100.0 if max(vals) > 1.0 else mean_val
+        return round(frac, 2)
+
+    i_plddt = _plddt_mean_frac(plddts_interface)
+    ss_plddt = _plddt_mean_frac(plddts_ss)
 
     return (*percentages, *interface_percentages, i_plddt, ss_plddt)
 
@@ -856,8 +861,8 @@ def score_pdb(
 
     # 2. Calculate clash scores
     logging.info("Calculating clash scores...")
-    scores["unrelaxed_clashes"] = calculate_clash_score(pdb_file)
-    scores["relaxed_clashes"] = calculate_clash_score(relaxed_pdb_path)
+    scores["unrelaxed_clashes"] = calculate_clash_score(pdb_file, binder_chain=binder_chain)
+    scores["relaxed_clashes"] = calculate_clash_score(relaxed_pdb_path, binder_chain=binder_chain)
 
     # 3. Score the interface
     logging.info("Scoring interface...")

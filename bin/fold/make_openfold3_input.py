@@ -102,17 +102,22 @@ def make_openfold3_input(
 
     multi_ccd_ids = set()
     covalent_ligand_ids = set()
+    covalent_nuc_bonds = []
     if overlay is not None:
         carried_kinds = {ent.chain_id: ent.kind for ent in overlay.entities}
         for ent in overlay.entities:
             if ent.kind == "ligand" and ent.ccd_codes and len(ent.ccd_codes) > 1:
                 multi_ccd_ids.add(ent.chain_id)
         for bond in overlay.bonds:
-            if carried_kinds.get(bond.chain_id1) == "ligand":
+            k1 = carried_kinds.get(bond.chain_id1)
+            k2 = carried_kinds.get(bond.chain_id2)
+            if k1 == "ligand":
                 covalent_ligand_ids.add(bond.chain_id1)
-            if carried_kinds.get(bond.chain_id2) == "ligand":
+            if k2 == "ligand":
                 covalent_ligand_ids.add(bond.chain_id2)
-        if multi_ccd_ids or covalent_ligand_ids:
+            if k1 in ("dna", "rna") or k2 in ("dna", "rna"):
+                covalent_nuc_bonds.append(bond)
+        if multi_ccd_ids or covalent_ligand_ids or covalent_nuc_bonds:
             reasons = []
             if multi_ccd_ids:
                 details = [
@@ -125,13 +130,16 @@ def make_openfold3_input(
                 reasons.append(
                     f"covalent ligand bond(s) on chain(s): {', '.join(sorted(covalent_ligand_ids))}"
                 )
+            if covalent_nuc_bonds:
+                reasons.append(f"{len(covalent_nuc_bonds)} nucleic-acid covalent bond(s)")
             msg = (
                 "OpenFold3 cannot represent " + "; ".join(reasons)
-                + ". Pass --refold_drop_unsupported_entities to drop those chains and fold the rest."
+                + ". Pass --drop_unsupported_entities (or --refold_drop_unsupported_entities) "
+                + "to drop them and fold the rest."
             )
             if on_unsupported == "error":
                 raise ValueError(msg)
-            log.warning("%s (dropping unsupported ligand chains)", msg)
+            log.warning("%s (dropping unsupported entities/bonds)", msg)
         elif overlay.bonds:
             log.info(
                 "OpenFold3 query JSON does not encode %d polymer crosslink(s); omitting bonds",
@@ -197,6 +205,8 @@ def make_openfold3_input(
                     lig["ccd_codes"] = list(ent.ccd_codes)
                 elif ent.smiles:
                     lig["smiles"] = ent.smiles
+                else:
+                    continue
                 chains.append(lig)
 
     return {"queries": {sanitised_name(name): {"chains": chains}}}

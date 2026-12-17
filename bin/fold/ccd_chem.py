@@ -73,16 +73,29 @@ def ccd_to_smiles(code: str) -> Optional[str]:
         return None
 
     try:
+        import numpy as np
+
         # explicit_hydrogen says the structure's hydrogens are all present. Most CCD
         # entries carry them, but a monatomic ion has none at all, and claiming
         # otherwise leaves rdkit free to read the missing ones as radicals.
-        has_hydrogen = bool((atoms.element == "H").any())
+        has_hydrogen = bool(np.isin(atoms.element, ["H", "D"]).any())
         mol = biotite_rdkit.to_mol(atoms, explicit_hydrogen=has_hydrogen)
-        Chem.SanitizeMol(mol)
-        # The CCD's ideal coordinates are the only record of stereochemistry here:
-        # to_mol() carries bonds and charges but no chiral tags.
-        Chem.AssignStereochemistryFrom3D(mol)
-        smiles = Chem.MolToSmiles(Chem.RemoveHs(mol))
+        try:
+            Chem.SanitizeMol(mol)
+        except Exception:
+            # Metal-coordinated / hypervalent entries (e.g. HEM, SF4, FES) fail strict
+            # valence checks; sanitize without valence property validation so they still
+            # yield a valid SMILES.
+            Chem.SanitizeMol(
+                mol,
+                sanitizeOps=Chem.SanitizeFlags.SANITIZE_ALL ^ Chem.SanitizeFlags.SANITIZE_PROPERTIES,
+            )
+        # Only perceive 3D stereochemistry when the conformer has finite, non-degenerate coordinates.
+        coords = atoms.coord
+        if coords is not None and len(coords) > 0 and np.isfinite(coords).all() and float(np.ptp(coords)) > 1e-3:
+            Chem.AssignStereochemistryFrom3D(mol)
+        mol_no_h = Chem.RemoveHs(mol, sanitize=False)
+        smiles = Chem.MolToSmiles(mol_no_h)
     except Exception as exc:
         log.error("could not build a SMILES for %s: %s", code, exc)
         return None

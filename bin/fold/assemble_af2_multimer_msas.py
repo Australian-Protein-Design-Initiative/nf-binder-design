@@ -143,14 +143,41 @@ def write_chain_from_a3m(
 ) -> None:
     """Materialise AF2 per-chain MSA files from a ColabFold/mmseqs2 a3m."""
     dest_dir.mkdir(parents=True, exist_ok=True)
-    records = parse_a3m(a3m_path)
+    raw_text = a3m_path.read_text().replace("\x00", "")
+    clean_lines = [ln for ln in raw_text.splitlines() if not ln.startswith("#")]
+    clean_text = "\n".join(clean_lines) + ("\n" if clean_lines else "")
+
+    records: List[Tuple[str, str]] = []
+    hdr: Optional[str] = None
+    seq_chunks: List[str] = []
+    for line in clean_lines:
+        s = line.strip()
+        if not s:
+            continue
+        if s.startswith(">"):
+            if hdr is not None:
+                records.append((hdr, "".join(seq_chunks)))
+            hdr = s[1:].strip()
+            seq_chunks = []
+        elif hdr is not None:
+            seq_chunks.append(s)
+    if hdr is not None:
+        records.append((hdr, "".join(seq_chunks)))
+
     if not records:
         log.warning("empty a3m %s; falling back to query-only for chain %s", a3m_path, chain)
         copy_or_query(None, dest_dir, seq_id, sequence, force_query_only=True)
         return
 
-    # Full MSA as the hhblits-style a3m source AF2 always merges.
-    shutil.copy2(a3m_path, dest_dir / A3M_CANDIDATES[0])
+    first_seq = "".join(c for c in records[0][1] if c.isupper() or c == "-").replace("-", "")
+    if first_seq.upper() != sequence.upper():
+        raise ValueError(
+            f"chain {chain}: first sequence in {a3m_path.name} does not match the FASTA "
+            f"record - MSA files are not in chain order"
+        )
+
+    # Full MSA as the hhblits-style a3m source AF2 always merges (stripped of ColabFold '#' / NUL).
+    (dest_dir / A3M_CANDIDATES[0]).write_text(clean_text)
     # Same alignment as Stockholm for uniref90 (depth preserved once in merge).
     (dest_dir / "uniref90_hits.sto").write_text(a3m_to_stockholm(records))
     # Query-only for the other sources so we do not triple-count the same hits.
@@ -249,6 +276,13 @@ def main() -> int:
         help="ColabFold/mmseqs2 a3ms, one per target chain, in chain order (used when no jackhmmer MSA dir)",
     )
     p.add_argument("--target-a3m", dest="target_a3ms", nargs=1, type=Path, help=argparse.SUPPRESS)
+    p.add_argument(
+        "--n-targets",
+        type=int,
+        default=None,
+        help="Number of target chains at the start of --pair-fasta (default: len(records) - 1; "
+        "required when the binder has more than one chain)",
+    )
     p.add_argument("-o", "--output-dir", type=Path, required=True, help="Parent dir; writes <pair-id>/ under it")
     args = p.parse_args()
 
@@ -259,7 +293,10 @@ def main() -> int:
     if len(records) > 26:
         log.error("pair FASTA has %d records; AF2 chain letters run out past 26", len(records))
         return 1
-    n_targets = len(records) - 1
+    n_targets = args.n_targets if args.n_targets is not None else len(records) - 1
+    if not (1 <= n_targets < len(records)):
+        log.error("--n-targets %d out of range for %d-record pair FASTA", n_targets, len(records))
+        return 1
 
     try:
         msa_dirs = resolve_target_msas(args.target_msa_dirs, n_targets, "--target-msa-dirs")
@@ -309,11 +346,12 @@ def main() -> int:
         if not uniprot.is_file():
             write_query_sto(uniprot, seq_id, seq)
 
-    binder_chain = chr(ord("A") + n_targets)
-    hdr_b, seq_b = records[n_targets]
-    id_b = hdr_b.split()[0] if hdr_b else binder_chain
-    copy_or_query(None, msas / binder_chain, id_b, seq_b, force_query_only=True)
-    summary.append(f"{binder_chain} query-only (binder)")
+    for j in range(n_targets, len(records)):
+        binder_chain = chr(ord("A") + j)
+        hdr_b, seq_b = records[j]
+        id_b = hdr_b.split()[0] if hdr_b else binder_chain
+        copy_or_query(None, msas / binder_chain, id_b, seq_b, force_query_only=True)
+        summary.append(f"{binder_chain} query-only (binder)")
 
     log.info("assembled %s (%s)", out_root, ", ".join(summary))
     return 0

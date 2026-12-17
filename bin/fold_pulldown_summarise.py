@@ -100,7 +100,7 @@ def main() -> int:
     p.add_argument("--scores-out", required=True)
     p.add_argument("--summary-out", required=True)
     p.add_argument(
-        "--consensus-metric", choices=("ipsae", "iptm"), default="ipsae",
+        "--consensus-metric", choices=("ipsae", "ipsae2", "iptm"), default="ipsae",
         help="Metric whose per-tool z-scores are averaged into consensus_z [default: ipsae]",
     )
     p.add_argument(
@@ -131,6 +131,8 @@ def main() -> int:
         m.strip() for m in args.metrics.split(",")
         if m.strip() and m.strip() not in ("iptm", "ipsae")
     ]
+    if args.consensus_metric == "ipsae2" and "ipsae2" not in extra_metrics:
+        extra_metrics.append("ipsae2")
 
     pairs: Dict[str, Tuple[str, str]] = {}
     with open(args.pairs) as f:
@@ -238,34 +240,34 @@ def main() -> int:
 
     iptm_src = f"iptm_{args.z_stat}"
     ipsae_src = f"ipsae_{args.z_stat}"
+    ipsae2_src = f"ipsae2_{args.z_stat}"
     z_basis = f"{args.consensus_metric}_{args.z_stat}/{args.z_scope}"
 
     primary_metric = args.consensus_metric
-    secondary_metric = "iptm" if primary_metric == "ipsae" else "ipsae"
-    primary_src = f"{primary_metric}_{args.z_stat}"
+    secondary_metric = "iptm" if primary_metric in ("ipsae", "ipsae2") else "ipsae"
+    has_ipsae2 = "ipsae2" in extra_metrics or primary_metric == "ipsae2"
 
-    # Whether the whole (target, tool) [or (tool,) for z_scope=global] pool
-    # lacks the primary metric entirely - only then is the secondary metric
-    # substituted for consensus_z, and for every complex in that pool, not
-    # per-complex - mixing pools per-row would let a complex whose primary
-    # metric merely failed (rather than being unsupported by the tool) beat
-    # complexes that were scored on the primary metric throughout the pool.
     pool_lacks_primary: Dict[Tuple[str, ...], bool] = {}
 
     for key, rows in sorted(pools.items()):
         iptm_n = add_z(rows, iptm_src, "iptm_z")
         ipsae_n = add_z(rows, ipsae_src, "ipsae_z")
-        primary_n = ipsae_n if primary_metric == "ipsae" else iptm_n
+        ipsae2_n = add_z(rows, ipsae2_src, "ipsae2_z") if has_ipsae2 else 0
+        if primary_metric == "ipsae":
+            primary_n = ipsae_n
+        elif primary_metric == "ipsae2":
+            primary_n = ipsae2_n
+        else:
+            primary_n = iptm_n
         pool_lacks_primary[key] = primary_n == 0
         small = primary_n < args.min_pool
         for r in rows:
             r["n_pool"] = primary_n
             r["iptm_n_pool"] = iptm_n
             r["ipsae_n_pool"] = ipsae_n
+            if has_ipsae2:
+                r["ipsae2_n_pool"] = ipsae2_n
             r["z_basis"] = z_basis
-            # Carried in the table as well as on stderr: a Nextflow task's stderr
-            # ends up in the work directory, where nothing that reads the summary
-            # will see it.
             r["z_pool_small"] = small
         if small:
             # With k complexes the largest possible |z| is (k-1)/sqrt(k), so a small
@@ -320,6 +322,10 @@ def main() -> int:
     ]
     for metric in extra_metrics:
         sum_cols += [f"{metric}_mean", f"{metric}_median", f"{metric}_max", f"{metric}_sd"]
+        if metric == "ipsae2":
+            sum_cols += ["ipsae2_z", "ipsae2_n_pool"]
+    if primary_metric == "ipsae2" and "ipsae2" not in extra_metrics:
+        sum_cols += ["ipsae2_z", "ipsae2_n_pool"]
     sum_cols += [
         "consensus_z", "consensus_z_metric", "n_tools", "z_basis", "n_pool", "z_pool_small",
     ]

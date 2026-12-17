@@ -93,8 +93,10 @@ def _glycosidic_link(atom1: str, atom2: str) -> Tuple[int, int]:
     return int(src[1:]), int(dst[1:])
 
 
-def glycan_string(ccd_codes: Sequence[str], intra_bonds: Sequence[Tuple[int, str, int, str]]) -> str:
-    """Serialise CCD residues and their internal bonds as Chai-1's glycan string.
+def _glycan_string_with_order(
+    ccd_codes: Sequence[str], intra_bonds: Sequence[Tuple[int, str, int, str]]
+) -> Tuple[str, Dict[int, int]]:
+    """Serialise CCD residues and return (glycan_string, old_1based_idx -> emitted_1based_idx).
 
     `intra_bonds` are (residue1, atom1, residue2, atom2) with 1-based residue
     positions inside this entity, as the spec's bondedAtomPairs give them.
@@ -125,11 +127,13 @@ def glycan_string(ccd_codes: Sequence[str], intra_bonds: Sequence[Tuple[int, str
         )
 
     seen: set = set()
+    order: Dict[int, int] = {}
 
     def emit(res: int) -> str:
         if res in seen:
             raise Unsupported("the bonds between these residues form a cycle")
         seen.add(res)
+        order[res] = len(order) + 1
         out = ccd_codes[res - 1]
         for src_num, dst_num, child in sorted(children[res]):
             out += f"({src_num}-{dst_num} {emit(child)})"
@@ -138,6 +142,12 @@ def glycan_string(ccd_codes: Sequence[str], intra_bonds: Sequence[Tuple[int, str
     text = emit(roots[0])
     if len(seen) != n:
         raise Unsupported(f"only {len(seen)} of {n} residues are reachable from the root")
+    return text, order
+
+
+def glycan_string(ccd_codes: Sequence[str], intra_bonds: Sequence[Tuple[int, str, int, str]]) -> str:
+    """Serialise CCD residues and their internal bonds as Chai-1's glycan string."""
+    text, _ = _glycan_string_with_order(ccd_codes, intra_bonds)
     return text
 
 
@@ -145,20 +155,23 @@ def _entity_record(
     entity: CarriedEntity,
     intra_bonds: Sequence[Tuple[int, str, int, str]],
     is_bonded: bool,
-) -> Tuple[str, str]:
-    """(header entity type, sequence text) for one carried entity."""
+) -> Tuple[str, str, Dict[int, int]]:
+    """(header entity type, sequence text, old_res_idx -> emitted_res_idx) for one entity."""
     if entity.kind in ("dna", "rna"):
-        return entity.kind, sequence_with_mods(entity.sequence or "", entity.modifications)
+        return entity.kind, sequence_with_mods(entity.sequence or "", entity.modifications), {}
 
     if entity.smiles:
-        return "ligand", entity.smiles
+        if is_bonded:
+            raise Unsupported("Chai-1 cannot express covalent bonds on SMILES ligands")
+        return "ligand", entity.smiles, {}
 
     codes = list(entity.ccd_codes or [])
     if not codes:
         raise Unsupported("ligand entity has neither ccdCodes nor smiles")
 
     if len(codes) > 1 or is_saccharide(codes[0]):
-        return "glycan", glycan_string(codes, intra_bonds)
+        text, order = _glycan_string_with_order(codes, intra_bonds)
+        return "glycan", text, order
 
     if is_bonded:
         log.warning(
@@ -168,7 +181,8 @@ def _entity_record(
             entity.chain_id,
             codes[0],
         )
-        return "glycan", glycan_string(codes, intra_bonds)
+        text, order = _glycan_string_with_order(codes, intra_bonds)
+        return "glycan", text, order
 
     if not is_known_ccd(codes[0]):
         raise Unsupported(f"{codes[0]} is not in the component dictionary")
@@ -176,18 +190,25 @@ def _entity_record(
     if not smiles:
         raise Unsupported(f"no SMILES could be built for {codes[0]}")
     log.info("chain %s: %s written as SMILES %s", entity.chain_id, codes[0], smiles)
-    return "ligand", smiles
+    return "ligand", smiles, {}
 
 
-def _res_token(chain_id: str, res: int, protein_sequences: Dict[str, str]) -> str:
+def _res_token(
+    chain_id: str,
+    res: int,
+    polymer_sequences: Dict[str, str],
+    modified_positions: Optional[Dict[str, set]] = None,
+) -> str:
     """Chai-1's `<residue letter><1-based index>` restraint token."""
-    seq = protein_sequences.get(chain_id)
+    seq = polymer_sequences.get(chain_id)
     if seq is not None:
         if not 1 <= res <= len(seq):
             raise Unsupported(f"bond references residue {res} of a {len(seq)}-residue chain {chain_id}")
-        return f"{seq[res - 1]}{res}"
+        # Chai-1 encodes inline modified residues (CCD) as X in AllAtomEntityData.sequence.
+        letter = "X" if (modified_positions and res in modified_positions.get(chain_id, set())) else seq[res - 1]
+        return f"{letter}{res}"
     # Non-polymer side. Chai-1 takes the position from res_idx[1:] and the leading
-    # character as a residue name it only uses for proteins, so residue 1 is the
+    # character as a residue name it only uses for polymers, so residue 1 is the
     # empty string (as upstream's own examples write it) and deeper residues need
     # a filler character in front of the index.
     return "" if res == 1 else f"X{res}"
@@ -235,25 +256,50 @@ def make_chai1_input(
     records: List[Tuple[str, str, str]] = []
     dropped: List[str] = []
     ligand_names: Dict[str, str] = {}
+    # Chai-1 assigns chain letters strictly by FASTA record position, not by name=.
+    # Track orig_cid -> emitted_cid and glycan DFS old_res -> emitted_res so dropping
+    # an entity or reordering a glycan never shifts restraints or ligand renames.
+    emitted_chain: Dict[str, str] = {}
+    glycan_res_map: Dict[str, Dict[int, int]] = {}
+    polymer_sequences: Dict[str, str] = {}
+    modified_positions: Dict[str, set] = {}
+
     for i, seq in enumerate(sequences):
         cid = CHAIN_IDS[i]
+        emitted_chain[cid] = cid
+        polymer_sequences[cid] = seq
+        if cid in overlay.modifications:
+            modified_positions[cid] = {pos for pos, _ in overlay.modifications[cid]}
         records.append(("protein", cid, sequence_with_mods(seq, overlay.modifications.get(cid))))
 
     for entity in overlay.entities:
         try:
-            kind, text = _entity_record(entity, intra.get(entity.chain_id, []), entity.chain_id in bonded_chains)
+            kind, text, res_order = _entity_record(
+                entity, intra.get(entity.chain_id, []), entity.chain_id in bonded_chains
+            )
         except Unsupported as exc:
             msg = f"Chai-1 cannot represent chain {entity.chain_id}: {exc}"
             if on_unsupported == "error":
                 raise ValueError(
-                    msg + ". Pass --refold_drop_unsupported_entities to drop it and fold the rest."
+                    msg + ". Pass --drop_unsupported_entities (or --refold_drop_unsupported_entities) "
+                    + "to drop it and fold the rest."
                 ) from exc
             log.warning("%s (dropping the chain)", msg)
             dropped.append(entity.chain_id)
             continue
+        if len(records) >= len(CHAIN_IDS):
+            raise ValueError(f"More than {len(CHAIN_IDS)} chains exceeds Chai-1 chain ID limit")
+        out_cid = CHAIN_IDS[len(records)]
+        emitted_chain[entity.chain_id] = out_cid
+        if res_order:
+            glycan_res_map[entity.chain_id] = res_order
+        if kind in ("dna", "rna") and entity.sequence:
+            polymer_sequences[out_cid] = entity.sequence
+            if entity.modifications:
+                modified_positions[out_cid] = {pos for pos, _ in entity.modifications}
         if kind == "ligand" and entity.ccd_codes:
-            ligand_names[entity.chain_id] = entity.ccd_codes[0]
-        records.append((kind, entity.chain_id, text))
+            ligand_names[out_cid] = entity.ccd_codes[0]
+        records.append((kind, out_cid, text))
 
     fasta_text = "".join(f">{kind}|name={cid}\n{text}\n" for kind, cid, text in records)
 
@@ -262,16 +308,20 @@ def make_chai1_input(
         if bond.chain_id1 in dropped or bond.chain_id2 in dropped:
             log.info("dropping bond %s-%s, whose chain was dropped", bond.chain_id1, bond.chain_id2)
             continue
+        out_c1 = emitted_chain.get(bond.chain_id1, bond.chain_id1)
+        out_c2 = emitted_chain.get(bond.chain_id2, bond.chain_id2)
+        out_r1 = glycan_res_map.get(bond.chain_id1, {}).get(bond.res1, bond.res1)
+        out_r2 = glycan_res_map.get(bond.chain_id2, {}).get(bond.res2, bond.res2)
         try:
-            token1 = _res_token(bond.chain_id1, bond.res1, protein_sequences)
-            token2 = _res_token(bond.chain_id2, bond.res2, protein_sequences)
+            token1 = _res_token(out_c1, out_r1, polymer_sequences, modified_positions)
+            token2 = _res_token(out_c2, out_r2, polymer_sequences, modified_positions)
         except Unsupported as exc:
             if on_unsupported == "error":
                 raise ValueError(f"Chai-1 cannot express a bond: {exc}") from exc
             log.warning("dropping a bond Chai-1 cannot express: %s", exc)
             continue
         rows.append(
-            f"{bond.chain_id1},{token1}@{bond.atom1},{bond.chain_id2},{token2}@{bond.atom2},"
+            f"{out_c1},{token1}@{bond.atom1},{out_c2},{token2}@{bond.atom2},"
             f"covalent,1.0,0.0,0.0,fold_spec,bond{n}"
         )
 

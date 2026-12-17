@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import re
 import sys
 from pathlib import Path
 
@@ -48,6 +49,47 @@ def drop_unmodelled_atoms(structure, source: str):
     return structure[finite]
 
 
+def shorten_long_atom_names(structure, source: str):
+    """Shorten atom names longer than 4 chars so PDB writing succeeds (e.g. Chai-1's C10_1, ZN1_1)."""
+    long_mask = np.array([len(n) > 4 for n in structure.atom_name], dtype=bool)
+    if not long_mask.any():
+        return structure
+    names = structure.atom_name.astype(object).copy()
+    used_by_res: dict[tuple, set[str]] = {}
+    for idx, is_long in enumerate(long_mask):
+        key = (structure.chain_id[idx], int(structure.res_id[idx]), str(structure.ins_code[idx]))
+        if not is_long:
+            used_by_res.setdefault(key, set()).add(str(names[idx]))
+    res_counts: dict[tuple, int] = {}
+    for idx in range(len(structure)):
+        key = (structure.chain_id[idx], int(structure.res_id[idx]), str(structure.ins_code[idx]))
+        res_counts[key] = res_counts.get(key, 0) + 1
+    for idx in np.where(long_mask)[0]:
+        key = (structure.chain_id[idx], int(structure.res_id[idx]), str(structure.ins_code[idx]))
+        used = used_by_res.setdefault(key, set())
+        orig = str(names[idx])
+        elem = (str(structure.element[idx]).strip() or orig[:1])[:2].upper()
+        if res_counts[key] == 1 and elem and elem not in used:
+            cand = elem
+        else:
+            cand = re.sub(r"_\d+$", "", orig)
+            if not cand or len(cand) > 4 or cand in used:
+                n = 1
+                while True:
+                    cand = f"{elem}{n}"[:4]
+                    if cand not in used:
+                        break
+                    n += 1
+        used.add(cand)
+        names[idx] = cand
+    print(
+        f"WARNING: {source}: shortened {int(long_mask.sum())} atom name(s) exceeding 4 characters for PDB output",
+        file=sys.stderr,
+    )
+    structure.atom_name = np.array(names, dtype="U4")
+    return structure
+
+
 def read_structure(path: Path):
     suffixes = path.suffixes
     opener = gzip.open if suffixes and suffixes[-1] == ".gz" else open
@@ -70,6 +112,7 @@ def main() -> int:
 
     structure = read_structure(args.structure)
     structure = drop_unmodelled_atoms(structure, str(args.structure))
+    structure = shorten_long_atom_names(structure, str(args.structure))
 
     too_long = sorted({c for c in structure.chain_id if len(c) > 1})
     if too_long:

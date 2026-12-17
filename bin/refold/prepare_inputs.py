@@ -168,28 +168,90 @@ def target_polymer_chains(
     return present, missing
 
 
-def openfold3_spec_unsupported_reasons(spec_path: Path) -> List[str]:
-    """Return reasons OpenFold3 cannot carry `spec_path` (multi-CCD or covalent ligands)."""
+def _subsequence_matches(designed: str, supplied: str) -> bool:
+    """True when `designed` appears in `supplied`, treating X as a wildcard."""
+    d = designed.upper()
+    s = supplied.upper()
+    if not d:
+        return True
+    if "X" not in d and "X" not in s:
+        return d in s
+    n, m = len(d), len(s)
+    if n > m:
+        return False
+    for offset in range(m - n + 1):
+        if all(
+            d[i] == s[offset + i] or d[i] == "X" or s[offset + i] == "X"
+            for i in range(n)
+        ):
+            return True
+    return False
+
+
+def spec_non_protein_chains(spec_path: Path) -> List[str]:
+    """Return non-protein chain IDs (ligands, DNA, RNA) declared in `spec_path`."""
     if not spec_path.exists() or spec_path.stat().st_size == 0:
         return []
     data = json.loads(spec_path.read_text())
+    out: List[str] = []
+    for item in data.get("sequences", []) or []:
+        for key in ("ligand", "dna", "rna"):
+            ent = item.get(key)
+            if not ent:
+                continue
+            ids = ent.get("id")
+            ids_list = [ids] if isinstance(ids, str) else list(ids or [])
+            for cid in ids_list:
+                if cid not in out:
+                    out.append(cid)
+    return out
+
+
+def openfold3_spec_unsupported_details(spec_path: Path) -> tuple:
+    """Return (reasons, dropped_chain_ids) OpenFold3 cannot carry in `spec_path`."""
+    if not spec_path.exists() or spec_path.stat().st_size == 0:
+        return [], []
+    data = json.loads(spec_path.read_text())
     ligand_ids = set()
+    nuc_ids = set()
     reasons: List[str] = []
+    dropped: List[str] = []
     for item in data.get("sequences", []) or []:
         lig = item.get("ligand")
-        if not lig:
-            continue
-        ids = lig.get("id")
-        ids_list = [ids] if isinstance(ids, str) else list(ids or [])
-        ligand_ids.update(ids_list)
-        codes = lig.get("ccdCodes") or []
-        if len(codes) > 1:
-            reasons.append(f"multi-CCD ligand {','.join(ids_list)} ({'+'.join(codes)})")
+        if lig:
+            ids = lig.get("id")
+            ids_list = [ids] if isinstance(ids, str) else list(ids or [])
+            ligand_ids.update(ids_list)
+            codes = lig.get("ccdCodes") or []
+            if len(codes) > 1:
+                reasons.append(f"multi-CCD ligand {','.join(ids_list)} ({'+'.join(codes)})")
+                for cid in ids_list:
+                    if cid not in dropped:
+                        dropped.append(cid)
+        for nk in ("dna", "rna"):
+            nuc = item.get(nk)
+            if nuc:
+                ids = nuc.get("id")
+                ids_list = [ids] if isinstance(ids, str) else list(ids or [])
+                nuc_ids.update(ids_list)
     for bond in data.get("bondedAtomPairs", []) or []:
         (c1, _, _), (c2, _, _) = bond
         if c1 in ligand_ids or c2 in ligand_ids:
             reasons.append(f"covalent ligand bond {c1}--{c2}")
-            break
+            for cid in (c1, c2):
+                if cid in ligand_ids and cid not in dropped:
+                    dropped.append(cid)
+        elif c1 in nuc_ids or c2 in nuc_ids:
+            reasons.append(f"nucleic-acid covalent bond {c1}--{c2}")
+            for cid in (c1, c2):
+                if cid in nuc_ids and cid not in dropped:
+                    dropped.append(cid)
+    return reasons, dropped
+
+
+def openfold3_spec_unsupported_reasons(spec_path: Path) -> List[str]:
+    """Return reasons OpenFold3 cannot carry `spec_path` (multi-CCD or covalent ligands)."""
+    reasons, _ = openfold3_spec_unsupported_details(spec_path)
     return reasons
 
 
@@ -361,6 +423,11 @@ def main() -> int:
     target_chains = [c for c in args.target_chain.split(",") if c]
     if not target_chains:
         raise SystemExit("--target-chain is empty")
+    dup_target = [c for c in target_chains if target_chains.count(c) > 1]
+    if dup_target:
+        raise SystemExit(
+            f"--target-chain {args.target_chain}: chain {dup_target[0]} is named twice"
+        )
 
     mod = _load_pdb_to_fasta()
     structures = [Path(p) for p in mod.expand_structure_inputs(args.structures)]
@@ -382,31 +449,49 @@ def main() -> int:
         if args.entities_missing_from is None
         else [e for e in args.entities_missing_from.split(",") if e]
     )
-    spec_limited = [e for e in args.spec_limited_engines.split(",") if e]
-    if "openfold3" in spec_limited and args.spec:
-        of3_reasons = openfold3_spec_unsupported_reasons(Path(args.spec))
-        if of3_reasons:
-            logging.warning(
-                "openfold3 cannot carry refold spec feature(s): %s",
-                "; ".join(of3_reasons),
-            )
-            entities_missing_from = list(entities_missing_from or [])
-            if "openfold3" not in entities_missing_from:
-                entities_missing_from.append("openfold3")
+    spec_path = Path(args.spec) if args.spec else None
+    spec_extra_chains = (
+        [c for c in spec_non_protein_chains(spec_path) if c not in binder_chains and c not in target_chains]
+        if spec_path is not None
+        else []
+    )
+    # Gate all non-protein entities present in the spec, even when not listed in
+    # --target-chain (e.g. RFD3 ligands like ZN/ATP that are outside the polymer contig).
+    gated_target_chains = target_chains + spec_extra_chains
 
     polymer_chains, dropped_chains = target_polymer_chains(
         sequences,
-        target_chains,
+        gated_target_chains,
         args.on_unsupported,
         entities_missing_from,
     )
+
+    spec_limited = [e for e in args.spec_limited_engines.split(",") if e]
+    if "openfold3" in spec_limited and spec_path is not None:
+        of3_reasons, of3_dropped = openfold3_spec_unsupported_details(spec_path)
+        if of3_reasons:
+            if args.on_unsupported == "error":
+                raise SystemExit(
+                    f"ERROR: openfold3 cannot represent refold spec feature(s): "
+                    f"{'; '.join(of3_reasons)}. Pass --refold_drop_unsupported_entities "
+                    "to drop those entities on openfold3 and fold the rest."
+                )
+            logging.warning(
+                "openfold3 cannot carry refold spec feature(s): %s (dropping %s on openfold3)",
+                "; ".join(of3_reasons),
+                ",".join(of3_dropped) if of3_dropped else "unsupported bonds",
+            )
+            for cid in of3_dropped:
+                if cid not in dropped_chains:
+                    dropped_chains.append(cid)
+
     design_targets = consensus_targets(sequences, polymer_chains)
 
     if args.target_fasta:
         target_seqs = read_target_fasta(Path(args.target_fasta), len(polymer_chains))
         for chain, supplied in zip(polymer_chains, target_seqs):
             designed = design_targets[chain]
-            if designed not in supplied:
+            if not _subsequence_matches(designed, supplied):
                 logging.warning(
                     "--target-fasta record for chain %s (%d residues) does not contain "
                     "the target the designs were built against (%d residues) as a "
