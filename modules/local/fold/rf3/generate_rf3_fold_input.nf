@@ -1,19 +1,24 @@
 include { foldParams } from '../common/fold_params'
 
+// RF3 input JSON for fold.nf / fold_pulldown.nf (monomer and multimer): emits
+// {seq, chain_id, msa_path} components for the single a3m or the chain-ordered
+// TaxID=-annotated per-chain a3m bundle.
 process GENERATE_RF3_FOLD_INPUT {
     tag "${meta.id}"
 
     container 'ghcr.io/australian-protein-design-initiative/containers/nf-binder-design-utils:0.1.8'
 
     input:
-    tuple val(meta), path(fasta), path(a3m)
+    tuple val(meta), path(fasta), path(a3ms)
     path templates
     path spec
 
     output:
-    tuple val(meta), path(fasta), path(a3m), path('rf3_fold.json'), path('rf3_templates'), emit: with_json
+    tuple val(meta), path(fasta), path(a3ms), path('rf3_fold.json'), path('rf3_templates'), emit: with_json
 
     script:
+    def files = (a3ms instanceof List) ? a3ms : [a3ms]
+    def a3m_arg = files.collect { it.name }.join(' ')
     def template_chains = (meta.template_chains ?: []) as List
     def templates_arg = foldParams(params, 'templates') \
         ? "--templates-dir ${templates}" + (template_chains ? " --template-chains ${template_chains.join(' ')}" : '') \
@@ -24,7 +29,7 @@ process GENERATE_RF3_FOLD_INPUT {
     python ${projectDir}/bin/fold/make_rf3_fold_spec.py \\
         --fasta ${fasta} \\
         --name '${meta.id}' \\
-        --a3m ${a3m} \\
+        --a3m ${a3m_arg} \\
         ${templates_arg} \\
         ${spec_arg} \\
         -o rf3_fold.json

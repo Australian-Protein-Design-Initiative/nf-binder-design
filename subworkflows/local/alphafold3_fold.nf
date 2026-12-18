@@ -15,7 +15,6 @@ behaviour), which additionally requires --af3_db_dir.
 */
 
 include { GENERATE_AF3_INPUT } from '../../modules/local/fold/af3/generate_af3_input'
-include { GENERATE_AF3_INPUT_COMPLEX } from '../../modules/local/fold/af3/generate_af3_input_complex'
 include { ALPHAFOLD3 as ALPHAFOLD3_PROCESS } from '../../modules/local/fold/af3/alphafold3'
 include { FOLD_PARSE_CONFIDENCE } from '../../modules/local/fold/common/fold_parse_confidence'
 include { af3InputLiteralSeeds; af3InputRunDataPipeline; af3InputSeedsForBatch } from '../../modules/local/fold/common/af3_input'
@@ -100,9 +99,8 @@ workflow ALPHAFOLD3_FOLD {
         jobs
     }
 
-    GENERATE_AF3_INPUT(ch_batched.filter { meta, _fasta, _msa -> (meta.n_chains ?: 1) == 1 }, ch_templates, ch_spec)
-    GENERATE_AF3_INPUT_COMPLEX(ch_batched.filter { meta, _fasta, _msa -> (meta.n_chains ?: 1) > 1 }, ch_templates, ch_spec)
-    ch_with_json = GENERATE_AF3_INPUT.out.with_json.mix(GENERATE_AF3_INPUT_COMPLEX.out.with_json)
+    GENERATE_AF3_INPUT(ch_batched, ch_templates, ch_spec)
+    ch_with_json = GENERATE_AF3_INPUT.out.with_json
 
     // The databases are only read when the data pipeline runs; otherwise stage a
     // placeholder so the process signature stays the same.

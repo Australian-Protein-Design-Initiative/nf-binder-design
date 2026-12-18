@@ -1,15 +1,12 @@
 /*
 BOLTZ_FOLD: generic single-target Boltz-2 folding for fold.nf.
 
-Monomer inputs (meta.n_chains == 1) use FOLD_CREATE_BOLTZ_YAML (one protein
-entry, shared a3m); multimer inputs (n_chains > 1) use
-FOLD_CREATE_BOLTZ_YAML_COMPLEX (one protein entry per chain, each with its own
-key,sequence CSV from FOLD_MSA; see plans/fold-nf-multimer-paired-msa.md). Both
-feed the same BOLTZ predict.
+Both monomer inputs (shared a3m) and multimer inputs (per-chain key,sequence CSVs
+from FOLD_MSA; see plans/fold-nf-multimer-paired-msa.md) use
+FOLD_CREATE_BOLTZ_YAML and feed the same BOLTZ predict.
 */
 
 include { FOLD_CREATE_BOLTZ_YAML } from '../../modules/local/fold/boltz/fold_create_boltz_yaml'
-include { FOLD_CREATE_BOLTZ_YAML_COMPLEX } from '../../modules/local/fold/boltz/fold_create_boltz_yaml_complex'
 include { BOLTZ } from '../../modules/local/common/boltz'
 include { FOLD_PARSE_BOLTZ_CONFIDENCE } from '../../modules/local/fold/boltz/fold_parse_boltz_confidence'
 include { foldNamingFlatSubdir; foldNamingFlatPrefix } from '../../modules/local/fold/common/fold_naming'
@@ -47,12 +44,8 @@ workflow BOLTZ_FOLD {
     publish_label
 
     main:
-    ch_mono = ch_for_boltz.filter { meta, fasta, msa -> (meta.n_chains ?: 1) == 1 }
-    ch_multi = ch_for_boltz.filter { meta, fasta, msa -> (meta.n_chains ?: 1) > 1 }
-
-    FOLD_CREATE_BOLTZ_YAML(ch_mono, ch_templates, ch_spec)
-    FOLD_CREATE_BOLTZ_YAML_COMPLEX(ch_multi, ch_templates, ch_spec)
-    ch_yaml = FOLD_CREATE_BOLTZ_YAML.out.yaml.mix(FOLD_CREATE_BOLTZ_YAML_COMPLEX.out.yaml)
+    FOLD_CREATE_BOLTZ_YAML(ch_for_boltz, ch_templates, ch_spec)
+    ch_yaml = FOLD_CREATE_BOLTZ_YAML.out.yaml
 
     // BOLTZ's process signature dates from a target+binder complex mode, so
     // it always expects two MSA paths to stage (their names never appear in

@@ -10,7 +10,6 @@ batches distinct while -resume hashes stay stable.
 */
 
 include { GENERATE_OPENFOLD3_INPUT } from '../../modules/local/fold/openfold3/generate_openfold3_input'
-include { GENERATE_OPENFOLD3_INPUT_COMPLEX } from '../../modules/local/fold/openfold3/generate_openfold3_input_complex'
 include { OPENFOLD3 as OPENFOLD3_PROCESS } from '../../modules/local/fold/openfold3/openfold3'
 include { FOLD_PARSE_CONFIDENCE } from '../../modules/local/fold/common/fold_parse_confidence'
 include { foldNamingFlatSubdir; foldNamingFlatPrefix } from '../../modules/local/fold/common/fold_naming'
@@ -62,9 +61,8 @@ workflow OPENFOLD3_FOLD {
         batches = [batches[0]]
     }
 
-    GENERATE_OPENFOLD3_INPUT(ch_for_openfold3.filter { meta, _fasta, _msa -> (meta.n_chains ?: 1) == 1 }, ch_templates, ch_spec)
-    GENERATE_OPENFOLD3_INPUT_COMPLEX(ch_for_openfold3.filter { meta, _fasta, _msa -> (meta.n_chains ?: 1) > 1 }, ch_templates, ch_spec)
-    ch_with_json = GENERATE_OPENFOLD3_INPUT.out.with_json.mix(GENERATE_OPENFOLD3_INPUT_COMPLEX.out.with_json)
+    GENERATE_OPENFOLD3_INPUT(ch_for_openfold3, ch_templates, ch_spec)
+    ch_with_json = GENERATE_OPENFOLD3_INPUT.out.with_json
 
     ch_batched = ch_with_json.flatMap { meta, fasta, msa_dirs, query_json, of3_templates ->
         def is_mono = (meta.n_chains ?: 1) == 1

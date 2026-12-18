@@ -2,15 +2,13 @@
 PROTENIX_FOLD: generic Protenix (AF3-style) folding for fold.nf, the 4th
 --methods engine (see plans/fold-nf-multi-method-folding.md Phase 3).
 
-Monomer inputs (meta.n_chains == 1) use GENERATE_PROTENIX_INPUT with a single
-unpairedMsaPath a3m; multimer inputs (n_chains > 1) use
-GENERATE_PROTENIX_INPUT_COMPLEX with per-chain paired + unpaired a3m bundles
-from FOLD_MSA (Protenix pairs by species mnemonic; see
-plans/fold-nf-multimer-paired-msa.md). Both feed the same PROTENIX_FOLD predict.
+Both monomer inputs (single unpairedMsaPath a3m) and multimer inputs (per-chain
+paired + unpaired a3m bundles from FOLD_MSA; Protenix pairs by species mnemonic,
+see plans/fold-nf-multimer-paired-msa.md) use GENERATE_PROTENIX_INPUT and feed
+the same PROTENIX_FOLD predict.
 */
 
 include { GENERATE_PROTENIX_INPUT } from '../../modules/local/fold/protenix/generate_protenix_input'
-include { GENERATE_PROTENIX_INPUT_COMPLEX } from '../../modules/local/fold/protenix/generate_protenix_input_complex'
 include { PROTENIX_FOLD as PROTENIX_FOLD_PROCESS } from '../../modules/local/fold/protenix/protenix_fold'
 include { FOLD_PARSE_CONFIDENCE } from '../../modules/local/fold/common/fold_parse_confidence'
 include { foldNamingFlatSubdir; foldNamingFlatPrefix; foldNamingProtenixSeedBit } from '../../modules/local/fold/common/fold_naming'
@@ -46,11 +44,8 @@ workflow PROTENIX_FOLD {
     publish_label
 
     main:
-    ch_mono = ch_for_protenix.filter { meta, fasta, msa -> (meta.n_chains ?: 1) == 1 }
-    ch_multi = ch_for_protenix.filter { meta, fasta, msa -> (meta.n_chains ?: 1) > 1 }
-    GENERATE_PROTENIX_INPUT(ch_mono, ch_templates, ch_spec)
-    GENERATE_PROTENIX_INPUT_COMPLEX(ch_multi, ch_templates, ch_spec)
-    ch_with_json = GENERATE_PROTENIX_INPUT.out.with_json.mix(GENERATE_PROTENIX_INPUT_COMPLEX.out.with_json)
+    GENERATE_PROTENIX_INPUT(ch_for_protenix, ch_templates, ch_spec)
+    ch_with_json = GENERATE_PROTENIX_INPUT.out.with_json
 
     // Via foldParams so --refold_protenix_* overrides these in a design workflow, with
     // the plain names still accepted (see modules/local/fold/common/fold_params.nf).

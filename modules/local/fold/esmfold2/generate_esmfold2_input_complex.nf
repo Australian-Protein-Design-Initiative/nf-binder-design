@@ -5,7 +5,7 @@
 //
 // ESMFold2 has no query JSON: it takes one MSA object per chain and builds the
 // paired + block-diagonal layout itself, so this stage only rewrites headers.
-// Bundle order is chain order (see generate_af3_input_complex.nf), so the outputs
+// Bundle order is chain order (see generate_af3_input.nf), so the outputs
 // are named chain_A/chain_B/... by position and the predict task sorts on that
 // rather than trusting the staging order.
 process GENERATE_ESMFOLD2_INPUT_COMPLEX {
