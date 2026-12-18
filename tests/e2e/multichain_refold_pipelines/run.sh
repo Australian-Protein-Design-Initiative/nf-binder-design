@@ -31,7 +31,7 @@ case "${METHOD}" in
     exec nextflow run "${REPO}/main.nf" \
       "${extra_args[@]}" \
       --method rfd \
-      --input_pdb "${HERE}/1LAT_prot_dimer.pdb" \
+      --input_pdb "${HERE}/germinal_pdbs/1LAT_prot_dimer.pdb" \
       --design_name 1lat_rfd \
       --contigs "[A1-71/0 B1-74/0 45-55]" \
       --hotspot_res "A40,B39" \
@@ -64,7 +64,7 @@ case "${METHOD}" in
     ;;
   bindcraft)
     # BindCraft's ColabDesign save_pdb merges multi-chain targets ("A,B") into a single
-    # concatenated chain A (145 aa) and writes the binder on chain B.
+    # concatenated chain A (224 aa) and writes the binder on chain B.
     exec nextflow run "${REPO}/main.nf" \
       "${extra_args[@]}" \
       --method bindcraft \

@@ -3,6 +3,7 @@
 // key,sequence CSVs rendered by bin/fold/msa_taxonomy.py --tool boltz.
 
 include { foldParams } from '../common/fold_params'
+include { foldSpecRoleArgs } from '../common/fold_spec_entities'
 
 process FOLD_CREATE_BOLTZ_YAML {
     tag "${meta.id}"
@@ -38,9 +39,10 @@ process FOLD_CREATE_BOLTZ_YAML {
     def query_only_chains = (meta.query_only_chains ?: []) as List
     def query_only_flag = query_only_chains ? "--query_only_chains ${query_only_chains.join(' ')}" : ''
     def drop_unsupported = foldParams(params, 'drop_unsupported_entities') ? 'drop' : 'error'
+    def role_args = foldSpecRoleArgs(meta)
     // The spec reaches single-chain protein runs too: one protein chain can still
     // carry a glycan or ligand, and n_chains counts only protein records.
-    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}' --on-unsupported '${drop_unsupported}'"
+    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}' --on-unsupported '${drop_unsupported}' ${role_args}".trim()
     """
     ${projectDir}/bin/fold/make_boltz_complex_yaml.py \\
         --fasta ${fasta} \\

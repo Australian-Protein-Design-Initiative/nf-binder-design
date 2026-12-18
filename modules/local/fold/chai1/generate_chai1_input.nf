@@ -1,4 +1,5 @@
 include { foldParams } from '../common/fold_params'
+include { foldSpecRoleArgs } from '../common/fold_spec_entities'
 
 // Chai-1 entity FASTA and covalent-bond restraints for a folding spec.
 //
@@ -25,9 +26,10 @@ process GENERATE_CHAI1_INPUT {
 
     script:
     def drop_unsupported = foldParams(params, 'drop_unsupported_entities') ? 'drop' : 'error'
+    def role_args = foldSpecRoleArgs(meta)
     def spec_arg = spec.name == 'no_fold_spec.json' \
         ? '' \
-        : "--spec '${spec}' --on-unsupported '${drop_unsupported}'"
+        : "--spec '${spec}' --on-unsupported '${drop_unsupported}' ${role_args}".trim()
     """
     set -euo pipefail
 

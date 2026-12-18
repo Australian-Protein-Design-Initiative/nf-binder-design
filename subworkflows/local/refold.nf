@@ -205,6 +205,7 @@ workflow REFOLD {
                     id: params.refold_target_id,
                     seqs: records.collect { r -> r[1] },
                     chain_names: records.collect { r -> r[0] },
+                    spec_binder_chains: binder_chains,
                     // The co-folded complexes go in their own predictions/ subdir,
                     // keeping them apart from the binder folded on its own below.
                     fold_predictions_subdir: 'complex',

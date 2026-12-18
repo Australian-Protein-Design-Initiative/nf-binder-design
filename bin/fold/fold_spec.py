@@ -152,12 +152,20 @@ def _modifications(entity: dict) -> List[Tuple[int, str]]:
     ]
 
 
+def parse_chain_list(val: Optional[str]) -> Optional[List[str]]:
+    """Parse a comma-separated chain list CLI option, preserving empty string as [] vs None."""
+    if val is None:
+        return None
+    return [c.strip() for c in val.split(",") if c.strip()]
+
+
 def build_overlay(
     spec: dict,
     run_sequences: Sequence[str],
     chain_ids: Sequence[str] = CHAIN_IDS,
     n_target_chains: Optional[int] = None,
     spec_binder_chains: Optional[Sequence[str]] = None,
+    require_target_match: bool = False,
 ) -> Overlay:
     """Express `spec`'s entities and bonds in the lettering of a fold input.
 
@@ -167,6 +175,8 @@ def build_overlay(
     When both `n_target_chains` and `spec_binder_chains` are supplied, target
     run slots (< n_target_chains) only match non-binder spec chains and binder
     run slots (>= n_target_chains) only match binder spec chains.
+    When `require_target_match` is True, every non-binder spec protein chain
+    must match a fold protein chain.
     """
     proteins = [(cid, ent) for kind, cid, ent in iter_spec_chains(spec) if kind == "protein"]
     carried = [
@@ -224,6 +234,19 @@ def build_overlay(
             overlay.unmatched_run_chains.append(run_id)
     overlay.unmatched_spec_chains = [cid for cid, _ in proteins if cid not in matched]
 
+    if require_target_match:
+        if binder_set is not None:
+            missing_targets = [
+                cid for cid, _ in proteins if cid not in binder_set and cid not in matched
+            ]
+        else:
+            missing_targets = list(overlay.unmatched_spec_chains)
+        if missing_targets:
+            raise ValueError(
+                f"Target chain(s) {', '.join(missing_targets)} in the folding spec "
+                "did not match any protein chain in the fold input"
+            )
+
     for offset, (kind, spec_id, entity) in enumerate(carried):
         chain_id = chain_ids[len(run_sequences) + offset]
         overlay.chain_map[spec_id] = chain_id
@@ -263,8 +286,70 @@ def build_overlay(
             )
         )
 
+    _reject_ambiguous_chemistry(overlay, matched, run_sequences, chain_ids, _role_allowed)
     _report(overlay, proteins, matched)
     return overlay
+
+
+def _reject_ambiguous_chemistry(
+    overlay: Overlay,
+    matched: Dict[str, dict],
+    run_sequences: Sequence[str],
+    chain_ids: Sequence[str],
+    _role_allowed,
+) -> None:
+    """Reject identical-sequence matches when PTMs or bonds depend on ambiguous ordering."""
+    carried_by_id = {ent.chain_id: ent for ent in overlay.entities}
+    run_id_to_idx = {chain_ids[i]: i for i in range(len(run_sequences))}
+
+    def _entity_desc(cid: str) -> tuple:
+        ent = carried_by_id.get(cid)
+        if ent is not None:
+            return (
+                "carried",
+                ent.kind,
+                tuple(ent.ccd_codes or []),
+                ent.smiles,
+                ent.sequence,
+                tuple(ent.modifications or []),
+            )
+        idx = run_id_to_idx.get(cid)
+        if idx is not None:
+            return ("protein", run_sequences[idx].upper())
+        return ("unknown", cid)
+
+    def _chem_sig(cid: str) -> tuple:
+        mods = tuple(sorted(overlay.modifications.get(cid, [])))
+        bonds = []
+        for b in overlay.bonds:
+            if b.chain_id1 == cid and b.chain_id2 == cid:
+                pair = tuple(sorted([(b.res1, b.atom1), (b.res2, b.atom2)]))
+                bonds.append(("self", pair, None, None))
+            elif b.chain_id1 == cid:
+                bonds.append(("other", (b.res1, b.atom1), _entity_desc(b.chain_id2), (b.res2, b.atom2)))
+            elif b.chain_id2 == cid:
+                bonds.append(("other", (b.res2, b.atom2), _entity_desc(b.chain_id1), (b.res1, b.atom1)))
+        return mods, tuple(sorted(bonds))
+
+    for spec_id, entity in matched.items():
+        run_id = overlay.chain_map[spec_id]
+        sig = _chem_sig(run_id)
+        if sig == ((), ()):
+            continue
+        spec_seq = str(entity.get("sequence", ""))
+        run_idx = run_id_to_idx[run_id]
+        for other_idx, other_seq in enumerate(run_sequences):
+            if other_idx == run_idx or not _role_allowed(other_idx, spec_id):
+                continue
+            if sequences_match(spec_seq, other_seq) or find_subsequence_offset(spec_seq, other_seq) is not None:
+                other_id = chain_ids[other_idx]
+                if _chem_sig(other_id) != sig:
+                    raise ValueError(
+                        f"Ambiguous folding spec assignment: spec chain {spec_id} matched fold "
+                        f"chain {run_id}, which carries PTM(s)/bond(s), but role-eligible fold chain "
+                        f"{other_id} has a matching sequence and different chemistry. Pass "
+                        "--n-target-chains and --spec-binder-chains to disambiguate target vs binder roles."
+                    )
 
 
 def _report(overlay: Overlay, proteins, matched) -> None:

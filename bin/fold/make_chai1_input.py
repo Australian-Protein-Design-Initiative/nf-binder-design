@@ -48,7 +48,7 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 from ccd_chem import ccd_to_smiles, is_known_ccd, is_saccharide
-from fold_spec import CarriedEntity, Overlay, SpecBond, build_overlay
+from fold_spec import CarriedEntity, Overlay, SpecBond, build_overlay, parse_chain_list
 from make_af3_input import CHAIN_IDS, parse_fasta_records
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s", stream=sys.stderr)
@@ -218,6 +218,8 @@ def make_chai1_input(
     fasta_path: Path,
     spec_path: Optional[Path] = None,
     on_unsupported: str = "error",
+    n_target_chains: Optional[int] = None,
+    spec_binder_chains: Optional[Sequence[str]] = None,
 ) -> Tuple[str, Optional[str], List[str], Dict[str, str]]:
     """(FASTA text, restraints CSV text or None, dropped chain ids, chain -> CCD).
 
@@ -233,7 +235,13 @@ def make_chai1_input(
 
     overlay = Overlay()
     if spec_path is not None and spec_path.exists() and spec_path.stat().st_size > 0:
-        overlay = build_overlay(json.loads(spec_path.read_text()), sequences)
+        overlay = build_overlay(
+            json.loads(spec_path.read_text()),
+            sequences,
+            n_target_chains=n_target_chains,
+            spec_binder_chains=spec_binder_chains,
+            require_target_match=True,
+        )
 
     protein_sequences = {CHAIN_IDS[i]: seq for i, seq in enumerate(sequences)}
     nucleic_chains = {e.chain_id for e in overlay.entities if e.kind in ("dna", "rna")}
@@ -247,6 +255,24 @@ def make_chai1_input(
     inter: List[SpecBond] = []
     dropped: List[str] = []
     for bond in overlay.bonds:
+        if bond.chain_id1 in nucleic_chains or bond.chain_id2 in nucleic_chains:
+            same_chain = bond.chain_id1 == bond.chain_id2
+            end2 = f"{bond.res2}:{bond.atom2}" if same_chain else f"{bond.chain_id2}:{bond.res2}:{bond.atom2}"
+            msg = (
+                f"Chai-1 cannot represent nucleic-acid covalent bond {bond.chain_id1}:{bond.res1}:{bond.atom1}"
+                f"--{end2} (Chai-1's bond parser resolves residue "
+                "letters through amino-acid restype_1to3). Pass --drop_unsupported_entities "
+                "(or --refold_drop_unsupported_entities) to drop it and fold the rest."
+            )
+            if on_unsupported == "error":
+                raise ValueError(msg)
+            log.warning("%s (dropping bond)", msg)
+            dropped.append(
+                f"{bond.chain_id1}:{bond.res1}-{bond.res2}"
+                if same_chain
+                else f"{bond.chain_id1}:{bond.res1}-{bond.chain_id2}:{bond.res2}"
+            )
+            continue
         if bond.chain_id1 == bond.chain_id2:
             if bond.chain_id1 in protein_sequences:
                 msg = (
@@ -261,18 +287,6 @@ def make_chai1_input(
                 dropped.append(f"{bond.chain_id1}:{bond.res1}-{bond.res2}")
                 continue
             intra.setdefault(bond.chain_id1, []).append((bond.res1, bond.atom1, bond.res2, bond.atom2))
-        elif bond.chain_id1 in nucleic_chains or bond.chain_id2 in nucleic_chains:
-            msg = (
-                f"Chai-1 cannot represent nucleic-acid covalent bond {bond.chain_id1}:{bond.res1}:{bond.atom1}"
-                f"--{bond.chain_id2}:{bond.res2}:{bond.atom2} (Chai-1's bond parser resolves residue "
-                "letters through amino-acid restype_1to3). Pass --drop_unsupported_entities "
-                "(or --refold_drop_unsupported_entities) to drop it and fold the rest."
-            )
-            if on_unsupported == "error":
-                raise ValueError(msg)
-            log.warning("%s (dropping bond)", msg)
-            dropped.append(f"{bond.chain_id1}:{bond.res1}-{bond.chain_id2}:{bond.res2}")
-            continue
         else:
             inter.append(bond)
 
@@ -376,10 +390,18 @@ def main() -> int:
         default=Path("chai_ligand_names.json"),
         help="JSON {chain id: CCD code} for the ligands written as SMILES.",
     )
+    p.add_argument("--n-target-chains", dest="n_target_chains", type=int, default=None,
+                   help="Number of leading target protein chains in --fasta when disambiguating spec chain roles")
+    p.add_argument("--spec-binder-chains", dest="spec_binder_chains", default=None,
+                   help="Comma-separated binder chain ID(s) in --spec (empty string for target-only specs)")
     args = p.parse_args()
 
     fasta_text, restraints_text, dropped, ligand_names = make_chai1_input(
-        args.fasta, args.spec, args.on_unsupported
+        args.fasta,
+        args.spec,
+        args.on_unsupported,
+        n_target_chains=args.n_target_chains,
+        spec_binder_chains=parse_chain_list(args.spec_binder_chains),
     )
     args.output.write_text(fasta_text)
     if restraints_text:

@@ -33,25 +33,65 @@ CASE_SPECS: Dict[str, Dict[str, object]] = {
     "6gsg": {
         "protein_lengths": {"A": 383},
         "ptms": [("A", 13, "SEP")],
-        "min_bonds": 13,
+        "expected_bonds": (
+            (("A", 47, "SG"), ("A", 379, "SG")),
+            (("A", 75, "SG"), ("A", 134, "SG")),
+            (("A", 198, "SG"), ("A", 236, "SG")),
+            (("A", 14, "OG1"), ("E", 1, "C1")),
+            (("A", 30, "ND2"), ("F", 1, "C1")),
+            (("A", 104, "ND2"), ("B", 1, "C1")),
+            (("A", 348, "ND2"), ("G", 1, "C1")),
+            (("B", 1, "O4"), ("B", 2, "C1")),
+            (("B", 2, "O4"), ("B", 3, "C1")),
+            (("B", 3, "O6"), ("B", 4, "C1")),
+            (("B", 3, "O3"), ("B", 7, "C1")),
+            (("B", 4, "O3"), ("B", 5, "C1")),
+            (("B", 4, "O6"), ("B", 6, "C1")),
+        ),
         "has_dna": False,
         "ligands_present": ["CU", "RCO"],
     },
     "7zkm": {
         "protein_lengths": {"A": 259, "B": 36},
         "ptms": [],
-        "min_bonds": 12,
+        "expected_bonds": (
+            (("A", 9, "SG"), ("B", 119, "SG")),
+            (("B", 28, "SG"), ("B", 44, "SG")),
+            (("B", 173, "SG"), ("B", 187, "SG")),
+            (("B", 201, "SG"), ("B", 231, "SG")),
+            (("B", 43, "NE2"), ("F", 1, "C3")),
+            (("B", 53, "ND2"), ("E", 1, "C1")),
+            (("B", 205, "OG"), ("F", 1, "C2")),
+            (("C", 1, "P"), ("H", 1, "O18")),
+            (("C", 15, "O3'"), ("I", 1, "P1")),
+            (("D", 1, "P"), ("K", 1, "O18")),
+            (("D", 15, "O3'"), ("L", 1, "P1")),
+            (("E", 1, "O4"), ("E", 2, "C1")),
+        ),
         "has_dna": True,
         "ligands_present": ["0G6", "NA", "JL0", "JKR", "K"],
     },
     "1fzj": {
         "protein_lengths": {"A": 274, "B": 99, "C": 8},
         "ptms": [("A", 121, "CSO")],
-        "min_bonds": 7,
+        "expected_bonds": (
+            (("A", 101, "SG"), ("A", 164, "SG")),
+            (("A", 203, "SG"), ("A", 259, "SG")),
+            (("B", 25, "SG"), ("B", 80, "SG")),
+            (("A", 86, "ND2"), ("E", 1, "C1")),
+            (("A", 176, "ND2"), ("D", 1, "C1")),
+            (("D", 1, "O4"), ("D", 2, "C1")),
+            (("D", 1, "O6"), ("D", 3, "C1")),
+        ),
         "has_dna": False,
         "ligands_present": [],
     },
 }
+
+
+def _canonical_bond(pair: list) -> Tuple[Tuple[str, int, str], Tuple[str, int, str]]:
+    a, b = (str(pair[0][0]), int(pair[0][1]), str(pair[0][2])), (str(pair[1][0]), int(pair[1][1]), str(pair[1][2]))
+    return (a, b) if a <= b else (b, a)
 
 
 def _spec_items(spec: dict) -> List[Tuple[str, dict]]:
@@ -74,20 +114,22 @@ class VerifyPdbTrapsE2E(unittest.TestCase):
         drops = json.loads((in_dir / "fold_spec_drops.json").read_text())
         self.assertEqual(bond_check.get("errors"), [])
         self.assertEqual(drops.get("dropped"), [])
-        self.assertGreaterEqual(len(spec.get("bondedAtomPairs", [])), cfg["min_bonds"])
+        observed_bonds = {_canonical_bond(b) for b in spec.get("bondedAtomPairs", [])}
+        expected_bonds = {_canonical_bond(list(b)) for b in cfg["expected_bonds"]}
+        self.assertEqual(observed_bonds, expected_bonds, spec.get("bondedAtomPairs"))
 
         items = _spec_items(spec)
         prot_lengths = sorted(len(ent["sequence"]) for kind, ent in items if kind == "protein")
         self.assertEqual(prot_lengths, sorted(cfg["protein_lengths"].values()))
 
-        ptm_types = [
-            mod.get("ptmType")
+        observed_ptms = {
+            (cid, int(mod["ptmPosition"]), mod.get("ptmType"))
             for kind, ent in items
             if kind == "protein"
+            for cid in (ent["id"] if isinstance(ent["id"], list) else [ent["id"]])
             for mod in (ent.get("modifications") or [])
-        ]
-        for _, _, expected_ptm in cfg["ptms"]:
-            self.assertIn(expected_ptm, ptm_types, spec)
+        }
+        self.assertEqual(observed_ptms, set(cfg["ptms"]), spec)
 
         dna_chains = [
             cid

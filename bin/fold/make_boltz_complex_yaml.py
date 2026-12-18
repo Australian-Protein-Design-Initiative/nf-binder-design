@@ -49,7 +49,7 @@ import os
 import string
 import sys
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Sequence
 
 import yaml  # type: ignore
 
@@ -57,7 +57,7 @@ _HERE = str(Path(__file__).resolve().parent)
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-from fold_spec import build_overlay  # noqa: E402
+from fold_spec import build_overlay, parse_chain_list  # noqa: E402
 
 log = logging.getLogger(__name__)
 
@@ -212,6 +212,8 @@ def make_boltz_complex_yaml(
     template_threshold: float = 1.0,
     spec_path: Optional[Path] = None,
     on_unsupported: str = "error",
+    n_target_chains: Optional[int] = None,
+    spec_binder_chains: Optional[Sequence[str]] = None,
 ) -> dict:
     sequences = parse_fasta_records(fasta_path)
     if not sequences:
@@ -248,7 +250,13 @@ def make_boltz_complex_yaml(
 
     overlay = None
     if spec_path is not None and Path(spec_path).exists() and Path(spec_path).stat().st_size > 0:
-        overlay = build_overlay(json.loads(Path(spec_path).read_text()), sequences)
+        overlay = build_overlay(
+            json.loads(Path(spec_path).read_text()),
+            sequences,
+            n_target_chains=n_target_chains,
+            spec_binder_chains=spec_binder_chains,
+            require_target_match=True,
+        )
         for entry in entries:
             cid = entry["protein"]["id"][0]
             if cid in overlay.modifications:
@@ -339,6 +347,10 @@ def main() -> int:
         default="error",
         help="How to handle covalent bonds touching SMILES ligands unsupported by Boltz [default: error]",
     )
+    parser.add_argument("--n-target-chains", dest="n_target_chains", type=int, default=None,
+                        help="Number of leading target protein chains in --fasta when disambiguating spec chain roles")
+    parser.add_argument("--spec-binder-chains", dest="spec_binder_chains", default=None,
+                        help="Comma-separated binder chain ID(s) in --spec (empty string for target-only specs)")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s", stream=sys.stderr)
@@ -354,6 +366,8 @@ def main() -> int:
         template_threshold=args.template_threshold,
         spec_path=Path(args.spec) if args.spec else None,
         on_unsupported=args.on_unsupported,
+        n_target_chains=args.n_target_chains,
+        spec_binder_chains=parse_chain_list(args.spec_binder_chains),
     )
 
     out = Path(args.output_yaml)

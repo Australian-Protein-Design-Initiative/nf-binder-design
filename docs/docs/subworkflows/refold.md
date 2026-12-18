@@ -96,7 +96,12 @@ All candidate designs evaluated for refolding are logged in
 `--refold_binder_chain` and `--refold_target_chain` override chain roles in any
 refold-enabled workflow. Defaults are binder `B` and target `A` in `bindcraft`
 and `germinal`, inferred from contigs in `rfd3` and `rfd4_proteina`, and inferred
-from AF2 initial guess complexes in `rfd` and `rfd_partial`.
+from AF2 initial guess complexes in `rfd` and `rfd_partial`. Note that `rfd`,
+`rfd_partial`, and `bindcraft` concatenate multi-chain targets into one chain in
+their PDB design outputs, so separate target chains are preserved automatically by
+`rfd3`, `rfd4_proteina`, and `germinal` while `rfd`, `rfd_partial`, and
+`bindcraft` refold the concatenated target sequence unless `--refold_target_fasta`
+is provided.
 
 `--refold_target_chain` takes a comma-separated list, so a design built against a
 multi-chain target is refolded against all of it:
@@ -352,7 +357,7 @@ with the engine name:
 | `<tool>_interface_dG`, `<tool>_interface_dSASA`, ... | BindCraft interface metrics evaluated on the refolded complex |
 | `<tool>_interface_ignored_residues` | Unrecognized residues (e.g. `BMAx1`) skipped by PyRosetta during interface scoring |
 | `<tool>_selected_batch`, `<tool>_selected_model` | Sample identifier corresponding to the reported RMSD and interface metrics |
-| `refold_dropped_chains` | Non-protein chains dropped by engines under `--refold_drop_unsupported_entities` (present only when chains were dropped) |
+| `refold_dropped_chains` | Run-wide union of dropped non-protein target chains and preflight feature tags recorded by `prepare_inputs` under `--refold_drop_unsupported_entities` (present only when entities or features were dropped; per-engine input drops and stripped binder-only chemistry are logged in task logs instead) |
 | `consensus_z`, `n_tools` | Cross-engine consensus z-score and count of contributing tools |
 
 `refold_sample_scores.tsv`, published in the same directory, records individual sample

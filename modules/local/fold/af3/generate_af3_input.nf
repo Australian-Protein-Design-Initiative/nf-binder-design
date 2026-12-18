@@ -10,6 +10,7 @@
 include { af3InputModeArgs; af3InputPairedMsa } from '../common/af3_input'
 
 include { foldParams } from '../common/fold_params'
+include { foldSpecRoleArgs } from '../common/fold_spec_entities'
 
 process GENERATE_AF3_INPUT {
     tag "${meta.id}${meta.fold_batch ? " batch${meta.fold_batch}" : ''}"
@@ -52,7 +53,8 @@ process GENERATE_AF3_INPUT {
             --out "\${f%.protenix_unpaired.a3m}.af3_paired.a3m"
     done""" \
         : 'true'
-    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}'"
+    def role_args = foldSpecRoleArgs(meta)
+    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}' ${role_args}".trim()
     def mode_args = af3InputModeArgs(params)
     def seeds = (meta.af3_seeds ?: [meta.af3_seed]).join(' ')
     """

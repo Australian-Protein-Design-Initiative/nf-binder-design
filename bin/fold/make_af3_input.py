@@ -41,13 +41,13 @@ import logging
 import string
 import sys
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 _HERE = str(Path(__file__).resolve().parent)
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-from fold_spec import build_overlay
+from fold_spec import build_overlay, parse_chain_list
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s", stream=sys.stderr)
 log = logging.getLogger(__name__)
@@ -155,6 +155,8 @@ def make_af3_input(
     paired_msa_mode: str = "path",
     templates_mode: str = "inline",
     spec_path: Optional[Path] = None,
+    n_target_chains: Optional[int] = None,
+    spec_binder_chains: Optional[Sequence[str]] = None,
 ) -> dict:
     # `seed` accepts a single int or a list; AF3 runs --num_diffusion_samples
     # structures for each entry of modelSeeds.
@@ -170,7 +172,13 @@ def make_af3_input(
     overlay = None
     if spec_path is not None and spec_path.exists() and spec_path.stat().st_size > 0:
         spec_data = json.loads(spec_path.read_text())
-        overlay = build_overlay(spec_data, sequences)
+        overlay = build_overlay(
+            spec_data,
+            sequences,
+            n_target_chains=n_target_chains,
+            spec_binder_chains=spec_binder_chains,
+            require_target_match=True,
+        )
 
     n = len(sequences)
     unpaired = _match_per_chain(unpaired_a3m_paths, n, "--a3m")
@@ -287,6 +295,10 @@ def main() -> int:
                              "search: omit the key so AF3's own data pipeline searches for templates "
                              "(needs --run_data_pipeline=true), as Germinal does.")
     parser.add_argument("--spec", default=None, help="Optional AF3 folding-spec JSON to overlay non-polymer entities and bonds")
+    parser.add_argument("--n-target-chains", dest="n_target_chains", type=int, default=None,
+                        help="Number of leading target protein chains in --fasta when disambiguating spec chain roles")
+    parser.add_argument("--spec-binder-chains", dest="spec_binder_chains", default=None,
+                        help="Comma-separated binder chain ID(s) in --spec (empty string for target-only specs)")
     parser.add_argument("-o", "--output", required=True, help="Output JSON path (a3m files are written alongside)")
     args = parser.parse_args()
 
@@ -304,6 +316,8 @@ def main() -> int:
         paired_msa_mode=args.paired_msa_mode,
         templates_mode=args.templates_mode,
         spec_path=Path(args.spec) if args.spec else None,
+        n_target_chains=args.n_target_chains,
+        spec_binder_chains=parse_chain_list(args.spec_binder_chains),
     )
     with open(out_path, "w") as f:
         json.dump(spec, f, indent=2)

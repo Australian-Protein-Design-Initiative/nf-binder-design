@@ -282,3 +282,99 @@ def check_spec_dir(refold_input_dir: Path) -> Tuple[dict, dict, dict, dict, str]
     bond_check = json.loads((refold_input_dir / "refold_spec_bond_check.json").read_text())
     dropped_txt = (refold_input_dir / "dropped_chains.txt").read_text().strip()
     return spec, bonds, drops, bond_check, dropped_txt
+
+
+def parse_fasta_entries(path: Path) -> List[Tuple[str, str]]:
+    """Parse FASTA records as [(header, sequence)]."""
+    entries: List[Tuple[str, str]] = []
+    header = None
+    seq_parts: List[str] = []
+    for raw in path.read_text().splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith(">"):
+            if header is not None:
+                entries.append((header, "".join(seq_parts)))
+            header = line[1:].strip()
+            seq_parts = []
+        else:
+            seq_parts.append(line)
+    if header is not None:
+        entries.append((header, "".join(seq_parts)))
+    return entries
+
+
+def _match_design_id(filename: str, design_ids: Sequence[str], engine: str) -> Optional[str]:
+    for did in sorted(design_ids, key=len, reverse=True):
+        if filename.startswith(f"{engine}_{did}_") or f"_{did}_" in filename or filename.endswith(f"_{did}.cif"):
+            return did
+    return None
+
+
+def assert_refold_sample_identity(
+    testcase,
+    refold_dir: Path,
+    engines: Sequence[str],
+    complex_binder_chains: Sequence[str],
+) -> None:
+    """Assert selected designs match sample_scores rows, paths, and predicted binder sequences."""
+    sel_rows = load_tsv(refold_dir / "refold_selection.tsv")
+    selected_ids = {r["design_id"] for r in sel_rows if r.get("refold_selection") == "selected"}
+    testcase.assertTrue(selected_ids, sel_rows)
+
+    binder_fasta_dir = refold_dir / "input" / "binder_fastas"
+    binder_fastas = sorted(binder_fasta_dir.glob("*.fasta"))
+    testcase.assertEqual({p.stem for p in binder_fastas}, selected_ids, binder_fastas)
+    binder_seqs_by_id = {
+        p.stem: [seq for _, seq in parse_fasta_entries(p)]
+        for p in binder_fastas
+    }
+
+    sample_rows = load_tsv(refold_dir / "refold_sample_scores.tsv")
+    testcase.assertTrue(sample_rows, "Empty refold_sample_scores.tsv")
+    testcase.assertEqual({r["tool"] for r in sample_rows}, set(engines))
+
+    seen_keys = set()
+    for engine in engines:
+        engine_rows = [r for r in sample_rows if r["tool"] == engine]
+        testcase.assertEqual(
+            {r["id"] for r in engine_rows},
+            selected_ids,
+            f"{engine}: sample_scores IDs != selected_ids",
+        )
+        for row in engine_rows:
+            did = row["id"]
+            batch = row.get("batch", "")
+            model = row.get("model", "")
+            testcase.assertTrue(batch and model and row.get("seed"), row)
+            key = (engine, did, batch, model)
+            testcase.assertNotIn(key, seen_keys, f"Duplicate sample key {key}")
+            seen_keys.add(key)
+            testcase.assertIn(did, row.get("pair_id", ""), row)
+
+            pred_rel = row.get("predictions_file", "")
+            testcase.assertTrue(pred_rel.startswith("complex/"), row)
+            testcase.assertIn(did, pred_rel, row)
+            cif_path = refold_dir / "predictions" / pred_rel
+            testcase.assertTrue(cif_path.exists(), f"Missing {pred_rel}")
+            observed_binder = [chain_sequence(cif_path, ch) for ch in complex_binder_chains]
+            testcase.assertEqual(observed_binder, binder_seqs_by_id[did], f"{pred_rel}: {did}")
+            if "sequence" in row and row["sequence"]:
+                testcase.assertEqual(row["sequence"], "".join(binder_seqs_by_id[did]), row)
+
+    monomer_dir = refold_dir / "predictions" / "monomer"
+    monomer_cifs = sorted(monomer_dir.glob("*.cif"))
+    mono_chains = tuple(chr(ord("A") + i) for i in range(len(complex_binder_chains)))
+    selected_list = sorted(selected_ids)
+    for engine in engines:
+        eng_mono = filter_engine_cifs(monomer_cifs, engine)
+        testcase.assertTrue(eng_mono, f"Missing predicted monomer CIFs for {engine}")
+        seen_mono_ids = set()
+        for cif_path in eng_mono:
+            did = _match_design_id(cif_path.name, selected_list, engine)
+            testcase.assertIsNotNone(did, f"{cif_path.name} matched no selected design {selected_list}")
+            seen_mono_ids.add(did)
+            observed_mono = [chain_sequence(cif_path, ch) for ch in mono_chains]
+            testcase.assertEqual(observed_mono, binder_seqs_by_id[did], f"{cif_path.name}: {did}")
+        testcase.assertEqual(seen_mono_ids, selected_ids, f"{engine} monomer designs mismatch")

@@ -100,3 +100,81 @@ def test_prefer_entity_seq_falls_back_when_entity_poly_seq_missing(tmp_path: Pat
         "ATOM 1 C CA . ALA A 1 1 ? 0.0 0.0 0.0 1.0 20.0 1 A 1\n"
     )
     assert p2f.get_chain_sequences(str(cif), prefer_entity_seq=True) == {"A": "A"}
+
+
+def test_prefer_entity_seq_recovers_placeholder_strand_ids_from_atom_site(tmp_path: Path) -> None:
+    cif = tmp_path / "placeholder_strands.cif"
+    cif.write_text(
+        "data_test\n"
+        "_entry.id test\n"
+        "loop_\n"
+        "_entity_poly.entity_id\n"
+        "_entity_poly.type\n"
+        "_entity_poly.pdbx_strand_id\n"
+        "1 'polypeptide(L)' ?\n"
+        "2 'polypeptide(L)' .\n"
+        "loop_\n"
+        "_entity_poly_seq.entity_id\n"
+        "_entity_poly_seq.num\n"
+        "_entity_poly_seq.mon_id\n"
+        "1 1 GLY\n"
+        "1 2 ALA\n"
+        "1 3 VAL\n"
+        "2 1 SER\n"
+        "2 2 LEU\n"
+        "loop_\n"
+        "_atom_site.group_PDB\n"
+        "_atom_site.id\n"
+        "_atom_site.type_symbol\n"
+        "_atom_site.label_atom_id\n"
+        "_atom_site.label_alt_id\n"
+        "_atom_site.label_comp_id\n"
+        "_atom_site.label_asym_id\n"
+        "_atom_site.label_entity_id\n"
+        "_atom_site.label_seq_id\n"
+        "_atom_site.pdbx_PDB_ins_code\n"
+        "_atom_site.Cartn_x\n"
+        "_atom_site.Cartn_y\n"
+        "_atom_site.Cartn_z\n"
+        "_atom_site.occupancy\n"
+        "_atom_site.B_iso_or_equiv\n"
+        "_atom_site.auth_seq_id\n"
+        "_atom_site.auth_asym_id\n"
+        "_atom_site.pdbx_PDB_model_num\n"
+        "ATOM 1 C CA . ALA A 1 2 ? 0.0 0.0 0.0 1.0 20.0 2 A 1\n"
+        "ATOM 2 C CA . LEU B 2 2 ? 5.0 0.0 0.0 1.0 20.0 2 B 1\n"
+    )
+    seqs = p2f.get_chain_sequences(str(cif), prefer_entity_seq=True)
+    assert "?" not in seqs and "." not in seqs
+    assert seqs == {"A": "GAV", "B": "SL"}
+
+
+def test_complex_structures_matches_7zkm_full_entity_lengths(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    repo = Path(__file__).resolve().parents[2]
+    cif_7zkm = repo / "tests" / "e2e" / "pdb_traps" / "7ZKM.cif.gz"
+    if not cif_7zkm.exists():
+        return
+    binders_out = tmp_path / "binders.fasta"
+    targets_out = tmp_path / "targets.fasta"
+    chains_out = tmp_path / "chains.tsv"
+    res = subprocess.run(
+        [
+            sys.executable,
+            str(repo / "bin" / "pulldown" / "complex_structures.py"),
+            str(cif_7zkm),
+            "--binder-chains", "L",
+            "--target-chains", "H",
+            "--binders-out", str(binders_out),
+            "--targets-out", str(targets_out),
+            "--chains-out", str(chains_out),
+        ],
+        capture_output=True, text=True, check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    b_seq = "".join(line.strip() for line in binders_out.read_text().splitlines() if not line.startswith(">"))
+    t_seq = "".join(line.strip() for line in targets_out.read_text().splitlines() if not line.startswith(">"))
+    assert len(b_seq) == 36
+    assert len(t_seq) == 259

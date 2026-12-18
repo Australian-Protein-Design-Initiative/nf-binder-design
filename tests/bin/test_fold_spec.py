@@ -636,3 +636,118 @@ def test_chai1_gates_nucleic_acid_covalent_bonds(tmp_path):
     assert restraints is None
     assert dropped == ["B:1-C:1"]
     assert ligand_names == {}  # saccharide NAG stays >glycan|, without broken restraint
+
+
+def test_reversed_identical_chains_and_extended_target_through_engine_builders(tmp_path):
+    import json
+
+    make_af3 = _load_bin_fold("make_af3_input")
+    make_chai = _load_bin_fold("make_chai1_input")
+
+    # Spec has binder first (A, unmodified) and target second (B, SEP@3) with identical sequences.
+    shared_seq = "MKNYTFRCLQMSSFANRCLQM"
+    rev_fasta = tmp_path / "rev.fasta"
+    rev_fasta.write_text(f">target\n{shared_seq}\n>binder\n{shared_seq}\n")
+    rev_spec = tmp_path / "rev_spec.json"
+    rev_spec.write_text(json.dumps({
+        "sequences": [
+            {"protein": {"id": "A", "sequence": shared_seq}},
+            {"protein": {"id": "B", "sequence": shared_seq, "modifications": [{"ptmType": "SEP", "ptmPosition": 3}]}},
+        ]
+    }))
+
+    # Without role args, identical sequences with asymmetric PTMs are rejected loudly.
+    with pytest.raises(ValueError, match="Ambiguous folding spec assignment"):
+        make_af3.make_af3_input(rev_fasta, "ambig", tmp_path, seed=1, spec_path=rev_spec)
+    with pytest.raises(ValueError, match="Ambiguous folding spec assignment"):
+        make_chai.make_chai1_input(rev_fasta, spec_path=rev_spec)
+
+    # With roles (1 target chain, spec binder chain A), target slot A gets SEP and binder B stays plain.
+    af3_out = make_af3.make_af3_input(
+        rev_fasta, "disambig", tmp_path, seed=1, spec_path=rev_spec,
+        n_target_chains=1, spec_binder_chains=["A"],
+    )
+    assert af3_out["sequences"][0]["protein"].get("modifications") == [{"ptmType": "SEP", "ptmPosition": 3}]
+    assert "modifications" not in af3_out["sequences"][1]["protein"]
+
+    chai_fasta, _, _, _ = make_chai.make_chai1_input(
+        rev_fasta, spec_path=rev_spec, n_target_chains=1, spec_binder_chains=["A"],
+    )
+    records = chai_fasta.split(">")[1:]
+    assert "MK(SEP)YTFRCLQMSSFANRCLQM" in records[0]
+    assert "(SEP)" not in records[1]
+
+    # Extended target sequence through engine builders shifts PTM/bond positions when roles separate binder.
+    ext_fasta = tmp_path / "ext.fasta"
+    ext_fasta.write_text(f">target\nAAAA{shared_seq}GGGG\n>binder\n{OTHER_BINDER}\n")
+    ext_spec = tmp_path / "ext_spec.json"
+    ext_spec.write_text(json.dumps({
+        "sequences": [
+            {"protein": {"id": "T", "sequence": shared_seq, "modifications": [{"ptmType": "SEP", "ptmPosition": 3}]}},
+            {"protein": {"id": "B", "sequence": DESIGN_BINDER}},
+            {"ligand": {"id": "L", "ccdCodes": ["NAG"]}},
+        ],
+        "bondedAtomPairs": [[["T", 3, "ND2"], ["L", 1, "C1"]]],
+    }))
+    af3_ext = make_af3.make_af3_input(
+        ext_fasta, "ext", tmp_path, seed=1, spec_path=ext_spec,
+        n_target_chains=1, spec_binder_chains=["B"],
+    )
+    assert af3_ext["sequences"][0]["protein"]["modifications"] == [{"ptmType": "SEP", "ptmPosition": 7}]
+    assert af3_ext["bondedAtomPairs"] == [[["A", 7, "ND2"], ["C", 1, "C1"]]]
+
+    # Unmatched target sequence is rejected by engine input builders.
+    bad_fasta = tmp_path / "bad.fasta"
+    bad_fasta.write_text(f">target\n{OTHER_BINDER}\n>binder\n{DESIGN_BINDER}\n")
+    with pytest.raises(ValueError, match="did not match any protein chain"):
+        make_af3.make_af3_input(
+            bad_fasta, "bad", tmp_path, seed=1, spec_path=ext_spec,
+            n_target_chains=1, spec_binder_chains=["B"],
+        )
+
+
+def test_strip_binder_chemistry_strips_detached_multisugar_glycans_and_keeps_target_shared(tmp_path):
+    pytest.importorskip("biotite")
+    import json
+    import subprocess
+
+    repo = Path(__file__).resolve().parents[2]
+    csb_path = repo / "bin" / "refold" / "check_spec_bonds.py"
+    spec = {
+        "sequences": [
+            {"protein": {"id": "A", "sequence": "MCNDT"}},
+            {"protein": {"id": "B", "sequence": "GGNST"}},
+            {"ligand": {"id": "E", "ccdCodes": ["NAG", "NAG"]}},
+            {"ligand": {"id": "L", "ccdCodes": ["NAG"]}},
+        ],
+        "bondedAtomPairs": [
+            [["B", 3, "ND2"], ["E", 1, "C1"]],  # sole binder link to multi-sugar glycan E
+            [["E", 1, "O4"], ["E", 2, "C1"]],   # internal sugar bond inside E
+            [["A", 3, "ND2"], ["L", 1, "C1"]],  # L attached to target A
+            [["B", 4, "OG"], ["L", 1, "O6"]],   # L also touched binder B
+        ],
+    }
+    spec_file = tmp_path / "spec.json"
+    report_file = tmp_path / "report.json"
+    spec_file.write_text(json.dumps(spec))
+
+    res = subprocess.run(
+        [
+            sys.executable, str(csb_path), str(spec_file),
+            "--strip-binder-chemistry", "B",
+            "--on-unsupported", "drop",
+            "--report", str(report_file),
+        ],
+        capture_output=True, text=True, check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    stripped = json.loads(spec_file.read_text())
+    seq_ids = [item[next(iter(item))]["id"] for item in stripped["sequences"]]
+    # Detached NAG-NAG glycan E and all its bonds are removed; shared ligand L + A-L bond remain.
+    assert seq_ids == ["A", "B", "L"]
+    assert stripped["bondedAtomPairs"] == [[["A", 3, "ND2"], ["L", 1, "C1"]]]
+
+    report = json.loads(report_file.read_text())
+    assert report["errors"] == []
+    assert any("ok" in n for n in report["notes"])
+    assert any("E" in s for s in report.get("stripped", []))

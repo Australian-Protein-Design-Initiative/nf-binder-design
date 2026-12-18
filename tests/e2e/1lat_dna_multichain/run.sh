@@ -19,7 +19,7 @@ extra_args=(
   --outdir "${OUTDIR}"
   --refold_with "${REFOLD_WITH}"
   --refold_n_predictions 2
-  --refold_max 1
+  --refold_max 2
 )
 
 if [[ -n "${AF3_MODEL_DIR:-}" ]]; then

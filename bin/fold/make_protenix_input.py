@@ -46,13 +46,13 @@ import json
 import logging
 import sys
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Sequence
 
 _HERE = str(Path(__file__).resolve().parent)
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-from fold_spec import build_overlay
+from fold_spec import build_overlay, parse_chain_list
 from make_af3_input import CHAIN_IDS, chain_templates
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s", stream=sys.stderr)
@@ -133,6 +133,8 @@ def make_protenix_input(
     templates_dir: Optional[Path] = None,
     template_chains: Optional[List[str]] = None,
     spec_path: Optional[Path] = None,
+    n_target_chains: Optional[int] = None,
+    spec_binder_chains: Optional[Sequence[str]] = None,
 ) -> dict:
     sequences = parse_fasta_records(fasta_path)
     if not sequences:
@@ -142,7 +144,13 @@ def make_protenix_input(
 
     overlay = None
     if spec_path is not None and spec_path.exists() and spec_path.stat().st_size > 0:
-        overlay = build_overlay(json.loads(spec_path.read_text()), sequences)
+        overlay = build_overlay(
+            json.loads(spec_path.read_text()),
+            sequences,
+            n_target_chains=n_target_chains,
+            spec_binder_chains=spec_binder_chains,
+            require_target_match=True,
+        )
 
     n = len(sequences)
     unpaired = _match_per_chain(unpaired_a3m_paths, n, "--a3m")
@@ -234,6 +242,10 @@ def main() -> int:
     parser.add_argument("--templates-dir", dest="templates_dir", default=None, help="Matched-templates directory (bin/fold/match_templates.py)")
     parser.add_argument("--template-chains", dest="template_chains", nargs="+", default=None, help="Chain ID(s) that may be templated (default: all)")
     parser.add_argument("--spec", default=None, help="Optional AF3 folding-spec JSON to overlay non-polymer entities and bonds")
+    parser.add_argument("--n-target-chains", dest="n_target_chains", type=int, default=None,
+                        help="Number of leading target protein chains in --fasta when disambiguating spec chain roles")
+    parser.add_argument("--spec-binder-chains", dest="spec_binder_chains", default=None,
+                        help="Comma-separated binder chain ID(s) in --spec (empty string for target-only specs)")
     parser.add_argument("-o", "--output", required=True, help="Output JSON path")
     args = parser.parse_args()
 
@@ -248,6 +260,8 @@ def main() -> int:
         templates_dir=Path(args.templates_dir) if args.templates_dir else None,
         template_chains=args.template_chains,
         spec_path=Path(args.spec) if args.spec else None,
+        n_target_chains=args.n_target_chains,
+        spec_binder_chains=parse_chain_list(args.spec_binder_chains),
     )
     # protenix pred's `-i` input is a JSON list of jobs, even for a single job
     # (see runner/inference.py's infer_predict: `if not isinstance(json_data, list)...`).

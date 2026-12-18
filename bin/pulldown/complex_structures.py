@@ -239,7 +239,7 @@ def main() -> int:
 
     for path in structures:
         cid = complex_id(path)
-        chains = mod.get_chain_sequences(str(path))
+        chains = mod.get_chain_sequences(str(path), prefer_entity_seq=True)
         if not chains:
             logging.warning("%s: no sequences, skipping", path.name)
             continue

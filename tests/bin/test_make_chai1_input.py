@@ -339,15 +339,34 @@ def test_branched_glycan_reordering_remaps_interchain_bond_residue_index(tmp_pat
     assert "A,M1@ND2,B,X4@C1,covalent" in restraints
 
 
-def test_dna_bond_uses_nucleotide_letter_token(tmp_path):
-    spec = {
-        "sequences": [
-            {"protein": {"id": "A", "sequence": SEQ_A}},
-            {"dna": {"id": "D", "sequence": "ACGT"}},
-        ],
-        "bondedAtomPairs": [[["A", 2, "NZ"], ["D", 3, "N7"]]],
-    }
-    _fasta, restraints, dropped, _names = _inputs(tmp_path, spec)
-    assert dropped == []
-    assert restraints is not None
-    assert "A,K2@NZ,B,G3@N7,covalent" in restraints
+def test_nucleic_acid_internal_and_cross_chain_bonds_gated(tmp_path):
+    for kind, seq, atom in (("dna", "ACGT", "N7"), ("rna", "AUGC", "N7")):
+        cross_spec = {
+            "sequences": [
+                {"protein": {"id": "A", "sequence": SEQ_A}},
+                {kind: {"id": "D", "sequence": seq}},
+            ],
+            "bondedAtomPairs": [[["A", 2, "NZ"], ["D", 3, atom]]],
+        }
+        with pytest.raises(ValueError, match="nucleic-acid covalent bond"):
+            _inputs(tmp_path, cross_spec)
+
+        fasta, restraints, dropped, _names = _inputs(tmp_path, cross_spec, on_unsupported="drop")
+        assert (kind, "B", seq) in _records(fasta)
+        assert restraints is None
+        assert dropped == ["A:2-B:3"]
+
+        internal_spec = {
+            "sequences": [
+                {"protein": {"id": "A", "sequence": SEQ_A}},
+                {kind: {"id": "D", "sequence": seq}},
+            ],
+            "bondedAtomPairs": [[["D", 1, "O3'"], ["D", 2, "P"]]],
+        }
+        with pytest.raises(ValueError, match="nucleic-acid covalent bond"):
+            _inputs(tmp_path, internal_spec)
+
+        fasta2, restraints2, dropped2, _names2 = _inputs(tmp_path, internal_spec, on_unsupported="drop")
+        assert (kind, "B", seq) in _records(fasta2)
+        assert restraints2 is None
+        assert dropped2 == ["B:1-2"]

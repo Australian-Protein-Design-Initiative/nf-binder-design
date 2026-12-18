@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from e2e_checks import (
     ENGINES_WITH_IPTM_BINDER,
     assert_chain_entity_classes,
+    assert_refold_sample_identity,
     chain_summary,
     check_spec_dir,
     closest_atom_distance,
@@ -172,12 +173,11 @@ class Verify6XngGlycoE2E(unittest.TestCase):
 
     def test_score_tables(self) -> None:
         refold_dir = self._method_dir() / "refold"
-        sel_rows = load_tsv(refold_dir / "refold_selection.tsv")
-        self.assertTrue(any(r.get("refold_selection") == "selected" for r in sel_rows), sel_rows)
+        assert_refold_sample_identity(self, refold_dir, self.engines, complex_binder_chains=("D",))
 
+        sel_rows = load_tsv(refold_dir / "refold_selection.tsv")
+        selected_ids = {r["design_id"] for r in sel_rows if r.get("refold_selection") == "selected"}
         sample_rows = load_tsv(refold_dir / "refold_sample_scores.tsv")
-        self.assertTrue(sample_rows)
-        self.assertEqual({r["tool"] for r in sample_rows}, set(self.engines))
         for row in sample_rows:
             tool = row["tool"]
             expected_ignored = "" if tool in ("openfold3", "af2", "af2_mono") else "BMAx1"
@@ -220,7 +220,13 @@ class Verify6XngGlycoE2E(unittest.TestCase):
         combined_rows = load_tsv(self._method_dir() / "combined_scores.tsv")
         self.assertTrue(combined_rows)
         refolded_rows = [r for r in combined_rows if r.get(f"{self.engines[0]}_iptm_max")]
-        self.assertTrue(refolded_rows, "No refolded rows populated in combined_scores.tsv")
+        self.assertEqual(len(refolded_rows), len(selected_ids), refolded_rows)
+        for row in refolded_rows:
+            cid = row.get("id", "")
+            self.assertTrue(
+                any(cid == did or cid.startswith(f"{did}_") for did in selected_ids),
+                f"Unexpected combined_scores row id {cid!r} not in {selected_ids}",
+            )
         for row in refolded_rows:
             for engine in self.engines:
                 suffixes = (

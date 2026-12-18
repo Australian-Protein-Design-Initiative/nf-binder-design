@@ -1,6 +1,6 @@
 # Fold Stack: Seeds, Samples and Batch Sizes
 
-The same fold stack runs behind `--method fold`, `--method fold_pulldown` and the `--refold_with` step of every design workflow. How many structures it produces per input, how they are split into jobs, and which seed each job gets, are controlled the same way in all three. The defaults are **not** the same, and the parameter *names* differ between the refold and the standalone methods. Both catch people out.
+The same fold stack runs behind `--method fold`, `--method fold_pulldown` and the shared `--refold_with` step of `rfd`, `rfd_partial`, `rfd3`, `rfd4_proteina`, `bindcraft`, and `germinal` (`inverse_fold` uses its own fold path, and `bc2`/`boltzgen` reject `--refold_with` until wired). How many structures it produces per input, how they are split into jobs, and which seed each job gets, are controlled the same way in all three. The defaults are **not** the same, and the parameter *names* differ between the refold and the standalone methods. Both catch people out.
 
 ## The model
 

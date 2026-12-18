@@ -62,7 +62,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from fold_spec import Overlay, build_overlay
+from fold_spec import Overlay, build_overlay, parse_chain_list
 from make_af3_input import _match_per_chain, parse_fasta_records, read_a3m_records
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s", stream=sys.stderr)
@@ -421,6 +421,19 @@ def main() -> int:
              "entities, modifications and covalent bonds are folded alongside the FASTA's "
              "chains. Chains are matched by sequence; see bin/fold/fold_spec.py.",
     )
+    p.add_argument(
+        "--n-target-chains",
+        dest="n_target_chains",
+        type=int,
+        default=None,
+        help="Number of leading target protein chains in --fasta when disambiguating spec chain roles.",
+    )
+    p.add_argument(
+        "--spec-binder-chains",
+        dest="spec_binder_chains",
+        default=None,
+        help="Comma-separated binder chain ID(s) in --spec (empty string for target-only specs).",
+    )
     p.add_argument("--model", default="biohub/ESMFold2.1", help="HuggingFace repo id or local snapshot dir.")
     p.add_argument(
         "--seed", default="42",
@@ -451,7 +464,13 @@ def main() -> int:
 
     specs = build_chain_specs(args.fasta, args.a3m, args.single_sequence)
     overlay = (
-        build_overlay(json.loads(args.spec.read_text()), [s.sequence for s in specs])
+        build_overlay(
+            json.loads(args.spec.read_text()),
+            [s.sequence for s in specs],
+            n_target_chains=args.n_target_chains,
+            spec_binder_chains=parse_chain_list(args.spec_binder_chains),
+            require_target_match=True,
+        )
         if args.spec is not None and args.spec.exists() and args.spec.stat().st_size > 0
         else Overlay()
     )

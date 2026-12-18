@@ -19,12 +19,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from e2e_checks import (
     ENGINES_WITH_IPTM_BINDER,
     assert_chain_entity_classes,
+    chain_sequence,
     chain_summary,
     closest_atom_distance,
     closest_atom_distance_any_chain,
     count_close_atom_pairs,
     filter_engine_cifs,
     load_tsv,
+    parse_fasta_entries,
     parse_finite_float,
 )
 
@@ -57,11 +59,13 @@ class VerifyFoldAssemblyE2E(unittest.TestCase):
         gly_chains = ("E", "F", "G") if has_binder else ("D", "E", "F")
         v8p_chain = "H" if has_binder else "G"
 
+        expected_binders = {seq for _, seq in parse_fasta_entries(Path(__file__).resolve().parent / "binders.fasta")} if has_binder else set()
         for engine in self.engines:
             engine_cifs = filter_engine_cifs(all_cifs, engine)
             self.assertTrue(engine_cifs, f"Missing predicted CIFs for {engine}")
+            seen_binders = set()
             if has_binder:
-                self.assertGreaterEqual(len(engine_cifs), 2, f"Expected >=2 pulldown binder CIFs for {engine}")
+                self.assertGreaterEqual(len(engine_cifs), len(expected_binders), f"Expected >={len(expected_binders)} pulldown binder CIFs for {engine}")
             for cif_path in engine_cifs:
                 summary = chain_summary(cif_path)
                 self.assertEqual(summary["A"][0], 175, cif_path.name)
@@ -69,6 +73,7 @@ class VerifyFoldAssemblyE2E(unittest.TestCase):
                 self.assertEqual(summary["C"][0], 111, cif_path.name)
                 if has_binder:
                     self.assertEqual(summary["D"][0], 60, cif_path.name)
+                    seen_binders.add(chain_sequence(cif_path, "D"))
 
                 if engine in ("af2", "af2_mono"):
                     self.assertEqual(len(summary), n_prot, f"{cif_path.name}: {summary}")
@@ -117,6 +122,12 @@ class VerifyFoldAssemblyE2E(unittest.TestCase):
                         cif_path, "A", "ASN", "ND2", gly_chain, "NAG", "C1", resnum1=asn_num
                     )
                     self.assertTrue(1.1 <= dist <= 1.8, f"{cif_path.name} A:ASN{asn_num}-{gly_chain}: {dist:.3f} A")
+            if has_binder:
+                self.assertEqual(
+                    seen_binders,
+                    expected_binders,
+                    f"{engine}: expected distinct pulldown binder sequences {expected_binders}, got {seen_binders}",
+                )
 
     def test_score_tables(self) -> None:
         scores_name = "fold_pulldown_scores.tsv" if self.mode == "fold_pulldown" else "fold_scores.tsv"

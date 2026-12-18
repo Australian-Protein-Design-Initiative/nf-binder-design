@@ -353,6 +353,9 @@ workflow FOLD_PULLDOWN_MSA {
             if (tmeta.fold_predictions_subdir) {
                 pair_meta = pair_meta + [fold_predictions_subdir: tmeta.fold_predictions_subdir]
             }
+            if (tmeta.containsKey('spec_binder_chains')) {
+                pair_meta = pair_meta + [spec_binder_chains: tmeta.spec_binder_chains]
+            }
             // The binder is always the last chain; when its MSA is not being built
             // (see --create_binder_msa above), engines that honour this flag (e.g.
             // Boltz --use_msa_server) should keep it query-only rather than

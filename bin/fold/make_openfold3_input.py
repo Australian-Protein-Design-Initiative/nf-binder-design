@@ -40,13 +40,13 @@ import shutil
 import string
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Sequence
 
 _HERE = str(Path(__file__).resolve().parent)
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-from fold_spec import build_overlay
+from fold_spec import build_overlay, parse_chain_list
 from make_af3_input import CHAIN_IDS, _match_per_chain, clean_a3m, parse_fasta_records
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s", stream=sys.stderr)
@@ -89,6 +89,8 @@ def make_openfold3_input(
     template_chains: Optional[List[str]] = None,
     spec_path: Optional[Path] = None,
     on_unsupported: str = "error",
+    n_target_chains: Optional[int] = None,
+    spec_binder_chains: Optional[Sequence[str]] = None,
 ) -> dict:
     sequences = parse_fasta_records(fasta_path)
     if not sequences:
@@ -98,7 +100,13 @@ def make_openfold3_input(
 
     overlay = None
     if spec_path is not None and spec_path.exists() and spec_path.stat().st_size > 0:
-        overlay = build_overlay(json.loads(spec_path.read_text()), sequences)
+        overlay = build_overlay(
+            json.loads(spec_path.read_text()),
+            sequences,
+            n_target_chains=n_target_chains,
+            spec_binder_chains=spec_binder_chains,
+            require_target_match=True,
+        )
 
     multi_ccd_ids = set()
     covalent_ligand_ids = set()
@@ -236,6 +244,10 @@ def main() -> int:
     parser.add_argument("--spec", default=None, help="Optional AF3 folding-spec JSON to overlay DNA/RNA and single-CCD ligands")
     parser.add_argument("--on-unsupported", dest="on_unsupported", choices=("error", "drop"), default="error",
                         help="How to handle multi-CCD ligands or covalent ligands unsupported by OpenFold3 [default: error]")
+    parser.add_argument("--n-target-chains", dest="n_target_chains", type=int, default=None,
+                        help="Number of leading target protein chains in --fasta when disambiguating spec chain roles")
+    parser.add_argument("--spec-binder-chains", dest="spec_binder_chains", default=None,
+                        help="Comma-separated binder chain ID(s) in --spec (empty string for target-only specs)")
     parser.add_argument("-o", "--output", required=True, help="Output JSON path (MSA dirs are written alongside)")
     args = parser.parse_args()
 
@@ -251,6 +263,8 @@ def main() -> int:
         template_chains=args.template_chains,
         spec_path=Path(args.spec) if args.spec else None,
         on_unsupported=args.on_unsupported,
+        n_target_chains=args.n_target_chains,
+        spec_binder_chains=parse_chain_list(args.spec_binder_chains),
     )
     with open(out_path, "w") as f:
         json.dump(spec, f, indent=2)

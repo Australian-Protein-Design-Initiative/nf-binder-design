@@ -1,4 +1,5 @@
 include { foldParams } from '../common/fold_params'
+include { foldSpecRoleArgs } from '../common/fold_spec_entities'
 
 // RF3 input JSON for fold.nf / fold_pulldown.nf (monomer and multimer): emits
 // {seq, chain_id, msa_path} components for the single a3m or the chain-ordered
@@ -24,7 +25,8 @@ process GENERATE_RF3_FOLD_INPUT {
         ? "--templates-dir ${templates}" + (template_chains ? " --template-chains ${template_chains.join(' ')}" : '') \
         : ''
     def drop_unsupported = foldParams(params, 'drop_unsupported_entities') ? 'drop' : 'error'
-    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}' --on-unsupported '${drop_unsupported}'"
+    def role_args = foldSpecRoleArgs(meta)
+    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}' --on-unsupported '${drop_unsupported}' ${role_args}".trim()
     """
     python ${projectDir}/bin/fold/make_rf3_fold_spec.py \\
         --fasta ${fasta} \\

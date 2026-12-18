@@ -91,6 +91,20 @@ def _get_cif_entity_protein_sequences(
     for eid, chars in seqs_buf.items():
         per_entity[eid] = ("".join(chars), subs_buf.get(eid, set()))
 
+    entity_to_auth_chains: Dict[str, List[str]] = {}
+    atom_ent_ids = _as_cif_list(data.get("_atom_site.label_entity_id"))
+    atom_auth_ids = _as_cif_list(data.get("_atom_site.auth_asym_id"))
+    if not atom_auth_ids:
+        atom_auth_ids = _as_cif_list(data.get("_atom_site.label_asym_id"))
+    if atom_ent_ids and len(atom_ent_ids) == len(atom_auth_ids):
+        for aeid, acid in zip(atom_ent_ids, atom_auth_ids):
+            c = acid.strip()
+            if not c or c in ("?", "."):
+                continue
+            bucket = entity_to_auth_chains.setdefault(aeid, [])
+            if c not in bucket:
+                bucket.append(c)
+
     sequences: Dict[str, str] = {}
     wanted = set(chain_ids) if chain_ids else None
     for eid, etype, raw_strands in zip(ent_ids, ent_types, ent_strands):
@@ -100,7 +114,23 @@ def _get_cif_entity_protein_sequences(
         if not seq_info:
             continue
         seq, substituted = seq_info
-        for cid in [s.strip() for s in raw_strands.split(",") if s.strip()]:
+        strands = [
+            s.strip()
+            for s in raw_strands.split(",")
+            if s.strip() and s.strip() not in ("?", ".")
+        ]
+        if not strands:
+            strands = entity_to_auth_chains.get(eid, [])
+        if not strands:
+            logging.warning(
+                "%s: _entity_poly.pdbx_strand_id missing/placeholder (%r) for entity %s and "
+                "could not be recovered from _atom_site; falling back to coordinate extraction",
+                cif_file,
+                raw_strands,
+                eid,
+            )
+            return {}
+        for cid in strands:
             if wanted is not None and cid not in wanted:
                 continue
             _warn_substituted_residues(cid, substituted)

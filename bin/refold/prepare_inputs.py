@@ -91,7 +91,7 @@ def collect_sequences(
     out: Dict[str, Dict[str, object]] = {}
     wanted = list(binder_chains) + list(target_chains)
     for path in structures:
-        chains = mod.get_chain_sequences(str(path), wanted)
+        chains = mod.get_chain_sequences(str(path), wanted, prefer_entity_seq=True)
         design_id = _design_id(path)
         missing = [c for c in binder_chains if not chains.get(c)]
         if missing:

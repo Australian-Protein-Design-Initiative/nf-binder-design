@@ -1,4 +1,5 @@
 include { foldParams } from '../common/fold_params'
+include { foldSpecRoleArgs } from '../common/fold_spec_entities'
 
 // OpenFold3 query JSON for fold.nf / fold_pulldown.nf (monomer and multimer).
 // Monomer inputs arrive with a single a3m; multimer inputs arrive with the
@@ -46,9 +47,10 @@ process GENERATE_OPENFOLD3_INPUT {
     // The spec reaches single-chain protein runs too: one protein chain can still
     // carry a glycan or ligand, and n_chains counts only protein records.
     def drop_unsupported = foldParams(params, 'drop_unsupported_entities') ? 'drop' : 'error'
+    def role_args = foldSpecRoleArgs(meta)
     def spec_arg = spec.name == 'no_fold_spec.json' \
         ? '' \
-        : "--spec '${spec}' --on-unsupported '${drop_unsupported}'"
+        : "--spec '${spec}' --on-unsupported '${drop_unsupported}' ${role_args}".trim()
     """
     set -euo pipefail
     ${render_pairing}

@@ -1,4 +1,5 @@
 include { foldParams } from '../common/fold_params'
+include { foldSpecRoleArgs } from '../common/fold_spec_entities'
 
 // Protenix input JSON for fold.nf / fold_pulldown.nf (monomer and multimer).
 // Monomer inputs use a single unpairedMsaPath a3m; multimer inputs receive the
@@ -30,7 +31,8 @@ process GENERATE_PROTENIX_INPUT {
     def templates_arg = foldParams(params, 'templates') \
         ? "--templates-dir ${templates}" + (template_chains ? " --template-chains ${template_chains.join(' ')}" : '') \
         : ''
-    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}'"
+    def role_args = foldSpecRoleArgs(meta)
+    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}' ${role_args}".trim()
     """
     python ${projectDir}/bin/fold/make_protenix_input.py \\
         --fasta ${fasta} \\

@@ -35,8 +35,9 @@ import argparse
 import json
 import logging
 import sys
+from collections import defaultdict, deque
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from biotite.sequence import ProteinSequence
 from biotite.structure.info import residue as ccd_residue
@@ -157,19 +158,39 @@ def check(spec: dict) -> Tuple[List[str], List[str]]:
     return errors, notes
 
 
-def strip_binder_chemistry(spec: dict, binder_chains: set[str]) -> bool:
-    """Remove modifications on and bonds touching `binder_chains` so design #0's binder
-    chemistry is never asymmetrically applied to design #0 while omitted from siblings.
-
-    Keeps the binder's protein record intact so downstream inspection still sees the
-    representative assembly shape. Returns True when the spec was modified.
-    """
 def _ligand_ids(item: dict) -> list[str] | None:
     lig = item.get("ligand")
     if not lig:
         return None
     ids = lig.get("id")
     return [ids] if isinstance(ids, str) else list(ids or [])
+
+
+def _polymer_chain_ids(spec: dict, exclude: Set[str]) -> Set[str]:
+    out: Set[str] = set()
+    for item in spec.get("sequences", []) or []:
+        for kind in ("protein", "dna", "rna"):
+            ent = item.get(kind)
+            if not ent:
+                continue
+            ids = ent.get("id")
+            for cid in ([ids] if isinstance(ids, str) else list(ids or [])):
+                if cid not in exclude:
+                    out.add(cid)
+    return out
+
+
+def _reachable(seeds: Set[str], adj: Dict[str, Set[str]], allowed: Optional[Set[str]] = None) -> Set[str]:
+    visited = {s for s in seeds if allowed is None or s in allowed}
+    queue = deque(visited)
+    while queue:
+        cur = queue.popleft()
+        for nxt in adj.get(cur, ()):
+            if nxt in visited or (allowed is not None and nxt not in allowed):
+                continue
+            visited.add(nxt)
+            queue.append(nxt)
+    return visited
 
 
 def _process_binder_chemistry(
@@ -226,14 +247,27 @@ def _process_binder_chemistry(
             else:
                 kept.append(bond)
         if removed:
-            still_bonded = {cid for bond in kept for cid, _, _ in bond}
-            detached_candidates = binder_bonded_non_binders - still_bonded
-            detached_ligands = [
+            all_ligand_ids = [
                 cid
                 for item in (spec.get("sequences", []) or [])
                 for cid in (_ligand_ids(item) or [])
-                if cid in detached_candidates
             ]
+            ligand_set = set(all_ligand_ids)
+            adj: Dict[str, Set[str]] = defaultdict(set)
+            for (c1, _, _), (c2, _, _) in kept:
+                # Ignore intra-chain bonds (e.g. NAG-NAG inside a multi-sugar glycan) so a
+                # ligand detached from all target polymers does not keep itself alive.
+                if c1 != c2:
+                    adj[c1].add(c2)
+                    adj[c2].add(c1)
+            non_binder_polymers = _polymer_chain_ids(spec, binder_chains)
+            reachable_from_target = _reachable(non_binder_polymers, adj)
+            binder_linked_ligands = _reachable(
+                binder_bonded_non_binders & ligand_set, adj, allowed=ligand_set
+            )
+            detached_set = binder_linked_ligands - reachable_from_target
+            detached_ligands = [cid for cid in all_ligand_ids if cid in detached_set]
+
             msg = f"{removed} covalent bond(s) touching binder chain(s) {','.join(sorted(binder_chains))}"
             if detached_ligands:
                 msg += f" (with ligand chain(s) {','.join(detached_ligands)} exclusively attached to binder)"
@@ -245,12 +279,16 @@ def _process_binder_chemistry(
                     removed,
                     ",".join(sorted(binder_chains)),
                 )
+                if detached_set:
+                    kept = [
+                        b for b in kept
+                        if b[0][0] not in detached_set and b[1][0] not in detached_set
+                    ]
                 if kept:
                     spec["bondedAtomPairs"] = kept
                 else:
                     spec.pop("bondedAtomPairs", None)
                 if detached_ligands:
-                    detached_set = set(detached_ligands)
                     new_seqs = []
                     for item in spec.get("sequences", []) or []:
                         lig_ids = _ligand_ids(item)
@@ -298,16 +336,25 @@ def main() -> int:
     spec = json.loads(args.spec.read_text())
     # Validate bond geometry/residues on the original spec before any binder stripping.
     errors, notes = check(spec)
+    stripped_reasons: list[str] = []
+    binder_reasons: list[str] = []
 
-    if args.report:
-        args.report.write_text(
-            json.dumps({"errors": errors, "notes": notes}, indent=2) + "\n"
-        )
+    def _write_report() -> None:
+        if not args.report:
+            return
+        payload = {"errors": errors, "notes": notes}
+        if stripped_reasons:
+            payload["stripped"] = stripped_reasons
+        elif binder_reasons:
+            payload["binder_chemistry"] = binder_reasons
+        args.report.write_text(json.dumps(payload, indent=2) + "\n")
+
     for note in notes:
         log.info("%s", note)
     for error in errors:
         log.error("%s", error)
     if errors:
+        _write_report()
         log.error(
             "%s: %d bond endpoint(s) cannot be right. Refolding from this spec would "
             "attach an entity to the wrong residue.",
@@ -322,6 +369,7 @@ def main() -> int:
         binder_reasons = _process_binder_chemistry(spec, binder_set, apply=False)
         if binder_reasons:
             if args.on_unsupported == "error":
+                _write_report()
                 log.error(
                     "%s: representative spec carries binder chemistry (%s) that cannot be "
                     "propagated across designed binders. Pass --refold_drop_unsupported_entities "
@@ -330,8 +378,10 @@ def main() -> int:
                     "; ".join(binder_reasons),
                 )
                 return 1
-            if strip_binder_chemistry(spec, binder_set):
+            stripped_reasons = _process_binder_chemistry(spec, binder_set, apply=True)
+            if stripped_reasons:
                 args.spec.write_text(json.dumps(spec, indent=4) + "\n")
+    _write_report()
     return 0
 
 

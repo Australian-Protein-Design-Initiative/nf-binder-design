@@ -4,8 +4,8 @@ Minimal GPU regression tests kept separate from `tests/bin/` and `nf-test` compi
 
 Each `<case>/` directory contains:
 - Minimal trimmed input structure(s) (`.cif`) and design spec (`spec*.yaml` / `spec*.json`)
-- `run.sh`: runner accepting environment overrides (`CONFIG`, `OUTDIR`, `WORKDIR`, `SLURM_ACCOUNT`, `REFOLD_WITH`, `AF3_MODEL_DIR`) and extra `nextflow run` arguments
-- `verify.py`: `unittest` + `gemmi` verification script checking published outputs (spec entities, zero bond-check errors, complex and monomer predicted CIF chain IDs, sequences, nucleic acids, ligands, glycans, covalent bond distances, and score tables including `iptm_binder`, `ipsae2`, and `seed`)
+- `run.sh`: runner accepting environment overrides (`CONFIG`, `OUTDIR`, `WORKDIR`, `SLURM_ACCOUNT`, `AF3_MODEL_DIR`, plus case-specific overrides: `METHOD` and `REFOLD_WITH` in `1lat_dna_multichain` and `multichain_refold_pipelines`; `REFOLD_WITH` in `6xng_glyco`; `MODE` and `METHODS` in `fold_assembly`; `CASE` and `METHODS` in `pdb_traps`) and extra `nextflow run` arguments
+- `verify.py`: `unittest` + `gemmi` verification script accepting positional `<outdir>` and case-specific flags (`--method` / `--engines` for `1lat_dna_multichain` and `multichain_refold_pipelines`; `--engines` for `6xng_glyco`; `--mode` / `--engines` for `fold_assembly`; `--case` / `--engines` for `pdb_traps`) to check published outputs (spec entities, zero bond-check errors, complex and monomer predicted CIF chain IDs, sequences, nucleic acids, ligands, glycans, covalent bond distances, and score tables including `iptm_binder`, `ipsae2`, and `seed`)
 
 ## Cases
 

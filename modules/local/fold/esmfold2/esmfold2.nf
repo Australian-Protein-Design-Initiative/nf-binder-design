@@ -9,6 +9,7 @@
 // of those two. --esmfold2_weights_dir points at an external HF cache instead.
 include { foldNamingFlatSubdir; foldNamingFlatPrefix; foldNamingIsModelStructure } from '../common/fold_naming'
 include { foldParams } from '../common/fold_params'
+include { foldSpecRoleArgs } from '../common/fold_spec_entities'
 
 process ESMFOLD2 {
     label 'gpu'
@@ -76,7 +77,8 @@ process ESMFOLD2 {
         foldParams(params, 'esmfold2_msa_max_depth') ? "--msa-max-depth ${foldParams(params, 'esmfold2_msa_max_depth')}" : '',
     ].findAll { it }.join(' ')
     def subsample_target = a3m_names ? a3m_names[0] : ''
-    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}'"
+    def role_args = foldSpecRoleArgs(meta)
+    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}' ${role_args}".trim()
     """
     set -euo pipefail
 

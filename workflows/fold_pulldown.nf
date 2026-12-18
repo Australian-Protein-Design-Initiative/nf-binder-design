@@ -351,6 +351,12 @@ workflow FOLD_PULLDOWN {
         .ifEmpty(no_spec)
         .first()
 
+    def spec_binder_chains = target_is_cif \
+        ? [] \
+        : (params.complex_structures && !params.targets \
+            ? params.binder_chains.toString().split(',').collect { c -> c.trim() }.findAll { c -> c } \
+            : null)
+
     if (target_is_assembly) {
         ch_targets = ch_targets_fasta
             .splitFasta(record: [id: true, seqString: true])
@@ -359,20 +365,27 @@ workflow FOLD_PULLDOWN {
             .map { records -> [records] }
             .combine(ch_targets_fasta)
             .map { records, fasta ->
-                [
-                    [
-                        id: target_assembly_id,
-                        seqs: records.collect { r -> r[1] },
-                        chain_names: records.collect { r -> r[0] },
-                    ],
-                    fasta,
+                def tmeta = [
+                    id: target_assembly_id,
+                    seqs: records.collect { r -> r[1] },
+                    chain_names: records.collect { r -> r[0] },
                 ]
+                if (spec_binder_chains != null) {
+                    tmeta.spec_binder_chains = spec_binder_chains
+                }
+                [tmeta, fasta]
             }
     }
     else {
         ch_targets_meta = ch_targets_fasta
             .splitFasta(record: [id: true, seqString: true])
-            .map { record -> [id: record.id, seq: record.seqString] }
+            .map { record ->
+                def tmeta = [id: record.id, seq: record.seqString]
+                if (spec_binder_chains != null) {
+                    tmeta.spec_binder_chains = spec_binder_chains
+                }
+                tmeta
+            }
         ch_targets_fasta_paths = ch_targets_fasta.splitFasta(file: true)
         ch_targets = ch_targets_meta.merge(ch_targets_fasta_paths)
     }

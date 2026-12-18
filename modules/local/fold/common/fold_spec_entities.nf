@@ -40,3 +40,13 @@ def foldSpecNonProteinEntities(spec_file) {
 
     return found
 }
+
+// CLI role flags disambiguating target vs binder chains when overlaying a folding spec.
+def foldSpecRoleArgs(Map meta) {
+    if (!meta.pred_target_chains || !meta.containsKey('spec_binder_chains')) {
+        return ''
+    }
+    def nTarget = (meta.pred_target_chains as List).size()
+    def binderCsv = ((meta.spec_binder_chains ?: []) as List).join(',')
+    return "--n-target-chains ${nTarget} --spec-binder-chains '${binderCsv}'"
+}

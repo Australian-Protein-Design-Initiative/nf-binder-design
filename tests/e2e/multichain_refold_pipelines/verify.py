@@ -18,33 +18,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from e2e_checks import (
     ENGINES_WITH_IPTM_BINDER,
     assert_chain_entity_classes,
+    assert_refold_sample_identity,
     chain_sequence,
     chain_summary,
     filter_engine_cifs,
     load_tsv,
+    parse_fasta_entries,
     parse_finite_float,
 )
-
-
-def parse_fasta_entries(path: Path) -> List[Tuple[str, str]]:
-    """Parse FASTA records as [(header, sequence)]."""
-    entries: List[Tuple[str, str]] = []
-    header = None
-    seq_parts: List[str] = []
-    for raw in path.read_text().splitlines():
-        line = raw.strip()
-        if not line:
-            continue
-        if line.startswith(">"):
-            if header is not None:
-                entries.append((header, "".join(seq_parts)))
-            header = line[1:].strip()
-            seq_parts = []
-        else:
-            seq_parts.append(line)
-    if header is not None:
-        entries.append((header, "".join(seq_parts)))
-    return entries
 
 
 class VerifyMultichainRefoldPipelineE2E(unittest.TestCase):
@@ -134,13 +115,10 @@ class VerifyMultichainRefoldPipelineE2E(unittest.TestCase):
 
     def test_score_tables(self) -> None:
         refold_dir = self._refold_dir()
-        sel_rows = load_tsv(refold_dir / "refold_selection.tsv")
-        self.assertTrue(any(r.get("refold_selection") == "selected" for r in sel_rows), sel_rows)
+        binder_chains = ("C",) if self.method == "germinal" else ("B",)
+        assert_refold_sample_identity(self, refold_dir, self.engines, complex_binder_chains=binder_chains)
 
         sample_rows = load_tsv(refold_dir / "refold_sample_scores.tsv")
-        self.assertTrue(sample_rows, "Empty refold_sample_scores.tsv")
-        tools_seen = {r["tool"] for r in sample_rows}
-        self.assertEqual(tools_seen, set(self.engines))
 
         for row in sample_rows:
             tool = row["tool"]
