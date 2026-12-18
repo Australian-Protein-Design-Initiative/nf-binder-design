@@ -53,7 +53,7 @@ process REFOLD_PREPARE_INPUTS {
     val entities_missing_from
     path spec
     val spec_limited_engines
-    path spec_chain_map
+    path spec_chain_map, stageAs: 'spec_chain_map/*'
 
     output:
     path 'targets.fasta', emit: targets
