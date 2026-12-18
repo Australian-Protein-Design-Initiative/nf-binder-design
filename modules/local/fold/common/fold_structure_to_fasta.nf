@@ -23,6 +23,7 @@ process FOLD_STRUCTURE_TO_FASTA {
 
     python ${projectDir}/bin/pdb_to_fasta.py '${structure}' \\
         --per-chain \\
+        --prefer-entity-seq \\
         -o '${structure.baseName}.fasta'
 
     if [ ! -s '${structure.baseName}.fasta' ]; then

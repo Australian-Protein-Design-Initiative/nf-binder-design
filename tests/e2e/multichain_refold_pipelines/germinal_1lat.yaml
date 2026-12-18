@@ -18,7 +18,7 @@ experiment_name: "1lat_dimer"
 run_config: ""
 max_trajectories: 100
 max_hallucinated_trajectories: 100
-max_passing_designs: 10
+max_passing_designs: 1
 
 pdb_dir: "pdbs"
 af_params_dir: ""
@@ -29,7 +29,7 @@ dalphaball_path: "params/DAlphaBall.gcc"
 type: "nb"
 cdr_lengths: [11, 8, 18]
 fw_lengths: [25, 17, 38, 14]
-pregenerate_seeds: false
+pregenerate_seeds: true
 vh_first: null
 vh_len: null
 vl_len: null
@@ -54,8 +54,8 @@ framework_contact_loss: true
 framework_contact_offset: 1
 
 # Hallucination settings (shortened + permissive for fast E2E smoke test)
-logits_steps: 20
-softmax_steps: 10
+logits_steps: 30
+softmax_steps: 15
 search_steps: 5
 search_mutation_rate: 0.05
 plddt_threshold: 0.0

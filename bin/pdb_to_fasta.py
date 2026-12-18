@@ -16,6 +16,7 @@ import gzip
 from pathlib import Path
 from typing import List, Optional, Dict, Any
 from Bio.PDB import MMCIFParser, PDBParser
+from Bio.PDB.MMCIF2Dict import MMCIF2Dict
 from Bio.PDB.Polypeptide import protein_letters_3to1, protein_letters_3to1_extended, is_aa
 
 _SKIP_NAMES = frozenset({"empty.cif", "empty"})
@@ -30,7 +31,88 @@ _UNKNOWN_AA = frozenset({"UNK"})
 _reported_substitutions = set()
 
 
-def get_chain_sequences(pdb_file: str, chain_ids: Optional[List[str]] = None) -> Dict[str, str]:
+def _as_cif_list(val: Any) -> List[str]:
+    if val is None:
+        return []
+    if isinstance(val, list):
+        return [str(v) for v in val]
+    return [str(val)]
+
+
+def _warn_substituted_residues(chain_id: str, substituted: set) -> None:
+    if substituted and frozenset(substituted) not in _reported_substitutions:
+        _reported_substitutions.add(frozenset(substituted))
+        logging.warning(
+            "chain %s: %s read as the parent residue; the modification itself is "
+            "not carried in the sequence",
+            chain_id,
+            ", ".join(
+                f"{n}->{protein_letters_3to1_extended.get(n, 'X')}"
+                for n in sorted(substituted)
+            ),
+        )
+
+
+def _get_cif_entity_protein_sequences(
+    cif_file: str, chain_ids: Optional[List[str]] = None
+) -> Dict[str, str]:
+    """Read full polypeptide sequences per auth chain from mmCIF `_entity_poly_seq`.
+
+    Returns `{}` if `_entity_poly` or `_entity_poly_seq` is absent so callers can
+    fall back to coordinate (`_atom_site`) extraction.
+    """
+    opener = gzip.open if cif_file.lower().endswith(".gz") else open
+    with opener(cif_file, "rt") as fh:
+        data = MMCIF2Dict(fh)
+
+    ent_ids = _as_cif_list(data.get("_entity_poly.entity_id"))
+    ent_types = _as_cif_list(data.get("_entity_poly.type"))
+    ent_strands = _as_cif_list(data.get("_entity_poly.pdbx_strand_id"))
+    seq_ent_ids = _as_cif_list(data.get("_entity_poly_seq.entity_id"))
+    seq_nums = _as_cif_list(data.get("_entity_poly_seq.num"))
+    seq_mons = _as_cif_list(data.get("_entity_poly_seq.mon_id"))
+    if not (ent_ids and ent_types and ent_strands and seq_ent_ids and seq_nums and seq_mons):
+        return {}
+
+    per_entity: Dict[str, tuple[str, set]] = {}
+    seen_pos: set = set()
+    seqs_buf: Dict[str, List[str]] = {}
+    subs_buf: Dict[str, set] = {}
+    for eid, num, mon in zip(seq_ent_ids, seq_nums, seq_mons):
+        key = (eid, num)
+        if key in seen_pos:
+            continue
+        seen_pos.add(key)
+        res_name = mon.strip().upper()
+        one_letter = "X" if res_name in _UNKNOWN_AA else protein_letters_3to1_extended.get(res_name, "X")
+        seqs_buf.setdefault(eid, []).append(one_letter)
+        if res_name not in protein_letters_3to1:
+            subs_buf.setdefault(eid, set()).add(res_name)
+    for eid, chars in seqs_buf.items():
+        per_entity[eid] = ("".join(chars), subs_buf.get(eid, set()))
+
+    sequences: Dict[str, str] = {}
+    wanted = set(chain_ids) if chain_ids else None
+    for eid, etype, raw_strands in zip(ent_ids, ent_types, ent_strands):
+        if not etype.lower().startswith("polypeptide"):
+            continue
+        seq_info = per_entity.get(eid)
+        if not seq_info:
+            continue
+        seq, substituted = seq_info
+        for cid in [s.strip() for s in raw_strands.split(",") if s.strip()]:
+            if wanted is not None and cid not in wanted:
+                continue
+            _warn_substituted_residues(cid, substituted)
+            sequences[cid] = seq
+    return sequences
+
+
+def get_chain_sequences(
+    pdb_file: str,
+    chain_ids: Optional[List[str]] = None,
+    prefer_entity_seq: bool = False,
+) -> Dict[str, str]:
     """Extract one-letter amino acid sequences for specified chains in a PDB or 
     CIF file.
     
@@ -38,6 +120,8 @@ def get_chain_sequences(pdb_file: str, chain_ids: Optional[List[str]] = None) ->
         pdb_file: Path to the PDB/CIF file (can be gzipped)
         chain_ids: List of chain IDs to extract sequences from. If None, extract 
             all chains.
+        prefer_entity_seq: For mmCIF files, read full `_entity_poly_seq` when
+            present instead of observed `_atom_site` coordinates.
         
     Returns:
         Dictionary mapping chain IDs to their amino acid sequences
@@ -45,6 +129,11 @@ def get_chain_sequences(pdb_file: str, chain_ids: Optional[List[str]] = None) ->
     lower = pdb_file.lower()
     is_gzip = lower.endswith('.gz')
     is_cif = (lower[:-3] if is_gzip else lower).endswith(('.cif', '.mmcif'))
+
+    if prefer_entity_seq and is_cif:
+        entity_seqs = _get_cif_entity_protein_sequences(pdb_file, chain_ids)
+        if entity_seqs:
+            return entity_seqs
 
     if is_cif:
         parser = MMCIFParser(QUIET=True)
@@ -95,17 +184,7 @@ def get_chain_sequences(pdb_file: str, chain_ids: Optional[List[str]] = None) ->
                 substituted.add(res_name)
             sequence += one_letter
 
-        if substituted and frozenset(substituted) not in _reported_substitutions:
-            _reported_substitutions.add(frozenset(substituted))
-            logging.warning(
-                "chain %s: %s read as the parent residue; the modification itself is "
-                "not carried in the sequence",
-                chain_id,
-                ", ".join(
-                    f"{n}->{protein_letters_3to1_extended.get(n, 'X')}"
-                    for n in sorted(substituted)
-                ),
-            )
+        _warn_substituted_residues(chain_id, substituted)
 
         if sequence:
             sequences[chain_id] = sequence
@@ -227,7 +306,8 @@ def format_score_string(scores_data: Dict[str, Any], score_columns: List[str]) -
 
 def write_fasta(pdb_files: List[str], chain_ids: Optional[List[str]] = None,
                 output_file: Optional[str] = None, scores_file: Optional[str] = None,
-                score_columns: Optional[List[str]] = None, per_chain: bool = False):
+                score_columns: Optional[List[str]] = None, per_chain: bool = False,
+                prefer_entity_seq: bool = False):
     """Extract sequences from PDB files and write them in FASTA format.
     
     Args:
@@ -262,7 +342,7 @@ def write_fasta(pdb_files: List[str], chain_ids: Optional[List[str]] = None,
             score_string = format_score_string(scores_data[seq_id_base], score_columns)
         
         # Get sequences for the chains
-        sequences = get_chain_sequences(pdb_file, chain_ids)
+        sequences = get_chain_sequences(pdb_file, chain_ids, prefer_entity_seq=prefer_entity_seq)
         
         if not sequences:
             logging.warning(f"No sequences found in {pdb_file}")
@@ -353,6 +433,12 @@ def main():
         "chain-break record. This is the shape --method fold takes as a complex.",
     )
     parser.add_argument(
+        "--prefer-entity-seq",
+        action="store_true",
+        help="For mmCIF inputs, extract full polypeptide sequences from _entity_poly_seq "
+        "when present (preserving unobserved terminal/loop residues to match FOLD_SPEC).",
+    )
+    parser.add_argument(
         "--tsv",
         action="store_true",
         help="Output sequences TSV (filename, sequence, length, chain) instead of FASTA",
@@ -400,6 +486,7 @@ def main():
     write_fasta(
         structure_files, chain_ids, args.output, args.scores_table, score_columns,
         per_chain=args.per_chain,
+        prefer_entity_seq=args.prefer_entity_seq,
     )
 
 

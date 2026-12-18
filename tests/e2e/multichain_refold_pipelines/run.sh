@@ -86,8 +86,9 @@ case "${METHOD}" in
       --germinal_config "${HERE}/germinal_1lat.yaml" \
       --germinal_pdb_dir "${HERE}/germinal_pdbs" \
       --germinal_experiment_name 1lat_dimer \
-      --germinal_n_traj 2 \
-      --germinal_batch_size 2 \
+      --germinal_n_traj 4 \
+      --germinal_batch_size 4 \
+      --germinal_max_passing_designs 1 \
       --refold_target_chain A,B \
       --refold_binder_chain C \
       "$@"
