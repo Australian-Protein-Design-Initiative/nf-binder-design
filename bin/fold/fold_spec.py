@@ -201,6 +201,8 @@ def build_overlay(
 
     overlay = Overlay()
     matched: Dict[str, dict] = {}
+    exact_matched_spec_ids = set()
+    exact_matched_run_ids = set()
     residue_offsets: Dict[str, int] = {}
     still_unmatched_runs: List[Tuple[int, str, str]] = []
     for run_idx, (run_id, sequence) in enumerate(zip(chain_ids, run_sequences)):
@@ -210,6 +212,8 @@ def build_overlay(
             if sequences_match(str(entity.get("sequence", "")), sequence):
                 overlay.chain_map[spec_id] = run_id
                 matched[spec_id] = entity
+                exact_matched_spec_ids.add(spec_id)
+                exact_matched_run_ids.add(run_id)
                 break
         else:
             still_unmatched_runs.append((run_idx, run_id, sequence))
@@ -286,14 +290,24 @@ def build_overlay(
             )
         )
 
-    _reject_ambiguous_chemistry(overlay, matched, run_sequences, chain_ids, _role_allowed)
-    _report(overlay, proteins, matched)
+    _reject_ambiguous_chemistry(
+        overlay,
+        matched,
+        exact_matched_spec_ids,
+        exact_matched_run_ids,
+        run_sequences,
+        chain_ids,
+        _role_allowed,
+    )
+    _report(overlay, proteins, matched, run_sequences, chain_ids, _role_allowed)
     return overlay
 
 
 def _reject_ambiguous_chemistry(
     overlay: Overlay,
     matched: Dict[str, dict],
+    exact_matched_spec_ids: set,
+    exact_matched_run_ids: set,
     run_sequences: Sequence[str],
     chain_ids: Sequence[str],
     _role_allowed,
@@ -338,21 +352,28 @@ def _reject_ambiguous_chemistry(
             continue
         spec_seq = str(entity.get("sequence", ""))
         run_idx = run_id_to_idx[run_id]
+        is_exact = spec_id in exact_matched_spec_ids
         for other_idx, other_seq in enumerate(run_sequences):
             if other_idx == run_idx or not _role_allowed(other_idx, spec_id):
                 continue
-            if sequences_match(spec_seq, other_seq) or find_subsequence_offset(spec_seq, other_seq) is not None:
-                other_id = chain_ids[other_idx]
-                if _chem_sig(other_id) != sig:
-                    raise ValueError(
-                        f"Ambiguous folding spec assignment: spec chain {spec_id} matched fold "
-                        f"chain {run_id}, which carries PTM(s)/bond(s), but role-eligible fold chain "
-                        f"{other_id} has a matching sequence and different chemistry. Pass "
-                        "--n-target-chains and --spec-binder-chains to disambiguate target vs binder roles."
-                    )
+            other_id = chain_ids[other_idx]
+            if is_exact:
+                alt_matches = sequences_match(spec_seq, other_seq)
+            else:
+                alt_matches = (
+                    other_id not in exact_matched_run_ids
+                    and (sequences_match(spec_seq, other_seq) or find_subsequence_offset(spec_seq, other_seq) is not None)
+                )
+            if alt_matches and _chem_sig(other_id) != sig:
+                raise ValueError(
+                    f"Ambiguous folding spec assignment: spec chain {spec_id} matched fold "
+                    f"chain {run_id}, which carries PTM(s)/bond(s), but role-eligible fold chain "
+                    f"{other_id} has a matching sequence and different chemistry. Pass "
+                    "--n-target-chains and --spec-binder-chains to disambiguate target vs binder roles."
+                )
 
 
-def _report(overlay: Overlay, proteins, matched) -> None:
+def _report(overlay: Overlay, proteins, matched, run_sequences, chain_ids, _role_allowed) -> None:
     for spec_id, run_id in sorted(overlay.chain_map.items()):
         log.info("spec chain %s -> fold chain %s", spec_id, run_id)
     if overlay.unmatched_spec_chains:
@@ -370,21 +391,26 @@ def _report(overlay: Overlay, proteins, matched) -> None:
                 for b in overlay.dropped_bonds
             ),
         )
-    # Identical sequences make the match ambiguous: either copy satisfies it, and
-    # which one gets the glycan or PTM is decided by spec order rather than by the data.
+    # Identical sequences make the match ambiguous only when another role-eligible
+    # fold chain shares the same sequence; skip when role assignment resolved it.
     bonded_or_mod = (
         {b.chain_id1 for b in overlay.bonds}
         | {b.chain_id2 for b in overlay.bonds}
         | set(overlay.modifications.keys())
     )
-    seqs = [str(e.get("sequence", "")).upper() for cid, e in proteins if cid in matched]
+    run_id_to_idx = {chain_ids[i]: i for i in range(len(run_sequences))}
     ambiguous = sorted(
         {
             overlay.chain_map[cid]
             for cid, e in proteins
             if cid in matched
-            and seqs.count(str(e.get("sequence", "")).upper()) > 1
             and overlay.chain_map[cid] in bonded_or_mod
+            and any(
+                other_idx != run_id_to_idx[overlay.chain_map[cid]]
+                and _role_allowed(other_idx, cid)
+                and sequences_match(str(e.get("sequence", "")), run_sequences[other_idx])
+                for other_idx in range(len(run_sequences))
+            )
         }
     )
     if ambiguous:

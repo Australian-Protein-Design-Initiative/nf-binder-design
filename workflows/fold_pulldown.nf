@@ -25,7 +25,7 @@ include { FOLD_PULLDOWN_REPORTING } from '../modules/local/common/fold_pulldown_
 include { FOLD_STRUCTURE_TO_FASTA } from '../modules/local/fold/common/fold_structure_to_fasta'
 include { REFOLD_SPEC as FOLD_SPEC } from '../modules/local/refold/refold_spec'
 include { foldIdsExtractFastaIds; foldIdsValidatePulldownIds } from '../modules/local/fold/common/fold_ids'
-include { foldSpecEngines; foldSpecNonProteinEntities } from '../modules/local/fold/common/fold_spec_entities'
+include { foldSpecEngines; foldSpecMapChains; foldSpecNonProteinEntities } from '../modules/local/fold/common/fold_spec_entities'
 include { foldValidationParseMethods; foldValidationValidate } from '../modules/local/fold/common/fold_validation'
 include { msaSubsampleIsEnabled } from '../modules/local/fold/common/msa_subsample'
 workflow FOLD_PULLDOWN {
@@ -351,6 +351,10 @@ workflow FOLD_PULLDOWN {
         .ifEmpty(no_spec)
         .first()
 
+    ch_spec_chain_map = FOLD_SPEC.out.chain_map
+        .ifEmpty(no_spec)
+        .first()
+
     def spec_binder_chains = target_is_cif \
         ? [] \
         : (params.complex_structures && !params.targets \
@@ -364,14 +368,15 @@ workflow FOLD_PULLDOWN {
             .collect(flat: false)
             .map { records -> [records] }
             .combine(ch_targets_fasta)
-            .map { records, fasta ->
+            .combine(ch_spec_chain_map)
+            .map { records, fasta, chain_map_file ->
                 def tmeta = [
                     id: target_assembly_id,
                     seqs: records.collect { r -> r[1] },
                     chain_names: records.collect { r -> r[0] },
                 ]
                 if (spec_binder_chains != null) {
-                    tmeta.spec_binder_chains = spec_binder_chains
+                    tmeta.spec_binder_chains = foldSpecMapChains(chain_map_file, spec_binder_chains)
                 }
                 [tmeta, fasta]
             }
@@ -379,15 +384,16 @@ workflow FOLD_PULLDOWN {
     else {
         ch_targets_meta = ch_targets_fasta
             .splitFasta(record: [id: true, seqString: true])
-            .map { record ->
-                def tmeta = [id: record.id, seq: record.seqString]
-                if (spec_binder_chains != null) {
-                    tmeta.spec_binder_chains = spec_binder_chains
-                }
-                tmeta
-            }
+            .map { record -> [id: record.id, seq: record.seqString] }
         ch_targets_fasta_paths = ch_targets_fasta.splitFasta(file: true)
         ch_targets = ch_targets_meta.merge(ch_targets_fasta_paths)
+            .combine(ch_spec_chain_map)
+            .map { tmeta, fasta, chain_map_file ->
+                if (spec_binder_chains != null) {
+                    tmeta = tmeta + [spec_binder_chains: foldSpecMapChains(chain_map_file, spec_binder_chains)]
+                }
+                [tmeta, fasta]
+            }
     }
 
     ch_binders_meta = ch_binders_fasta

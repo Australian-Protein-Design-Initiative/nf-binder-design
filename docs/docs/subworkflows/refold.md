@@ -95,13 +95,14 @@ All candidate designs evaluated for refolding are logged in
 
 `--refold_binder_chain` and `--refold_target_chain` override chain roles in any
 refold-enabled workflow. Defaults are binder `B` and target `A` in `bindcraft`
-and `germinal`, inferred from contigs in `rfd3` and `rfd4_proteina`, and inferred
+and `germinal` (pass `--refold_target_chain A,B` in `germinal` when the target has
+multiple chains), inferred from contigs in `rfd3` and `rfd4_proteina`, and inferred
 from AF2 initial guess complexes in `rfd` and `rfd_partial`. Note that `rfd`,
 `rfd_partial`, and `bindcraft` concatenate multi-chain targets into one chain in
 their PDB design outputs, so separate target chains are preserved automatically by
-`rfd3`, `rfd4_proteina`, and `germinal` while `rfd`, `rfd_partial`, and
-`bindcraft` refold the concatenated target sequence unless `--refold_target_fasta`
-is provided.
+`rfd3`, `rfd4_proteina`, and `germinal` (when configured), whereas `rfd`, `rfd_partial`,
+and `bindcraft` require a single-record `--refold_target_fasta` matching that
+concatenated chain (passing a multi-record FASTA fails record-count validation).
 
 `--refold_target_chain` takes a comma-separated list, so a design built against a
 multi-chain target is refolded against all of it:
@@ -239,10 +240,11 @@ are logged in `refold_spec_bond_check.json`.
 
 Every spec-capable engine (`esmfold2`, `esmfold2_fast`, `af3`, `protenix`,
 `openfold3`, `chai1`, `boltz`, and `rf3`) overlays the specification onto the
-pair FASTA. Protein chains are matched by exact sequence (or unique >=4-aa
-subsequence for `--refold_target_fasta` extensions; identical-sequence copies
-remain indistinguishable by sequence alone), unmatched chains are reported, and
-non-polymer and nucleic-acid entities take the chain IDs after the FASTA records
+pair FASTA using target/binder chain roles and author-to-spec chain-ID mapping.
+Protein chains are matched by exact sequence (or unique >=4-aa subsequence for
+`--refold_target_fasta` extensions); unmatched required target protein chains or
+role-eligible identical-sequence copies with different PTMs/bonds fail fast,
+and non-polymer and nucleic-acid entities take the chain IDs after the FASTA records
 along with their bonds and modifications. Because the spec is extracted from a
 single representative design structure, any PTMs or covalent bonds on binder
 chains fail strict validation unless `--refold_drop_unsupported_entities` is set
@@ -307,7 +309,9 @@ evaluating multiple target variants requires separate pipeline executions with
 distinct `--outdir` locations.
 
 The pipeline verifies that the target sequence from the design structures appears as
-a subsequence within the provided FASTA. If not found, a warning is logged.
+a subsequence within the provided FASTA. If not found, `prepare_inputs` logs a
+warning (and spec-backed engine input builders subsequently fail if a required
+target protein chain in the spec does not match).
 
 ### Target structures and MSAs
 

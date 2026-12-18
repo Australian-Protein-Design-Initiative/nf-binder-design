@@ -71,7 +71,7 @@ def _get_cif_entity_protein_sequences(
     seq_ent_ids = _as_cif_list(data.get("_entity_poly_seq.entity_id"))
     seq_nums = _as_cif_list(data.get("_entity_poly_seq.num"))
     seq_mons = _as_cif_list(data.get("_entity_poly_seq.mon_id"))
-    if not (ent_ids and ent_types and ent_strands and seq_ent_ids and seq_nums and seq_mons):
+    if not (ent_ids and ent_types and seq_ent_ids and seq_nums and seq_mons):
         return {}
 
     per_entity: Dict[str, tuple[str, set]] = {}
@@ -107,20 +107,25 @@ def _get_cif_entity_protein_sequences(
 
     sequences: Dict[str, str] = {}
     wanted = set(chain_ids) if chain_ids else None
-    for eid, etype, raw_strands in zip(ent_ids, ent_types, ent_strands):
+    for idx, (eid, etype) in enumerate(zip(ent_ids, ent_types)):
         if not etype.lower().startswith("polypeptide"):
             continue
         seq_info = per_entity.get(eid)
         if not seq_info:
             continue
         seq, substituted = seq_info
-        strands = [
-            s.strip()
-            for s in raw_strands.split(",")
-            if s.strip() and s.strip() not in ("?", ".")
-        ]
-        if not strands:
-            strands = entity_to_auth_chains.get(eid, [])
+        raw_strands = ent_strands[idx] if idx < len(ent_strands) else ""
+        tokens = [s.strip() for s in raw_strands.split(",") if s.strip()]
+        has_placeholder = not tokens or any(t in ("?", ".") for t in tokens)
+        explicit = [t for t in tokens if t not in ("?", ".")]
+        if has_placeholder:
+            recovered = entity_to_auth_chains.get(eid, [])
+            strands = list(explicit)
+            for cid in recovered:
+                if cid not in strands:
+                    strands.append(cid)
+        else:
+            strands = explicit
         if not strands:
             logging.warning(
                 "%s: _entity_poly.pdbx_strand_id missing/placeholder (%r) for entity %s and "
@@ -136,6 +141,12 @@ def _get_cif_entity_protein_sequences(
             _warn_substituted_residues(cid, substituted)
             sequences[cid] = seq
     return sequences
+
+
+def _is_aa_subsequence(obs: str, full: str) -> bool:
+    """True when observed sequence appears in order inside full entity sequence (`X` wildcard)."""
+    it = iter(full.upper())
+    return all(any(fc == oc or "X" in (oc, fc) for fc in it) for oc in obs.upper())
 
 
 def get_chain_sequences(
@@ -160,10 +171,9 @@ def get_chain_sequences(
     is_gzip = lower.endswith('.gz')
     is_cif = (lower[:-3] if is_gzip else lower).endswith(('.cif', '.mmcif'))
 
+    entity_seqs: Dict[str, str] = {}
     if prefer_entity_seq and is_cif:
         entity_seqs = _get_cif_entity_protein_sequences(pdb_file, chain_ids)
-        if entity_seqs:
-            return entity_seqs
 
     if is_cif:
         parser = MMCIFParser(QUIET=True)
@@ -182,11 +192,13 @@ def get_chain_sequences(
     # would otherwise overwrite chains with later models).
     first_model = next(iter(structure), None)
     if first_model is None:
-        return sequences
+        return entity_seqs or sequences
+    all_model_chains = set()
     for chain in first_model.get_chains():
         chain_id = chain.id.strip()
         if not chain_id:
             continue
+        all_model_chains.add(chain_id)
             
         # Skip if specific chains requested and this one isn't in the list
         if chain_ids and chain_id not in chain_ids:
@@ -218,6 +230,27 @@ def get_chain_sequences(
 
         if sequence:
             sequences[chain_id] = sequence
+
+    if entity_seqs:
+        reconciled: Dict[str, str] = {}
+        for cid, eseq in entity_seqs.items():
+            cseq = sequences.get(cid)
+            if cseq is not None:
+                if _is_aa_subsequence(cseq, eseq):
+                    reconciled[cid] = eseq
+                else:
+                    logging.warning(
+                        "%s: chain %s observed coordinates (%d aa) do not match _entity_poly_seq "
+                        "(%d aa); using coordinate sequence",
+                        pdb_file, cid, len(cseq), len(eseq),
+                    )
+                    reconciled[cid] = cseq
+            elif cid not in all_model_chains:
+                reconciled[cid] = eseq
+        for cid, cseq in sequences.items():
+            if cid not in reconciled:
+                reconciled[cid] = cseq
+        return reconciled
 
     return sequences
 

@@ -55,7 +55,7 @@ include { REFOLD_SAMPLE_SCORES } from '../../modules/local/refold/refold_sample_
 include { foldNamingTaskSamples } from '../../modules/local/fold/common/fold_naming'
 
 include { foldParams } from '../../modules/local/fold/common/fold_params'
-include { foldSpecEngines } from '../../modules/local/fold/common/fold_spec_entities'
+include { foldSpecEngines; foldSpecMapChains } from '../../modules/local/fold/common/fold_spec_entities'
 
 // The FOLD_PREDICT engines that read REFOLD_SPEC's folding spec, and so fold the
 // target's non-polymer entities and DNA/RNA chains (and bonds for engines that take them).
@@ -165,6 +165,9 @@ workflow REFOLD {
     ch_fold_spec = REFOLD_SPEC.out.spec
         .ifEmpty(file("${projectDir}/assets/dummy_files/no_fold_spec.json"))
         .first()
+    ch_spec_chain_map = REFOLD_SPEC.out.chain_map
+        .ifEmpty(file("${projectDir}/assets/dummy_files/no_fold_spec.json"))
+        .first()
 
     REFOLD_PREPARE_INPUTS(
         ch_refold_inputs.map { structures, _ids -> structures },
@@ -199,13 +202,14 @@ workflow REFOLD {
         // records would arrive as one argument per record instead of one list.
         .map { records -> [records] }
         .combine(REFOLD_PREPARE_INPUTS.out.targets)
-        .map { records, fasta ->
+        .combine(ch_spec_chain_map)
+        .map { records, fasta, chain_map_file ->
             [
                 [
                     id: params.refold_target_id,
                     seqs: records.collect { r -> r[1] },
                     chain_names: records.collect { r -> r[0] },
-                    spec_binder_chains: binder_chains,
+                    spec_binder_chains: foldSpecMapChains(chain_map_file, binder_chains),
                     // The co-folded complexes go in their own predictions/ subdir,
                     // keeping them apart from the binder folded on its own below.
                     fold_predictions_subdir: 'complex',

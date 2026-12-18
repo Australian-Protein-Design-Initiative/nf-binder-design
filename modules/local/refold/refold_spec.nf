@@ -42,10 +42,11 @@ process REFOLD_SPEC {
     path "${prefix}_spec_bonds.json", emit: bond_report
     path "${prefix}_spec_drops.json", emit: drop_report
     path "${prefix}_spec_bond_check.json", emit: bond_check
+    path "${prefix}_spec_chain_map.json", emit: chain_map
 
     script:
     def has_bonds_src = bonds_from.name != 'no_refold_bonds.cif'
-    def strip_arg = strip_binder_chains ? "--strip-binder-chemistry '${strip_binder_chains}'" : ''
+    def strip_arg = strip_binder_chains ? "--strip-binder-chemistry '${strip_binder_chains}' --chain-map ${prefix}_spec_chain_map.json" : ''
     // fail, not warn-drop: an engine-specific drop here would put the silent degradation
     // back in, one layer down. af3 is the output dialect because it is the only one that
     // expresses multi-CCD entities and bonds together; converting to an engine's own
@@ -53,7 +54,7 @@ process REFOLD_SPEC {
     """
     set -euo pipefail
 
-    python3 ${projectDir}/bin/refold/normalize_spec_cif.py '${design}' _spec_input.cif
+    python3 ${projectDir}/bin/refold/normalize_spec_cif.py '${design}' _spec_input.cif --chain-map-out ${prefix}_spec_chain_map.json
 
     bonds_args=()
     if [[ "${has_bonds_src}" == "true" ]]; then

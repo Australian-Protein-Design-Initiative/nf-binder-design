@@ -178,3 +178,107 @@ def test_complex_structures_matches_7zkm_full_entity_lengths(tmp_path: Path) -> 
     t_seq = "".join(line.strip() for line in targets_out.read_text().splitlines() if not line.startswith(">"))
     assert len(b_seq) == 36
     assert len(t_seq) == 259
+
+
+def test_prefer_entity_seq_handles_partial_absent_and_corrupted_entity_metadata(tmp_path: Path) -> None:
+    # 1. Partial strand field (A,?) recovers B without dropping it or using placeholder.
+    partial_cif = tmp_path / "partial.cif"
+    partial_cif.write_text(
+        "data_test\n"
+        "_entry.id test\n"
+        "loop_\n"
+        "_entity_poly.entity_id\n"
+        "_entity_poly.type\n"
+        "_entity_poly.pdbx_strand_id\n"
+        "1 'polypeptide(L)' A,?\n"
+        "loop_\n"
+        "_entity_poly_seq.entity_id\n"
+        "_entity_poly_seq.num\n"
+        "_entity_poly_seq.mon_id\n"
+        "1 1 GLY\n"
+        "1 2 ALA\n"
+        "1 3 VAL\n"
+        "loop_\n"
+        "_atom_site.group_PDB\n"
+        "_atom_site.id\n"
+        "_atom_site.type_symbol\n"
+        "_atom_site.label_atom_id\n"
+        "_atom_site.label_alt_id\n"
+        "_atom_site.label_comp_id\n"
+        "_atom_site.label_asym_id\n"
+        "_atom_site.label_entity_id\n"
+        "_atom_site.label_seq_id\n"
+        "_atom_site.pdbx_PDB_ins_code\n"
+        "_atom_site.Cartn_x\n"
+        "_atom_site.Cartn_y\n"
+        "_atom_site.Cartn_z\n"
+        "_atom_site.occupancy\n"
+        "_atom_site.B_iso_or_equiv\n"
+        "_atom_site.auth_seq_id\n"
+        "_atom_site.auth_asym_id\n"
+        "_atom_site.pdbx_PDB_model_num\n"
+        "ATOM 1 C CA . ALA A 1 2 ? 0.0 0.0 0.0 1.0 20.0 2 A 1\n"
+        "ATOM 2 C CA . VAL B 1 3 ? 5.0 0.0 0.0 1.0 20.0 3 B 1\n"
+    )
+    assert p2f.get_chain_sequences(str(partial_cif), prefer_entity_seq=True) == {"A": "GAV", "B": "GAV"}
+
+    # 2. Absent _entity_poly.pdbx_strand_id column recovers chains via _atom_site with full entity_poly_seq.
+    absent_cif = tmp_path / "absent_strand.cif"
+    absent_cif.write_text(
+        partial_cif.read_text()
+        .replace("_entity_poly.pdbx_strand_id\n", "")
+        .replace("1 'polypeptide(L)' A,?\n", "1 'polypeptide(L)'\n")
+    )
+    assert p2f.get_chain_sequences(str(absent_cif), prefer_entity_seq=True) == {"A": "GAV", "B": "GAV"}
+
+    # 3. Corrupted RFD4-like _entity_poly grouping binder+target or DNA uses observed protein sequences cleanly.
+    corrupt_cif = tmp_path / "corrupt_rfd4.cif"
+    corrupt_cif.write_text(
+        "data_rfd4\n"
+        "_entry.id rfd4\n"
+        "loop_\n"
+        "_entity_poly.entity_id\n"
+        "_entity_poly.type\n"
+        "_entity_poly.pdbx_strand_id\n"
+        "0 'polypeptide(L)' B,C\n"
+        "1 'polypeptide(L)' A,D\n"
+        "loop_\n"
+        "_entity_poly_seq.entity_id\n"
+        "_entity_poly_seq.num\n"
+        "_entity_poly_seq.mon_id\n"
+        "0 1 SER\n"
+        "0 2 GLU\n"
+        "1 1 MET\n"
+        "1 2 ALA\n"
+        "loop_\n"
+        "_atom_site.group_PDB\n"
+        "_atom_site.id\n"
+        "_atom_site.type_symbol\n"
+        "_atom_site.label_atom_id\n"
+        "_atom_site.label_alt_id\n"
+        "_atom_site.label_comp_id\n"
+        "_atom_site.label_asym_id\n"
+        "_atom_site.label_entity_id\n"
+        "_atom_site.label_seq_id\n"
+        "_atom_site.pdbx_PDB_ins_code\n"
+        "_atom_site.Cartn_x\n"
+        "_atom_site.Cartn_y\n"
+        "_atom_site.Cartn_z\n"
+        "_atom_site.occupancy\n"
+        "_atom_site.B_iso_or_equiv\n"
+        "_atom_site.auth_seq_id\n"
+        "_atom_site.auth_asym_id\n"
+        "_atom_site.pdbx_PDB_model_num\n"
+        "ATOM 1 C CA . SER B 0 1 ? 0.0 0.0 0.0 1.0 20.0 1 B 1\n"
+        "ATOM 2 C CA . GLU B 0 2 ? 3.8 0.0 0.0 1.0 20.0 2 B 1\n"
+        "ATOM 3 C CA . TRP C 0 1 ? 8.0 0.0 0.0 1.0 20.0 1 C 1\n"
+        "ATOM 4 C CA . TYR C 0 2 ? 11.8 0.0 0.0 1.0 20.0 2 C 1\n"
+        "ATOM 5 C CA . MET A 1 1 ? 15.0 0.0 0.0 1.0 20.0 1 A 1\n"
+        "ATOM 6 C CA . ALA A 1 2 ? 18.8 0.0 0.0 1.0 20.0 2 A 1\n"
+        "ATOM 7 C C1' . DA D 1 1 ? 22.0 0.0 0.0 1.0 20.0 1 D 1\n"
+    )
+    assert p2f.get_chain_sequences(str(corrupt_cif), prefer_entity_seq=True) == {
+        "B": "SE",
+        "C": "WY",
+        "A": "MA",
+    }

@@ -171,12 +171,43 @@ def normalize_spec_cif(in_path: Path, out_path: Path) -> bool:
     return True
 
 
+def extract_auth_to_label_chain_map(cif_path: Path) -> dict[str, str]:
+    """Map polymer `auth_asym_id` -> `label_asym_id` (subchain ID) in model 0."""
+    st = gemmi.read_structure(str(cif_path))
+    if len(st) == 0:
+        return {}
+    peptide_types = {gemmi.PolymerType.PeptideL, gemmi.PolymerType.PeptideD}
+    mapping: dict[str, str] = {}
+    for chain in st[0]:
+        poly_subs = [
+            sc for sc in chain.subchains()
+            if sc.check_polymer_type() != gemmi.PolymerType.Unknown
+        ]
+        if not poly_subs:
+            continue
+        peptide_subs = [sc for sc in poly_subs if sc.check_polymer_type() in peptide_types]
+        chosen = peptide_subs[0] if peptide_subs else poly_subs[0]
+        mapping[chain.name] = chosen.subchain_id()
+    return mapping
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Normalize mmCIF entity metadata for pxm gen-input.")
     parser.add_argument("input_cif", type=Path, help="Input structure in mmCIF format.")
     parser.add_argument("output_cif", type=Path, help="Output normalized mmCIF path.")
+    parser.add_argument(
+        "--chain-map-out",
+        type=Path,
+        default=None,
+        help="Optional JSON output mapping polymer author chain IDs to normalized label_asym_id.",
+    )
     args = parser.parse_args()
     normalize_spec_cif(args.input_cif, args.output_cif)
+    if args.chain_map_out is not None:
+        import json
+
+        chain_map = extract_auth_to_label_chain_map(args.output_cif)
+        args.chain_map_out.write_text(json.dumps(chain_map, indent=2) + "\n")
 
 
 if __name__ == "__main__":

@@ -34,6 +34,8 @@ class Verify1LatE2E(unittest.TestCase):
     outdir: Path
     method: str
     engines: List[str]
+    min_designs: int = 2
+    min_samples: int = 1
 
     def _method_dir(self) -> Path:
         return self.outdir / self.method
@@ -134,7 +136,14 @@ class Verify1LatE2E(unittest.TestCase):
 
     def test_score_tables(self) -> None:
         refold_dir = self._method_dir() / "refold"
-        assert_refold_sample_identity(self, refold_dir, self.engines, complex_binder_chains=("C", "D"))
+        assert_refold_sample_identity(
+            self,
+            refold_dir,
+            self.engines,
+            complex_binder_chains=("C", "D"),
+            min_designs=self.min_designs,
+            min_samples_per_design=self.min_samples,
+        )
 
         sel_rows = load_tsv(refold_dir / "refold_selection.tsv")
         selected_ids = {r["design_id"] for r in sel_rows if r.get("refold_selection") == "selected"}
@@ -201,11 +210,15 @@ def main() -> None:
         default="esmfold2,esmfold2_fast,af3,protenix,openfold3",
         help="Comma-separated refold engines expected in predictions and scores.",
     )
+    parser.add_argument("--min-designs", type=int, default=2, help="Minimum selected designs expected.")
+    parser.add_argument("--min-samples", type=int, default=1, help="Minimum samples per design per engine.")
     args = parser.parse_args()
 
     Verify1LatE2E.outdir = args.outdir
     Verify1LatE2E.method = args.method
     Verify1LatE2E.engines = [e.strip() for e in args.engines.split(",") if e.strip()]
+    Verify1LatE2E.min_designs = args.min_designs
+    Verify1LatE2E.min_samples = args.min_samples
 
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(Verify1LatE2E)
     result = unittest.TextTestRunner(verbosity=2).run(suite)

@@ -751,3 +751,148 @@ def test_strip_binder_chemistry_strips_detached_multisugar_glycans_and_keeps_tar
     assert report["errors"] == []
     assert any("ok" in n for n in report["notes"])
     assert any("E" in s for s in report.get("stripped", []))
+
+
+def test_exact_match_with_ptm_and_supersequence_is_accepted_and_roles_silence_warning(caplog):
+    import logging
+
+    mod = _load()
+    # SSSS + TPO@2 exact-matched alongside GSSSSG must NOT raise false ambiguity.
+    spec = {
+        "sequences": [
+            {"protein": {"id": "A", "sequence": "SSSS", "modifications": [{"ptmType": "TPO", "ptmPosition": 2}]}},
+            {"protein": {"id": "B", "sequence": "GSSSSG"}},
+        ]
+    }
+    ov = mod.build_overlay(spec, ["SSSS", "GSSSSG"])
+    assert ov.chain_map == {"A": "A", "B": "B"}
+    assert ov.modifications == {"A": [(2, "TPO")]}
+
+    # When chain roles disambiguate identical target and binder sequences, no spec-order warning logs.
+    shared = "MKNYTFRCLQMSSFANRCLQM"
+    role_spec = {
+        "sequences": [
+            {"protein": {"id": "A", "sequence": shared, "modifications": [{"ptmType": "SEP", "ptmPosition": 3}]}},
+            {"protein": {"id": "B", "sequence": shared}},
+        ]
+    }
+    with caplog.at_level(logging.WARNING):
+        ov_role = mod.build_overlay(
+            role_spec, [shared, shared], n_target_chains=1, spec_binder_chains=["B"]
+        )
+    assert ov_role.modifications == {"A": [(3, "SEP")]}
+    assert not any("decided by spec order" in rec.message for rec in caplog.records)
+
+
+def test_author_to_label_chain_map_handles_7zkm_1fzj_and_collision(tmp_path):
+    pytest.importorskip("gemmi")
+    import json
+
+    repo = Path(__file__).resolve().parents[2]
+    norm_spec = importlib.util.spec_from_file_location(
+        "normalize_spec_cif", repo / "bin" / "refold" / "normalize_spec_cif.py"
+    )
+    norm_mod = importlib.util.module_from_spec(norm_spec)
+    norm_spec.loader.exec_module(norm_mod)
+
+    cmap_7zkm = norm_mod.extract_auth_to_label_chain_map(repo / "tests" / "e2e" / "pdb_traps" / "7ZKM.cif.gz")
+    assert cmap_7zkm["L"] == "A"
+    assert cmap_7zkm["H"] == "B"
+
+    cmap_1fzj = norm_mod.extract_auth_to_label_chain_map(repo / "tests" / "e2e" / "pdb_traps" / "1FZJ.cif.gz")
+    assert cmap_1fzj["A"] == "A"
+    assert cmap_1fzj["B"] == "B"
+    assert cmap_1fzj["P"] == "C"
+
+    # Author/label collision: author A -> label B (binder), author B -> label A (target with PTM).
+    cif_path = tmp_path / "collision.cif"
+    cif_path.write_text(
+        "data_col\n"
+        "_entry.id col\n"
+        "loop_\n"
+        "_entity.id\n"
+        "_entity.type\n"
+        "1 polymer\n"
+        "2 polymer\n"
+        "loop_\n"
+        "_entity_poly.entity_id\n"
+        "_entity_poly.type\n"
+        "_entity_poly.pdbx_strand_id\n"
+        "1 'polypeptide(L)' B\n"
+        "2 'polypeptide(L)' A\n"
+        "loop_\n"
+        "_entity_poly_seq.entity_id\n"
+        "_entity_poly_seq.num\n"
+        "_entity_poly_seq.mon_id\n"
+        "1 1 MET\n"
+        "1 2 SEP\n"
+        "1 3 ALA\n"
+        "2 1 GLY\n"
+        "2 2 VAL\n"
+        "2 3 LEU\n"
+        "loop_\n"
+        "_atom_site.group_PDB\n"
+        "_atom_site.id\n"
+        "_atom_site.type_symbol\n"
+        "_atom_site.label_atom_id\n"
+        "_atom_site.label_alt_id\n"
+        "_atom_site.label_comp_id\n"
+        "_atom_site.label_asym_id\n"
+        "_atom_site.label_entity_id\n"
+        "_atom_site.label_seq_id\n"
+        "_atom_site.pdbx_PDB_ins_code\n"
+        "_atom_site.Cartn_x\n"
+        "_atom_site.Cartn_y\n"
+        "_atom_site.Cartn_z\n"
+        "_atom_site.occupancy\n"
+        "_atom_site.B_iso_or_equiv\n"
+        "_atom_site.auth_seq_id\n"
+        "_atom_site.auth_asym_id\n"
+        "_atom_site.pdbx_PDB_model_num\n"
+        "ATOM 1 C CA . MET B 1 1 ? 0.0 0.0 0.0 1.0 20.0 1 B 1\n"
+        "ATOM 2 C CA . SEP B 1 2 ? 3.8 0.0 0.0 1.0 20.0 2 B 1\n"
+        "ATOM 3 C CA . ALA B 1 3 ? 7.6 0.0 0.0 1.0 20.0 3 B 1\n"
+        "ATOM 4 C CA . GLY A 2 1 ? 20.0 0.0 0.0 1.0 20.0 1 A 1\n"
+        "ATOM 5 C CA . VAL A 2 2 ? 23.8 0.0 0.0 1.0 20.0 2 A 1\n"
+        "ATOM 6 C CA . LEU A 2 3 ? 27.6 0.0 0.0 1.0 20.0 3 A 1\n"
+    )
+    # Verify asymmetric auth/label (target B->A with SEP, binder A->B) collision mapping:
+    collision_cif = tmp_path / "collision2.cif"
+    collision_cif.write_text(
+        cif_path.read_text()
+        .replace("MET B 1 1", "MET A 1 1")
+        .replace("SEP B 1 2", "SEP A 1 2")
+        .replace("ALA B 1 3", "ALA A 1 3")
+        .replace("GLY A 2 1", "GLY B 2 1")
+        .replace("VAL A 2 2", "VAL B 2 2")
+        .replace("LEU A 2 3", "LEU B 2 3")
+    )
+    out_col = tmp_path / "col_norm.cif"
+    norm_mod.normalize_spec_cif(collision_cif, out_col)
+    col_map = norm_mod.extract_auth_to_label_chain_map(out_col)
+    assert col_map["B"] == "A"
+    assert col_map["A"] == "B"
+
+    make_af3 = _load_bin_fold("make_af3_input")
+    pair_fa = tmp_path / "pair.fasta"
+    pair_fa.write_text(">target\nMSA\n>binder\nQQQ\n")
+    # Spec has label_asym_id A (target MSA with SEP) and B (binder GVL).
+    spec_file = tmp_path / "spec.json"
+    spec_file.write_text(json.dumps({
+        "sequences": [
+            {"protein": {"id": "A", "sequence": "MXA", "modifications": [{"ptmType": "SEP", "ptmPosition": 2}]}},
+            {"protein": {"id": "B", "sequence": "GVL"}},
+        ]
+    }))
+    # Using raw author binder "A" without mapping falsely blames target spec chain "B"? No, it marks "A" as binder and "B" as unmatched target!
+    with pytest.raises(ValueError, match="did not match any protein chain"):
+        make_af3.make_af3_input(
+            pair_fa, "col", tmp_path, seed=1, spec_path=spec_file,
+            n_target_chains=1, spec_binder_chains=["A"],
+        )
+    # Using col_map["A"] == "B" cleanly matches target spec A -> MSA with SEP!
+    af3_ok = make_af3.make_af3_input(
+        pair_fa, "col", tmp_path, seed=1, spec_path=spec_file,
+        n_target_chains=1, spec_binder_chains=[col_map["A"]],
+    )
+    assert af3_ok["sequences"][0]["protein"]["modifications"] == [{"ptmType": "SEP", "ptmPosition": 2}]

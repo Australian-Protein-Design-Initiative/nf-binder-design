@@ -50,3 +50,18 @@ def foldSpecRoleArgs(Map meta) {
     def binderCsv = ((meta.spec_binder_chains ?: []) as List).join(',')
     return "--n-target-chains ${nTarget} --spec-binder-chains '${binderCsv}'"
 }
+
+// Translate author chain IDs (e.g. from --binder_chains) to spec label_asym_id values.
+def foldSpecMapChains(chain_map_file, List author_chains) {
+    if (!author_chains || !chain_map_file || chain_map_file.name == 'no_fold_spec.json') {
+        return author_chains.collect { c -> c.toString() }
+    }
+    def raw = new groovy.json.JsonSlurper().parseText(chain_map_file.text)
+    if (!(raw instanceof Map)) {
+        return author_chains.collect { c -> c.toString() }
+    }
+    return author_chains.collect { c ->
+        def key = c.toString()
+        raw.containsKey(key) ? raw[key].toString() : key
+    }
+}

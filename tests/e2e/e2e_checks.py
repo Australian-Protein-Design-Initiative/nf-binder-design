@@ -317,11 +317,17 @@ def assert_refold_sample_identity(
     refold_dir: Path,
     engines: Sequence[str],
     complex_binder_chains: Sequence[str],
+    min_designs: int = 1,
+    min_samples_per_design: int = 1,
 ) -> None:
     """Assert selected designs match sample_scores rows, paths, and predicted binder sequences."""
     sel_rows = load_tsv(refold_dir / "refold_selection.tsv")
     selected_ids = {r["design_id"] for r in sel_rows if r.get("refold_selection") == "selected"}
-    testcase.assertTrue(selected_ids, sel_rows)
+    testcase.assertGreaterEqual(
+        len(selected_ids),
+        min_designs,
+        f"Expected at least {min_designs} selected design(s), got {sorted(selected_ids)}",
+    )
 
     binder_fasta_dir = refold_dir / "input" / "binder_fastas"
     binder_fastas = sorted(binder_fasta_dir.glob("*.fasta"))
@@ -343,8 +349,10 @@ def assert_refold_sample_identity(
             selected_ids,
             f"{engine}: sample_scores IDs != selected_ids",
         )
+        counts_by_id: Dict[str, int] = {}
         for row in engine_rows:
             did = row["id"]
+            counts_by_id[did] = counts_by_id.get(did, 0) + 1
             batch = row.get("batch", "")
             model = row.get("model", "")
             testcase.assertTrue(batch and model and row.get("seed"), row)
@@ -357,11 +365,21 @@ def assert_refold_sample_identity(
             testcase.assertTrue(pred_rel.startswith("complex/"), row)
             testcase.assertIn(did, pred_rel, row)
             cif_path = refold_dir / "predictions" / pred_rel
+            testcase.assertTrue(
+                bool(filter_engine_cifs([cif_path], engine)),
+                f"{engine}: prediction path {pred_rel} does not match engine prefix",
+            )
             testcase.assertTrue(cif_path.exists(), f"Missing {pred_rel}")
             observed_binder = [chain_sequence(cif_path, ch) for ch in complex_binder_chains]
             testcase.assertEqual(observed_binder, binder_seqs_by_id[did], f"{pred_rel}: {did}")
             if "sequence" in row and row["sequence"]:
                 testcase.assertEqual(row["sequence"], "".join(binder_seqs_by_id[did]), row)
+        for did in selected_ids:
+            testcase.assertGreaterEqual(
+                counts_by_id.get(did, 0),
+                min_samples_per_design,
+                f"{engine} design {did}: expected >= {min_samples_per_design} sample(s)",
+            )
 
     monomer_dir = refold_dir / "predictions" / "monomer"
     monomer_cifs = sorted(monomer_dir.glob("*.cif"))
@@ -370,11 +388,17 @@ def assert_refold_sample_identity(
     for engine in engines:
         eng_mono = filter_engine_cifs(monomer_cifs, engine)
         testcase.assertTrue(eng_mono, f"Missing predicted monomer CIFs for {engine}")
-        seen_mono_ids = set()
+        mono_counts: Dict[str, int] = {}
         for cif_path in eng_mono:
             did = _match_design_id(cif_path.name, selected_list, engine)
             testcase.assertIsNotNone(did, f"{cif_path.name} matched no selected design {selected_list}")
-            seen_mono_ids.add(did)
+            mono_counts[did] = mono_counts.get(did, 0) + 1
             observed_mono = [chain_sequence(cif_path, ch) for ch in mono_chains]
             testcase.assertEqual(observed_mono, binder_seqs_by_id[did], f"{cif_path.name}: {did}")
-        testcase.assertEqual(seen_mono_ids, selected_ids, f"{engine} monomer designs mismatch")
+        testcase.assertEqual(set(mono_counts), selected_ids, f"{engine} monomer designs mismatch")
+        for did in selected_ids:
+            testcase.assertGreaterEqual(
+                mono_counts.get(did, 0),
+                min_samples_per_design,
+                f"{engine} monomer {did}: expected >= {min_samples_per_design} sample(s)",
+            )

@@ -326,6 +326,12 @@ def main() -> int:
         help="Comma-separated binder chain IDs whose PTMs/bonds should be stripped from the shared refold spec",
     )
     parser.add_argument(
+        "--chain-map",
+        type=Path,
+        default=None,
+        help="Optional JSON mapping author chain IDs to spec label_asym_id for --strip-binder-chemistry",
+    )
+    parser.add_argument(
         "--on-unsupported",
         choices=("error", "drop"),
         default="error",
@@ -364,7 +370,12 @@ def main() -> int:
         return 1
     log.info("%s: %d bond endpoint(s) checked, all chemically possible", args.spec.name, len(notes))
 
-    binder_set = {c.strip() for c in args.strip_binder_chemistry.split(",") if c.strip()}
+    raw_binders = [c.strip() for c in args.strip_binder_chemistry.split(",") if c.strip()]
+    if raw_binders and args.chain_map is not None and args.chain_map.exists():
+        cmap = json.loads(args.chain_map.read_text())
+        if isinstance(cmap, dict):
+            raw_binders = [str(cmap.get(c, c)) for c in raw_binders]
+    binder_set = set(raw_binders)
     if binder_set:
         binder_reasons = _process_binder_chemistry(spec, binder_set, apply=False)
         if binder_reasons:
