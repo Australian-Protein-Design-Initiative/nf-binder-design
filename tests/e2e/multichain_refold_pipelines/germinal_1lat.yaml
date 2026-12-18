@@ -53,10 +53,10 @@ inter_contact_number: 2
 framework_contact_loss: true
 framework_contact_offset: 1
 
-# Hallucination settings (shortened + permissive for fast E2E smoke test)
-logits_steps: 30
-softmax_steps: 15
-search_steps: 5
+# Hallucination settings (matched to pdl1_vhh.yaml schedule to avoid CA clashes)
+logits_steps: 60
+softmax_steps: 35
+search_steps: 10
 search_mutation_rate: 0.05
 plddt_threshold: 0.0
 i_ptm_threshold: 0.0

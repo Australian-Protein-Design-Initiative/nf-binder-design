@@ -38,7 +38,8 @@ extra_args=(
   --slurm_account "${SLURM_ACCOUNT}"
   --method fold
   --input "${INPUT_CIF}"
-  --single_sequence true
+  --msa_method mmseqs2_colabfold
+  --use_remote_server true
   --outdir "${OUTDIR}"
   --methods "${METHODS}"
   --drop_unsupported_entities
