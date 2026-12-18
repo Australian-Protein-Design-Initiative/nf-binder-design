@@ -17,6 +17,7 @@ from typing import List
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from e2e_checks import (
     ENGINES_WITH_IPTM_BINDER,
+    assert_chain_entity_classes,
     chain_summary,
     check_spec_dir,
     closest_atom_distance,
@@ -93,12 +94,16 @@ class Verify6XngGlycoE2E(unittest.TestCase):
                 self.assertTrue(70 <= summary["D"][0] <= 110, cif_path.name)
                 if engine in ("af2", "af2_mono"):
                     self.assertEqual(len(summary), 4, f"{cif_path.name}: {summary}")
+                    assert_chain_entity_classes(self, cif_path, engine, protein_chains=("A", "B", "C", "D"))
                     continue
                 if engine == "openfold3":
                     self.assertEqual(len(summary), 5, f"{cif_path.name}: {summary}")
                     lig_chains = [cid for cid in summary if cid not in ("A", "B", "C", "D")]
-                    self.assertEqual(len(lig_chains), 1, f"{cif_path.name}: {summary}")
-                    self.assertEqual(summary[lig_chains[0]][1], ["V8P"], cif_path.name)
+                    self.assertEqual(lig_chains, ["H"], f"{cif_path.name}: {summary}")
+                    self.assertEqual(summary["H"][1], ["V8P"], cif_path.name)
+                    assert_chain_entity_classes(
+                        self, cif_path, engine, protein_chains=("A", "B", "C", "D"), nonpolymer_chains=("H",)
+                    )
                     for _, rnames in summary.values():
                         self.assertNotIn("NAG", rnames, cif_path.name)
                         self.assertNotIn("BMA", rnames, cif_path.name)
@@ -120,10 +125,19 @@ class Verify6XngGlycoE2E(unittest.TestCase):
                     self.assertEqual(n_intra, 4, f"{cif_path.name} RF3 expected 4 intra-glycan O4-C1 bonds, got {n_intra}")
                     continue
 
+                self.assertEqual(set(summary), set("ABCDEFGH"), cif_path.name)
                 self.assertEqual(summary["E"][1], ["NAG", "NAG"], cif_path.name)
                 self.assertEqual(summary["F"][1], ["NAG", "NAG"], cif_path.name)
                 self.assertEqual(summary["G"][1], ["NAG", "NAG", "BMA"], cif_path.name)
                 self.assertEqual(summary["H"][1], ["V8P"], cif_path.name)
+                assert_chain_entity_classes(
+                    self,
+                    cif_path,
+                    engine,
+                    protein_chains=("A", "B", "C", "D"),
+                    branched_chains=("E", "F", "G"),
+                    nonpolymer_chains=("H",),
+                )
 
                 for gly_chain, asn_num in (("E", 15), ("F", 37), ("G", 160)):
                     dist = closest_atom_distance(

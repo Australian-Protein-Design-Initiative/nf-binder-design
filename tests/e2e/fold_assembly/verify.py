@@ -18,6 +18,7 @@ from typing import List
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from e2e_checks import (
     ENGINES_WITH_IPTM_BINDER,
+    assert_chain_entity_classes,
     chain_summary,
     closest_atom_distance,
     closest_atom_distance_any_chain,
@@ -71,11 +72,16 @@ class VerifyFoldAssemblyE2E(unittest.TestCase):
 
                 if engine in ("af2", "af2_mono"):
                     self.assertEqual(len(summary), n_prot, f"{cif_path.name}: {summary}")
+                    assert_chain_entity_classes(self, cif_path, engine, protein_chains=prot_chains)
                     continue
                 if engine == "openfold3":
                     self.assertEqual(len(summary), n_prot + 1, f"{cif_path.name}: {summary}")
                     lig_chains = [c for c in summary if c not in prot_chains]
-                    self.assertEqual(summary[lig_chains[0]][1], ["V8P"], cif_path.name)
+                    self.assertEqual(lig_chains, [v8p_chain], f"{cif_path.name}: {summary}")
+                    self.assertEqual(summary[v8p_chain][1], ["V8P"], cif_path.name)
+                    assert_chain_entity_classes(
+                        self, cif_path, engine, protein_chains=prot_chains, nonpolymer_chains=(v8p_chain,)
+                    )
                     continue
                 if engine == "rf3":
                     all_nonpoly = [r for cid, (_, rnames) in summary.items() if cid not in prot_chains for r in rnames]
@@ -93,10 +99,19 @@ class VerifyFoldAssemblyE2E(unittest.TestCase):
                     self.assertEqual(n_intra, 4, f"{cif_path.name} RF3 intra-glycan count={n_intra}")
                     continue
 
+                self.assertEqual(set(summary), set(prot_chains) | set(gly_chains) | {v8p_chain}, cif_path.name)
                 self.assertEqual(summary[gly_chains[0]][1], ["NAG", "NAG"], cif_path.name)
                 self.assertEqual(summary[gly_chains[1]][1], ["NAG", "NAG"], cif_path.name)
                 self.assertEqual(summary[gly_chains[2]][1], ["NAG", "NAG", "BMA"], cif_path.name)
                 self.assertEqual(summary[v8p_chain][1], ["V8P"], cif_path.name)
+                assert_chain_entity_classes(
+                    self,
+                    cif_path,
+                    engine,
+                    protein_chains=prot_chains,
+                    branched_chains=gly_chains,
+                    nonpolymer_chains=(v8p_chain,),
+                )
                 for gly_chain, asn_num in zip(gly_chains, (15, 37, 160)):
                     dist = closest_atom_distance(
                         cif_path, "A", "ASN", "ND2", gly_chain, "NAG", "C1", resnum1=asn_num

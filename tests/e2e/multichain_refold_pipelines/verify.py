@@ -17,6 +17,7 @@ from typing import List, Tuple
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from e2e_checks import (
     ENGINES_WITH_IPTM_BINDER,
+    assert_chain_entity_classes,
     chain_sequence,
     chain_summary,
     filter_engine_cifs,
@@ -97,18 +98,25 @@ class VerifyMultichainRefoldPipelineE2E(unittest.TestCase):
             self.assertTrue(engine_cifs, f"Missing predicted complex CIFs for {engine}")
             for cif_path in engine_cifs:
                 summary = chain_summary(cif_path)
-                self.assertEqual(len(summary), expected_chains, f"{cif_path.name}: {summary}")
-                seqs = [chain_sequence(cif_path, cid) for cid in summary]
+                expected_ids = ("A", "B", "C") if self.method == "germinal" else ("A", "B")
+                self.assertEqual(set(summary), set(expected_ids), f"{cif_path.name}: {summary}")
+                assert_chain_entity_classes(self, cif_path, engine, protein_chains=expected_ids)
                 if self.method == "bindcraft":
-                    self.assertTrue(any(s.startswith("TQVEQSPQ") and len(s) == 224 for s in seqs), cif_path.name)
-                    self.assertTrue(any(60 <= len(s) <= 85 for s in seqs), f"Expected 60-85 aa binder in {cif_path.name}: {summary}")
+                    seq_a = chain_sequence(cif_path, "A")
+                    seq_b = chain_sequence(cif_path, "B")
+                    self.assertTrue(seq_a.startswith("TQVEQSPQ") and len(seq_a) == 224, cif_path.name)
+                    self.assertTrue(60 <= len(seq_b) <= 85, f"Expected 60-85 aa binder on B in {cif_path.name}: {len(seq_b)}")
                 elif self.method in ("rfd", "rfd_partial"):
-                    self.assertTrue(any(s.startswith("RPCLVCS") and len(s) == 145 for s in seqs), cif_path.name)
+                    seq_a = chain_sequence(cif_path, "A")
+                    seq_b = chain_sequence(cif_path, "B")
+                    self.assertTrue(seq_a.startswith("RPCLVCS") and len(seq_a) == 145, cif_path.name)
                     if self.method == "rfd_partial":
-                        self.assertTrue(any(len(s) == 45 for s in seqs), f"Expected 45-aa binder in {cif_path.name}: {summary}")
+                        self.assertEqual(len(seq_b), 45, f"Expected 45-aa binder on B in {cif_path.name}: {len(seq_b)}")
                 else:
-                    self.assertTrue(any(s.startswith("RPCLVCS") and len(s) == 71 for s in seqs), cif_path.name)
-                    self.assertTrue(any(s.startswith("ARPCLVCS") and len(s) == 74 for s in seqs), cif_path.name)
+                    seq_a = chain_sequence(cif_path, "A")
+                    seq_b = chain_sequence(cif_path, "B")
+                    self.assertTrue(seq_a.startswith("RPCLVCS") and len(seq_a) == 71, cif_path.name)
+                    self.assertTrue(seq_b.startswith("ARPCLVCS") and len(seq_b) == 74, cif_path.name)
 
     def test_predicted_monomer_cifs(self) -> None:
         pred_dir = self._refold_dir() / "predictions" / "monomer"

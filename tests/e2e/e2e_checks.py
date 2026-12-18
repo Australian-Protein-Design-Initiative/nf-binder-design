@@ -151,6 +151,87 @@ def chain_summary(cif_path: Path) -> Dict[str, Tuple[int, List[str]]]:
     }
 
 
+def chain_entity_types(cif_path: Path) -> Dict[str, Tuple[str, str]]:
+    """Return {chain_id: (entity_type, polymer_type)} for model 0 of cif_path.
+
+    Returns `{}` when the structure omits `_entity` tables (e.g. RF3).
+    """
+    st = _read_structure(cif_path)
+    if not st.entities:
+        return {}
+    by_subchain: Dict[str, Tuple[str, str]] = {}
+    for ent in st.entities:
+        etype = ent.entity_type.name
+        ptype = ent.polymer_type.name if ent.entity_type == gemmi.EntityType.Polymer else "-"
+        for sub in ent.subchains:
+            by_subchain[sub] = (etype, ptype)
+    out: Dict[str, Tuple[str, str]] = {}
+    for ch in st[0]:
+        sub_ids = [r.subchain for r in ch if r.subchain]
+        sub = sub_ids[0] if sub_ids else ch.name
+        if sub in by_subchain:
+            out[ch.name] = by_subchain[sub]
+    return out
+
+
+def residue_name_at(cif_path: Path, chain_id: str, resnum: int) -> Optional[str]:
+    """Return residue name at `(chain_id, resnum)` in model 0, or None if missing."""
+    st = _read_structure(cif_path)
+    model = st[0]
+    if chain_id not in [ch.name for ch in model]:
+        return None
+    for res in model[chain_id]:
+        if res.seqid.num == resnum:
+            return res.name
+    return None
+
+
+def assert_chain_entity_classes(
+    testcase,
+    cif_path: Path,
+    engine: str,
+    protein_chains: Sequence[str],
+    dna_chains: Sequence[str] = (),
+    branched_chains: Sequence[str] = (),
+    nonpolymer_chains: Sequence[str] = (),
+) -> None:
+    """Assert expected mmCIF entity_type / polymer_type class labels per engine."""
+    if engine == "rf3":
+        return
+    etypes = chain_entity_types(cif_path)
+    testcase.assertTrue(etypes, f"{cif_path.name} ({engine}): missing _entity records")
+    expected_set = set(protein_chains) | set(dna_chains) | set(branched_chains) | set(nonpolymer_chains)
+    testcase.assertEqual(set(etypes), expected_set, f"{cif_path.name} ({engine}): {etypes}")
+
+    if engine == "openfold3":
+        for c in protein_chains:
+            testcase.assertEqual(etypes[c][0], "Polymer", f"{cif_path.name} {c}: {etypes[c]}")
+        for c in dna_chains:
+            testcase.assertEqual(etypes[c][0], "Polymer", f"{cif_path.name} {c}: {etypes[c]}")
+        for c in nonpolymer_chains:
+            testcase.assertEqual(etypes[c], ("NonPolymer", "-"), f"{cif_path.name} {c}: {etypes[c]}")
+        return
+
+    for c in protein_chains:
+        testcase.assertEqual(etypes[c], ("Polymer", "PeptideL"), f"{cif_path.name} {c}: {etypes[c]}")
+    for c in dna_chains:
+        testcase.assertEqual(etypes[c], ("Polymer", "Dna"), f"{cif_path.name} {c}: {etypes[c]}")
+    for c in nonpolymer_chains:
+        testcase.assertEqual(etypes[c], ("NonPolymer", "-"), f"{cif_path.name} {c}: {etypes[c]}")
+
+    if engine in ("esmfold2", "esmfold2_fast"):
+        for c in branched_chains:
+            testcase.assertEqual(etypes[c], ("NonPolymer", "-"), f"{cif_path.name} {c}: {etypes[c]}")
+    elif engine == "protenix":
+        for c in branched_chains:
+            testcase.assertIn(
+                etypes[c], (("Branched", "-"), ("NonPolymer", "-")), f"{cif_path.name} {c}: {etypes[c]}"
+            )
+    else:
+        for c in branched_chains:
+            testcase.assertEqual(etypes[c], ("Branched", "-"), f"{cif_path.name} {c}: {etypes[c]}")
+
+
 def chain_sequence(cif_path: Path, chain_id: str) -> str:
     """Return the one-letter polymer sequence observed in model 0 for chain_id."""
     st = _read_structure(cif_path)

@@ -17,6 +17,7 @@ from typing import Dict, List
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from e2e_checks import (
     ENGINES_WITH_IPTM_BINDER,
+    assert_chain_entity_classes,
     chain_sequence,
     chain_summary,
     check_spec_dir,
@@ -90,26 +91,33 @@ class Verify1LatE2E(unittest.TestCase):
             self.assertTrue(engine_cifs, f"Missing predicted complex CIFs for {engine}")
             for cif_path in engine_cifs:
                 summary = chain_summary(cif_path)
-                prot_seqs = [
-                    chain_sequence(cif_path, cid)
-                    for cid, (_, rnames) in summary.items()
-                    if rnames and rnames[0] not in DNA_RESNAMES and rnames != ["ZN"]
-                ]
-                dna_lens = [
-                    count
-                    for count, rnames in summary.values()
-                    if set(rnames).issubset(DNA_RESNAMES)
-                ]
-                zn_count = sum(1 for _, rnames in summary.values() if rnames == ["ZN"])
+                seq_a = chain_sequence(cif_path, "A")
+                seq_b = chain_sequence(cif_path, "B")
+                seq_c = chain_sequence(cif_path, "C")
+                seq_d = chain_sequence(cif_path, "D")
+                self.assertTrue(seq_a.startswith("RPCLVCS") and len(seq_a) == 71, cif_path.name)
+                self.assertTrue(seq_b.startswith("ARPCLVCS") and len(seq_b) == 74, cif_path.name)
+                self.assertTrue(40 <= len(seq_c) <= 50, f"{cif_path.name} C len {len(seq_c)}")
+                self.assertTrue(40 <= len(seq_d) <= 50, f"{cif_path.name} D len {len(seq_d)}")
 
-                self.assertTrue(any(s.startswith("RPCLVCS") and len(s) == 71 for s in prot_seqs), cif_path.name)
-                self.assertTrue(any(s.startswith("ARPCLVCS") and len(s) == 74 for s in prot_seqs), cif_path.name)
-                binder_seqs = [s for s in prot_seqs if 40 <= len(s) <= 50]
-                self.assertEqual(len(binder_seqs), 2, f"{cif_path.name}: {prot_seqs}")
                 if engine in ("af2", "af2_mono"):
+                    self.assertEqual(set(summary), set("ABCD"), f"{cif_path.name}: {summary}")
+                    assert_chain_entity_classes(self, cif_path, engine, protein_chains=("A", "B", "C", "D"))
                     continue
-                self.assertEqual(dna_lens, [19, 19], f"{cif_path.name}: {summary}")
-                self.assertEqual(zn_count, 4, f"{cif_path.name}: expected 4 ZN")
+                self.assertEqual(set(summary), set("ABCDEFGHIJ"), f"{cif_path.name}: {summary}")
+                for dna_cid in ("E", "F"):
+                    self.assertEqual(summary[dna_cid][0], 19, cif_path.name)
+                    self.assertTrue(set(summary[dna_cid][1]).issubset(DNA_RESNAMES), f"{cif_path.name} {dna_cid}")
+                for zn_cid in ("G", "H", "I", "J"):
+                    self.assertEqual(summary[zn_cid][1], ["ZN"], f"{cif_path.name} {zn_cid}")
+                assert_chain_entity_classes(
+                    self,
+                    cif_path,
+                    engine,
+                    protein_chains=("A", "B", "C", "D"),
+                    dna_chains=("E", "F"),
+                    nonpolymer_chains=("G", "H", "I", "J"),
+                )
 
     def test_predicted_monomer_cifs(self) -> None:
         pred_dir = self._method_dir() / "refold" / "predictions" / "monomer"
