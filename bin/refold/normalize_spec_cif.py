@@ -74,10 +74,7 @@ def _rebuild_reason(st: gemmi.Structure) -> Optional[str]:
 
 def _copy_uncompressed(in_path: Path, out_path: Path) -> None:
     lower = in_path.name.lower()
-    if lower.endswith(".bcif") or lower.endswith(".bcif.gz"):
-        st = gemmi.read_structure(str(in_path))
-        st.make_mmcif_document().write_file(str(out_path))
-    elif lower.endswith(".gz"):
+    if lower.endswith(".gz"):
         with gzip.open(in_path, "rb") as src, open(out_path, "wb") as dst:
             shutil.copyfileobj(src, dst)
     elif in_path.resolve() != out_path.resolve():
@@ -89,6 +86,12 @@ def normalize_spec_cif(in_path: Path, out_path: Path) -> bool:
 
     Returns True when entities were rebuilt, False when copied unchanged.
     """
+    lower = in_path.name.lower()
+    if lower.endswith(".bcif") or lower.endswith(".bcif.gz"):
+        raise ValueError(
+            f"BinaryCIF input {in_path.name} is not supported for folding spec generation "
+            "(the installed Gemmi release cannot read .bcif); supply an mmCIF (.cif/.cif.gz) file instead."
+        )
     st = gemmi.read_structure(str(in_path))
     reason = _rebuild_reason(st)
     if reason is None:

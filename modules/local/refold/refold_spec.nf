@@ -35,6 +35,7 @@ process REFOLD_SPEC {
     val publish_dir
     val prefix
     val strip_binder_chains
+    val on_unsupported
 
     output:
     path "${prefix}_spec.json", emit: spec
@@ -58,12 +59,12 @@ process REFOLD_SPEC {
     if [[ "${has_bonds_src}" == "true" ]]; then
         bf_lower=\$(echo '${bonds_from}' | tr '[:upper:]' '[:lower:]')
         case "\${bf_lower}" in
-            *.cif|*.mmcif|*.cif.gz|*.mmcif.gz|*.bcif|*.bcif.gz)
+            *.cif|*.mmcif|*.cif.gz|*.mmcif.gz)
                 python3 ${projectDir}/bin/refold/normalize_spec_cif.py '${bonds_from}' _bonds_from.cif
                 bonds_args=(--bonds-from _bonds_from.cif)
                 ;;
             *)
-                echo "WARNING: skipping --bonds-from '${bonds_from}' (not mmCIF/bcif; no _struct_conn table)" >&2
+                echo "WARNING: skipping --bonds-from '${bonds_from}' (not mmCIF; no _struct_conn table)" >&2
                 ;;
         esac
     fi
@@ -86,6 +87,7 @@ process REFOLD_SPEC {
     # the component dictionary settles it.
     python ${projectDir}/bin/refold/check_spec_bonds.py ${prefix}_spec.json \\
         ${strip_arg} \\
+        --on-unsupported ${on_unsupported} \\
         --report ${prefix}_spec_bond_check.json
     """
 }

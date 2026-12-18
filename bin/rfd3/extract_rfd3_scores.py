@@ -89,7 +89,9 @@ def _resolve_chain_axis(
                     full_data = json.loads(full_path.read_text())
                     tchains = full_data.get("token_chain_ids")
                     if isinstance(tchains, list):
-                        uniq = list(dict.fromkeys(str(c).strip() for c in tchains if str(c).strip()))
+                        # Foundry rc-foundry 0.2.0 sorts unique token_chain_ids (np.unique)
+                        # when indexing chain_ptm and chain_pair_* matrices.
+                        uniq = sorted({str(c).strip() for c in tchains if str(c).strip()})
                         if len(uniq) == n_chains:
                             raw_ids = uniq
                 except (OSError, ValueError):
@@ -137,7 +139,16 @@ def _chain_indices_for_target_binder(
     idx_by_id = {cid: i for i, cid in enumerate(axis)}
     t_idx = [idx_by_id[c] for c in t_chains if c in idx_by_id]
     b_idx = [idx_by_id[c] for c in b_chains if c in idx_by_id]
-    if not t_idx or not b_idx:
+    if not t_idx or not b_idx or len(t_idx) != len(t_chains) or len(b_idx) != len(b_chains):
+        log.warning(
+            "Incomplete chain role mapping for %s (target=%s -> %s, binder=%s -> %s, axis=%s); returning None",
+            json_path,
+            t_chains,
+            t_idx,
+            b_chains,
+            b_idx,
+            axis,
+        )
         return [], [], True
     return t_idx, b_idx, True
 
@@ -196,14 +207,15 @@ def extract_rf3(
     t_idx, b_idx, explicit = _chain_indices_for_target_binder(
         data, chain_ptm, target_chain, binder_chain, json_path=json_path
     )
+    # rc-foundry 0.2.0 writes mean chain pLDDT into "chain_ptm"; report it as plddt_*.
     if explicit:
         t_vals = [float(chain_ptm[i]) for i in t_idx if i < len(chain_ptm) and chain_ptm[i] is not None]
         b_vals = [float(chain_ptm[i]) for i in b_idx if i < len(chain_ptm) and chain_ptm[i] is not None]
-        row["ptm_target"] = (sum(t_vals) / len(t_vals)) if t_vals else None
-        row["ptm_binder"] = (sum(b_vals) / len(b_vals)) if b_vals else None
+        row["plddt_target"] = (sum(t_vals) / len(t_vals)) if t_vals else None
+        row["plddt_binder"] = (sum(b_vals) / len(b_vals)) if b_vals else None
     else:
-        row["ptm_target"] = chain_ptm[0] if len(chain_ptm) > 0 else None
-        row["ptm_binder"] = chain_ptm[1] if len(chain_ptm) > 1 else None
+        row["plddt_target"] = chain_ptm[0] if len(chain_ptm) > 0 else None
+        row["plddt_binder"] = chain_ptm[1] if len(chain_ptm) > 1 else None
 
     for src_key, out_key in [
         ("chain_pair_pae_min", "pair_pae_min"),

@@ -214,7 +214,7 @@ Use --chimerax to output ChimeraX selection strings instead of RFdiffusion conti
             )
             sys.exit(1)
         binder_length = binder_chain[2] - binder_chain[1] + 1
-        target_contigs_str = " ".join(formatted_chain_contigs)
+        target_contigs_str = " ".join(f"{contig}/0" for contig in formatted_chain_contigs)
         print(f"[{binder_length}-{binder_length}/0 {target_contigs_str}]")
     else:
         # No binder chain specified, output each chain group with a /0 suffix

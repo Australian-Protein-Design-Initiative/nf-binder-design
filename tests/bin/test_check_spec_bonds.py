@@ -76,3 +76,80 @@ def test_an_unknown_residue_is_reported_rather_than_failed():
     errors, notes = mod.check(spec)
     assert errors == []
     assert any("not checked" in n for n in notes)
+
+
+def test_binder_chemistry_fails_strict_and_drops_detached_ligand_when_allowed(
+    tmp_path: Path, monkeypatch
+):
+    import json
+
+    mod = _load()
+    spec_data = {
+        "sequences": [
+            {"protein": {"id": "A", "sequence": _SEQUENCE}},
+            {
+                "protein": {
+                    "id": "B",
+                    "sequence": _SEQUENCE,
+                    "modifications": [{"ptmType": "SEP", "ptmPosition": 2}],
+                }
+            },
+            {"ligand": {"id": "L", "ccdCodes": ["NAG"]}},
+            {"ligand": {"id": "K", "ccdCodes": ["NAG"]}},
+        ],
+        "bondedAtomPairs": [
+            [["B", 15, "ND2"], ["L", 1, "C1"]],
+            [["A", 15, "ND2"], ["K", 1, "C1"]],
+        ],
+    }
+
+    spec_strict = tmp_path / "strict_spec.json"
+    spec_strict.write_text(json.dumps(spec_data))
+    monkeypatch.setattr(
+        "sys.argv",
+        ["x", str(spec_strict), "--strip-binder-chemistry", "B", "--on-unsupported", "error"],
+    )
+    assert mod.main() == 1
+    # Strict mode must not mutate the spec file.
+    assert json.loads(spec_strict.read_text())["sequences"][1]["protein"].get("modifications")
+
+    spec_drop = tmp_path / "drop_spec.json"
+    spec_drop.write_text(json.dumps(spec_data))
+    monkeypatch.setattr(
+        "sys.argv",
+        ["x", str(spec_drop), "--strip-binder-chemistry", "B", "--on-unsupported", "drop"],
+    )
+    assert mod.main() == 0
+    cleaned = json.loads(spec_drop.read_text())
+    chain_ids = [
+        e["id"] for item in cleaned["sequences"] for e in item.values()
+    ]
+    # Ligand L was only attached to binder B so it is dropped; K remains attached to target A.
+    assert "L" not in chain_ids
+    assert "K" in chain_ids
+    binder_ent = next(
+        item["protein"] for item in cleaned["sequences"]
+        if item.get("protein", {}).get("id") == "B"
+    )
+    assert "modifications" not in binder_ent
+    assert cleaned["bondedAtomPairs"] == [[["A", 15, "ND2"], ["K", 1, "C1"]]]
+
+
+def test_invalid_binder_bond_still_fails_before_stripping(tmp_path: Path, monkeypatch):
+    import json
+
+    mod = _load()
+    spec_file = tmp_path / "bad_binder_bond.json"
+    spec_file.write_text(json.dumps({
+        "sequences": [
+            {"protein": {"id": "A", "sequence": _SEQUENCE}},
+            {"protein": {"id": "B", "sequence": _SEQUENCE}},
+            _GLYCAN,
+        ],
+        "bondedAtomPairs": [[["B", 20, "ND2"], ["E", 1, "C1"]]],
+    }))
+    monkeypatch.setattr(
+        "sys.argv",
+        ["x", str(spec_file), "--strip-binder-chemistry", "B", "--on-unsupported", "drop"],
+    )
+    assert mod.main() == 1

@@ -561,3 +561,45 @@ def test_strip_binder_chemistry_keeps_design_0_and_design_1_symmetric():
     assert len(ov0.bonds) == 1 and len(ov1.bonds) == 1
     assert ov0.bonds[0].chain_id1 == "A" and ov0.bonds[0].chain_id2 == "C"
     assert ov1.bonds[0].chain_id1 == "A" and ov1.bonds[0].chain_id2 == "C"
+
+
+def test_short_target_extension_and_role_boundary_matching():
+    mod = _load()
+    # 5-residue cropped target peptide inside a 15-residue --refold_target_fasta extension.
+    short_target = "GYSFT"
+    extended_target = "AAAAAGYSFTCCCCC"
+    # Even if a binder contains short_target as a subsequence, role scoping blocks
+    # cross-role matching when target/binder counts are provided.
+    binder_with_subseq = "MMMMGYSFTNNNNN"
+    spec = {
+        "sequences": [
+            {
+                "protein": {
+                    "id": "A",
+                    "sequence": short_target,
+                    "modifications": [{"ptmType": "SEP", "ptmPosition": 3}],
+                }
+            },
+            {"protein": {"id": "B", "sequence": DESIGN_BINDER}},
+        ],
+    }
+    # When design uses a plain binder and target is extended: target gets offset +5.
+    ov = mod.build_overlay(
+        spec,
+        [extended_target, OTHER_BINDER],
+        n_target_chains=1,
+        spec_binder_chains=["B"],
+    )
+    assert ov.chain_map == {"A": "A"}
+    assert ov.modifications == {"A": [(8, "SEP")]}
+
+    # If target A wasn't present in run targets, binder slot containing short_target
+    # must NOT steal spec target A's PTM.
+    ov_blocked = mod.build_overlay(
+        spec,
+        ["ZZZZZZZZ", binder_with_subseq],
+        n_target_chains=1,
+        spec_binder_chains=["B"],
+    )
+    assert "A" not in ov_blocked.chain_map
+    assert ov_blocked.modifications == {}

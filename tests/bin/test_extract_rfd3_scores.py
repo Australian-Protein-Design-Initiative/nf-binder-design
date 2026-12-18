@@ -38,8 +38,8 @@ def test_rf3_multichain_plain_and_suffixed_ids(tmp_path: Path) -> None:
         }))
         row = ers.extract_rf3(p, target_chain="A,B", binder_chain="C,D")
         assert row["pair_pae_min"] == 3.0, label
-        assert abs(row["ptm_target"] - 0.7) < 1e-6, label
-        assert abs(row["ptm_binder"] - 0.8) < 1e-6, label
+        assert abs(row["plddt_target"] - 0.7) < 1e-6, label
+        assert abs(row["plddt_binder"] - 0.8) < 1e-6, label
 
 
 def test_rf3_multichain_missing_chain_ids_returns_none_not_target_target(tmp_path: Path) -> None:
@@ -50,8 +50,8 @@ def test_rf3_multichain_missing_chain_ids_returns_none_not_target_target(tmp_pat
     }))
     row = ers.extract_rf3(p, target_chain="A,B", binder_chain="C,D")
     assert row["pair_pae_min"] is None
-    assert row["ptm_target"] is None
-    assert row["ptm_binder"] is None
+    assert row["plddt_target"] is None
+    assert row["plddt_binder"] is None
 
 
 def test_rf3_multichain_uses_sibling_full_confidences_token_chain_ids(tmp_path: Path) -> None:
@@ -82,3 +82,38 @@ def test_rf3_second_binder_only_contact(tmp_path: Path) -> None:
     }))
     row = ers.extract_rf3(p, target_chain="A,B", binder_chain="C,D")
     assert row["pair_pae_min"] == 2.5
+
+
+def test_rf3_multichain_sorted_axis_with_permuted_token_chain_ids(tmp_path: Path) -> None:
+    # Foundry 0.2.0 indexes chain matrices by sorted unique chain IDs regardless of
+    # token appearance order (e.g. binder tokens before target tokens).
+    for label, token_order in (
+        ("binder_between", ["C_1", "A_1", "B_1", "D_1"]),
+        ("binders_first", ["C_1", "D_1", "A_1", "B_1"]),
+    ):
+        sub = tmp_path / label
+        sub.mkdir()
+        p = sub / "design_summary_confidences.json"
+        full = sub / "design_confidences.json"
+        p.write_text(json.dumps({
+            "chain_ptm": [0.8, 0.6, 0.9, 0.7],
+            "chain_pair_pae_min": _symmetric_matrix(),
+        }))
+        full.write_text(json.dumps({"token_chain_ids": token_order}))
+        row = ers.extract_rf3(p, target_chain="A,B", binder_chain="C,D")
+        assert row["pair_pae_min"] == 3.0, label
+        assert abs(row["plddt_target"] - 0.7) < 1e-6, label
+        assert abs(row["plddt_binder"] - 0.8) < 1e-6, label
+
+
+def test_rf3_incomplete_role_mapping_returns_none(tmp_path: Path) -> None:
+    p = tmp_path / "incomplete_summary_confidences.json"
+    p.write_text(json.dumps({
+        "chain_ids": ["A", "B", "C", "D"],
+        "chain_ptm": [0.8, 0.6, 0.9, 0.7],
+        "chain_pair_pae_min": _symmetric_matrix(),
+    }))
+    row = ers.extract_rf3(p, target_chain="A,Z", binder_chain="C,D")
+    assert row["pair_pae_min"] is None
+    assert row["plddt_target"] is None
+    assert row["plddt_binder"] is None

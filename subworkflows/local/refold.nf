@@ -126,8 +126,8 @@ workflow REFOLD {
         if ((explicit_bf instanceof List) || explicit_bf.isDirectory()) {
             error("refold: --refold_bonds_from must point to a single structure file, got: ${params.refold_bonds_from}")
         }
-        if (!(explicit_bf.name.toLowerCase() ==~ /.*\.(cif|mmcif|bcif)(\.gz)?$/)) {
-            error("refold: --refold_bonds_from requires an mmCIF or BCIF file (PDB has no _struct_conn), got: ${params.refold_bonds_from}")
+        if (!(explicit_bf.name.toLowerCase() ==~ /.*\.(cif|mmcif)(\.gz)?$/)) {
+            error("refold: --refold_bonds_from requires an mmCIF file (PDB has no _struct_conn and BinaryCIF is not supported), got: ${params.refold_bonds_from}")
         }
     }
     def raw_fallback_bf = (explicit_bf == null && params.containsKey('input_pdb') && params.input_pdb)
@@ -142,14 +142,21 @@ workflow REFOLD {
             (f.name == 'no_refold_bonds.cif' && fallback_bf != null) ? fallback_bf : f
         }
 
+    // flatMap returns a queue channel that closes cleanly when all designs are PDB;
+    // filtering a value channel (from .collect()) leaves port 0 unbound and deadlocks.
+    ch_spec_design = ch_refold_inputs
+        .flatMap { structures, _ids ->
+            def d = structures.find { it.name.toLowerCase() ==~ /.*\.(cif|mmcif)(\.gz)?$/ }
+            d != null ? [d] : []
+        }
+
     REFOLD_SPEC(
-        ch_refold_inputs
-            .map { structures, _ids -> structures.find { it.name.toLowerCase() ==~ /.*\.(cif|mmcif)(\.gz)?$/ } }
-            .filter { design -> design != null },
+        ch_spec_design,
         ch_bonds_from,
         params.refold_publish_dir ?: 'refold',
         'refold',
         binder_chains.join(','),
+        params.refold_drop_unsupported_entities ? 'drop' : 'error',
     )
 
     // A value channel, two ways: .first() so the one spec broadcasts to every fold task

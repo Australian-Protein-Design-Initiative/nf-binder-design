@@ -132,8 +132,9 @@ chains against the remaining chains.
 ## Multi-chain binders
 
 A design with multiple designed chains writes one record per chain to
-`binders.fasta` (named `<design>_<chain>`). Each chain receives its own MSA
-search and follows the target chains in the refolded complex: a three-chain
+`binders.fasta` (named `<design>_<chain>`). Binder chains fold single-sequence by
+default (generating an MSA per chain only when `--refold_create_binder_msa` is
+enabled) and follow the target chains in the refolded complex: a three-chain
 target with a two-chain binder assigns `A`, `B`, `C` to the target and `D`, `E`
 to the binder.
 
@@ -177,14 +178,17 @@ and fold the remaining chains, pass:
 --refold_drop_unsupported_entities
 ```
 
-Dropped chains are recorded in `refold/input/dropped_chains.txt` and stamped
-into a `refold_dropped_chains` column on every row of `refold_scores.tsv`.
-Structural comparison superimposes on the chains that were folded.
+Dropped target chains and feature tags from `prepare_inputs` are recorded in
+`refold/input/dropped_chains.txt` and stamped into a `refold_dropped_chains`
+column on every row of `refold_scores.tsv`. Structural comparison superimposes on
+the chains that were folded.
 
 When every selected engine supports all entities in the specification, nothing
 is dropped and `refold_dropped_chains` is omitted. In a mixed run (for example
-`--refold_with esmfold2,af2`), the less capable engine determines what is
-dropped, and `refold_dropped_chains` records the dropped chains per engine.
+`--refold_with esmfold2,af2`), `refold_dropped_chains` records a single run-wide
+union (rather than per-engine columns); per-engine drop adjustments during
+input generation (such as Chai-1 dropped bonds or stripped binder-only chemistry)
+are logged in their respective task logs rather than `refold_dropped_chains`.
 
 ### Binder interface scoring
 
@@ -230,12 +234,15 @@ are logged in `refold_spec_bond_check.json`.
 
 Every spec-capable engine (`esmfold2`, `esmfold2_fast`, `af3`, `protenix`,
 `openfold3`, `chai1`, `boltz`, and `rf3`) overlays the specification onto the
-pair FASTA. Protein chains are matched by sequence so target chain reordering
-is safe, unmatched chains are reported, and non-polymer and nucleic-acid
-entities take the chain IDs after the FASTA records along with their bonds and
-modifications. Because the spec is extracted from a single design structure,
-that design's binder chain does not match sibling designs and is excluded along
-with any binder-internal bonds (logged in the task output).
+pair FASTA. Protein chains are matched by exact sequence (or unique >=4-aa
+subsequence for `--refold_target_fasta` extensions; identical-sequence copies
+remain indistinguishable by sequence alone), unmatched chains are reported, and
+non-polymer and nucleic-acid entities take the chain IDs after the FASTA records
+along with their bonds and modifications. Because the spec is extracted from a
+single representative design structure, any PTMs or covalent bonds on binder
+chains fail strict validation unless `--refold_drop_unsupported_entities` is set
+(which strips binder chemistry and exclusively binder-bonded ligands so all
+designs in the batch fold the same chemical system).
 
 `af2` and `af2_mono` ignore the spec and fold protein chains only. Support
 across the remaining eight engines is summarized below:
@@ -281,7 +288,7 @@ sequences, the pipeline logs a warning and uses the most frequent sequence.
 --refold_target_fasta full_length_target.fasta
 ```
 
-One record per target polymer chain, in `--refold_target_chain` order. A count that
+One record per target protein chain, in `--refold_target_chain` order (excluding non-protein/nucleic-acid chains, which come from the folding spec). A count that
 does not match is an error rather than a silent truncation, since the wrong pairing
 would refold the binder against a target it was never designed against.
 

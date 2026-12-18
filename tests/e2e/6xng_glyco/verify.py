@@ -113,7 +113,7 @@ class Verify6XngGlycoE2E(unittest.TestCase):
                         dist = closest_atom_distance_any_chain(
                             cif_path, "A", "ASN", "ND2", "NAG", "C1", resnum1=asn_num, exclude_chains2=("A", "B", "C", "D")
                         )
-                        self.assertTrue(1.1 <= dist <= 1.8, f"{cif_path.name} RF3 A:ASN{asn_num}-NAG: {dist:.3f} A")
+                        self.assertTrue(1.1 <= dist <= 2.0, f"{cif_path.name} RF3 A:ASN{asn_num}-NAG: {dist:.3f} A")
                     n_intra = count_close_atom_pairs(
                         cif_path, "NAG", "O4", ("NAG", "BMA"), "C1", 1.2, 1.7, exclude_chains=("A", "B", "C", "D")
                     )

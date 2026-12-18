@@ -164,16 +164,35 @@ def strip_binder_chemistry(spec: dict, binder_chains: set[str]) -> bool:
     Keeps the binder's protein record intact so downstream inspection still sees the
     representative assembly shape. Returns True when the spec was modified.
     """
+def _ligand_ids(item: dict) -> list[str] | None:
+    lig = item.get("ligand")
+    if not lig:
+        return None
+    ids = lig.get("id")
+    return [ids] if isinstance(ids, str) else list(ids or [])
+
+
+def _process_binder_chemistry(
+    spec: dict,
+    binder_chains: set[str],
+    apply: bool = True,
+) -> list[str]:
+    """Detect (and optionally strip) PTMs/bonds on binder chains and ligands exclusively bonded to them."""
     if not binder_chains:
-        return False
-    changed = False
-    for item in spec.get("sequences", []) or []:
+        return []
+    reasons: list[str] = []
+    for item in list(spec.get("sequences", []) or []):
         prot = item.get("protein")
         if not prot or not prot.get("modifications"):
             continue
         ids = prot.get("id")
         id_list = [ids] if isinstance(ids, str) else list(ids or [])
         if any(cid in binder_chains for cid in id_list):
+            reasons.append(
+                f"{len(prot['modifications'])} PTM(s) on binder chain(s) {','.join(id_list)}"
+            )
+            if not apply:
+                continue
             if all(cid in binder_chains for cid in id_list):
                 log.warning(
                     "Stripping %d PTM(s) on spec binder chain(s) %s so all designs in the "
@@ -182,7 +201,6 @@ def strip_binder_chemistry(spec: dict, binder_chains: set[str]) -> bool:
                     ",".join(id_list),
                 )
                 prot.pop("modifications", None)
-                changed = True
             else:
                 # Split shared entity so target copies retain PTMs while binder copies do not.
                 target_ids = [cid for cid in id_list if cid not in binder_chains]
@@ -192,30 +210,70 @@ def strip_binder_chemistry(spec: dict, binder_chains: set[str]) -> bool:
                 binder_copy["id"] = binder_ids[0] if len(binder_ids) == 1 else binder_ids
                 binder_copy.pop("modifications", None)
                 spec["sequences"].append({"protein": binder_copy})
-                changed = True
     bonds = spec.get("bondedAtomPairs") or []
     if bonds:
         kept = []
         removed = 0
+        binder_bonded_non_binders: set[str] = set()
         for bond in bonds:
             (c1, _, _), (c2, _, _) = bond
             if c1 in binder_chains or c2 in binder_chains:
                 removed += 1
+                if c1 not in binder_chains:
+                    binder_bonded_non_binders.add(c1)
+                if c2 not in binder_chains:
+                    binder_bonded_non_binders.add(c2)
             else:
                 kept.append(bond)
         if removed:
-            log.warning(
-                "Stripping %d covalent bond(s) touching spec binder chain(s) %s so all "
-                "designs in the batch fold the same chemical system",
-                removed,
-                ",".join(sorted(binder_chains)),
-            )
-            if kept:
-                spec["bondedAtomPairs"] = kept
-            else:
-                spec.pop("bondedAtomPairs", None)
-            changed = True
-    return changed
+            still_bonded = {cid for bond in kept for cid, _, _ in bond}
+            detached_candidates = binder_bonded_non_binders - still_bonded
+            detached_ligands = [
+                cid
+                for item in (spec.get("sequences", []) or [])
+                for cid in (_ligand_ids(item) or [])
+                if cid in detached_candidates
+            ]
+            msg = f"{removed} covalent bond(s) touching binder chain(s) {','.join(sorted(binder_chains))}"
+            if detached_ligands:
+                msg += f" (with ligand chain(s) {','.join(detached_ligands)} exclusively attached to binder)"
+            reasons.append(msg)
+            if apply:
+                log.warning(
+                    "Stripping %d covalent bond(s) touching spec binder chain(s) %s so all "
+                    "designs in the batch fold the same chemical system",
+                    removed,
+                    ",".join(sorted(binder_chains)),
+                )
+                if kept:
+                    spec["bondedAtomPairs"] = kept
+                else:
+                    spec.pop("bondedAtomPairs", None)
+                if detached_ligands:
+                    detached_set = set(detached_ligands)
+                    new_seqs = []
+                    for item in spec.get("sequences", []) or []:
+                        lig_ids = _ligand_ids(item)
+                        if lig_ids is None:
+                            new_seqs.append(item)
+                            continue
+                        remaining = [cid for cid in lig_ids if cid not in detached_set]
+                        if not remaining:
+                            continue
+                        if len(remaining) != len(lig_ids):
+                            item["ligand"]["id"] = remaining[0] if len(remaining) == 1 else remaining
+                        new_seqs.append(item)
+                    spec["sequences"] = new_seqs
+                    log.warning(
+                        "Stripping detached ligand chain(s) %s exclusively bonded to stripped binder chain(s)",
+                        ",".join(detached_ligands),
+                    )
+    return reasons
+
+
+def strip_binder_chemistry(spec: dict, binder_chains: set[str]) -> bool:
+    """Strip PTMs/bonds on binder chains and ligands exclusively bonded to them."""
+    return bool(_process_binder_chemistry(spec, binder_chains, apply=True))
 
 
 def main() -> int:
@@ -229,12 +287,16 @@ def main() -> int:
         default="",
         help="Comma-separated binder chain IDs whose PTMs/bonds should be stripped from the shared refold spec",
     )
+    parser.add_argument(
+        "--on-unsupported",
+        choices=("error", "drop"),
+        default="error",
+        help="When binder chains carry PTMs/bonds: error (default) or strip them cleanly",
+    )
     args = parser.parse_args()
 
     spec = json.loads(args.spec.read_text())
-    binder_set = {c.strip() for c in args.strip_binder_chemistry.split(",") if c.strip()}
-    if binder_set and strip_binder_chemistry(spec, binder_set):
-        args.spec.write_text(json.dumps(spec, indent=4) + "\n")
+    # Validate bond geometry/residues on the original spec before any binder stripping.
     errors, notes = check(spec)
 
     if args.report:
@@ -254,6 +316,22 @@ def main() -> int:
         )
         return 1
     log.info("%s: %d bond endpoint(s) checked, all chemically possible", args.spec.name, len(notes))
+
+    binder_set = {c.strip() for c in args.strip_binder_chemistry.split(",") if c.strip()}
+    if binder_set:
+        binder_reasons = _process_binder_chemistry(spec, binder_set, apply=False)
+        if binder_reasons:
+            if args.on_unsupported == "error":
+                log.error(
+                    "%s: representative spec carries binder chemistry (%s) that cannot be "
+                    "propagated across designed binders. Pass --refold_drop_unsupported_entities "
+                    "to strip binder-only PTMs/bonds and refold without them.",
+                    args.spec.name,
+                    "; ".join(binder_reasons),
+                )
+                return 1
+            if strip_binder_chemistry(spec, binder_set):
+                args.spec.write_text(json.dumps(spec, indent=4) + "\n")
     return 0
 
 

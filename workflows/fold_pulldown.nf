@@ -264,9 +264,16 @@ workflow FOLD_PULLDOWN {
     }
 
     def no_spec = file("${projectDir}/assets/dummy_files/no_fold_spec.json")
-    def bonds_from_file = params.bonds_from
-        ? file(params.bonds_from, checkIfExists: true)
-        : file("${projectDir}/assets/dummy_files/no_refold_bonds.cif")
+    def explicit_bf = params.bonds_from ? file(params.bonds_from, checkIfExists: true) : null
+    if (explicit_bf != null) {
+        if ((explicit_bf instanceof List) || explicit_bf.isDirectory()) {
+            error("fold_pulldown: --bonds_from must point to a single structure file, got: ${params.bonds_from}")
+        }
+        if (!(explicit_bf.name.toLowerCase() ==~ /.*\.(cif|mmcif)(\.gz)?$/)) {
+            error("fold_pulldown: --bonds_from requires an mmCIF file (PDB has no _struct_conn and BinaryCIF is not supported), got: ${params.bonds_from}")
+        }
+    }
+    def bonds_from_file = explicit_bf ?: file("${projectDir}/assets/dummy_files/no_refold_bonds.cif")
     def unsupported = methods.findAll { !(it in foldSpecEngines()) }
     def multi_target_chains = params.target_chains && params.target_chains != 'auto' && params.target_chains.toString().contains(',')
     def target_is_assembly = target_is_cif || params.target_as_assembly || (!params.targets && multi_target_chains)
@@ -300,7 +307,7 @@ workflow FOLD_PULLDOWN {
             if (!params.targets) {
                 ch_spec_source = ch_complex_paths
                     .filter { f -> f.name.toLowerCase() ==~ /.*\.(cif|mmcif)(\.gz)?$/ }
-                    .first()
+                    .take(1)
             }
         }
         ch_complex_chains = EXTRACT_COMPLEX_STRUCTURES.out.chains
@@ -318,6 +325,7 @@ workflow FOLD_PULLDOWN {
         params.fold_publish_dir ?: 'fold_pulldown',
         'fold_pulldown',
         '',
+        'error',
     )
     def spec_label = target_is_cif ? target_file_obj.name : 'complex structure'
     ch_spec = FOLD_SPEC.out.spec

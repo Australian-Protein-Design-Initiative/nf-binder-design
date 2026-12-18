@@ -337,15 +337,22 @@ workflow FOLD {
     // inherit and the input's own bonds stand.
     // Declared out here, not inside the branch below: the 24.04.3 parser rejects a
     // `def` holding a Channel inside a conditional block in a workflow body.
-    def bonds_from_file = params.bonds_from
-        ? file(params.bonds_from, checkIfExists: true)
-        : file("${projectDir}/assets/dummy_files/no_refold_bonds.cif")
+    def explicit_bf = params.bonds_from ? file(params.bonds_from, checkIfExists: true) : null
+    if (explicit_bf != null) {
+        if ((explicit_bf instanceof List) || explicit_bf.isDirectory()) {
+            error("fold: --bonds_from must point to a single structure file, got: ${params.bonds_from}")
+        }
+        if (!(explicit_bf.name.toLowerCase() ==~ /.*\.(cif|mmcif)(\.gz)?$/)) {
+            error("fold: --bonds_from requires an mmCIF file (PDB has no _struct_conn and BinaryCIF is not supported), got: ${params.bonds_from}")
+        }
+    }
+    def bonds_from_file = explicit_bf ?: file("${projectDir}/assets/dummy_files/no_refold_bonds.cif")
     def unsupported = methods.findAll { !(it in foldSpecEngines()) }
 
     if (structure) {
         FOLD_STRUCTURE_TO_FASTA(Channel.value(structure))
 
-        FOLD_SPEC(Channel.value(structure), Channel.value(bonds_from_file), 'fold', 'fold', '')
+        FOLD_SPEC(Channel.value(structure), Channel.value(bonds_from_file), 'fold', 'fold', '', 'error')
 
         // n_chains comes off the converted FASTA rather than the structure: only the
         // protein chains reach the FASTA, and those are the chains FOLD_MSA routes on.

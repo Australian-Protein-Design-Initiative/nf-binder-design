@@ -243,5 +243,13 @@ def test_corrupt_entity_grouping_protein_and_dna_rebuilt_cleanly(tmp_path: Path)
     assert by_type.get(gemmi.PolymerType.Dna) == ["C", "D"], by_type
 
 
+def test_rejects_binarycif_inputs_with_clear_error(tmp_path: Path) -> None:
+    for name in ("target.bcif", "target.bcif.gz"):
+        src = tmp_path / name
+        src.write_bytes(b"not-real-bcif")
+        with pytest.raises(ValueError, match="BinaryCIF input .* is not supported"):
+            nsc.normalize_spec_cif(src, tmp_path / "out.cif")
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))

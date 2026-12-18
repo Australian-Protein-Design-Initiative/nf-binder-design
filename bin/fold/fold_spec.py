@@ -115,7 +115,7 @@ def sequences_match(a: str, b: str) -> bool:
     return all(x == y or "X" in (x, y) for x, y in zip(au, bu))
 
 
-MIN_SUBSEQUENCE_LEN = 8
+MIN_SUBSEQUENCE_LEN = 4
 
 
 def find_subsequence_offset(sub: str, full: str) -> Optional[int]:
@@ -156,12 +156,17 @@ def build_overlay(
     spec: dict,
     run_sequences: Sequence[str],
     chain_ids: Sequence[str] = CHAIN_IDS,
+    n_target_chains: Optional[int] = None,
+    spec_binder_chains: Optional[Sequence[str]] = None,
 ) -> Overlay:
     """Express `spec`'s entities and bonds in the lettering of a fold input.
 
     `run_sequences` are the fold input's protein chains in record order; they take
     `chain_ids` by position, and everything the FASTA could not carry - the
     non-polymer entities and the nucleic acid chains - takes the ids after them.
+    When both `n_target_chains` and `spec_binder_chains` are supplied, target
+    run slots (< n_target_chains) only match non-binder spec chains and binder
+    run slots (>= n_target_chains) only match binder spec chains.
     """
     proteins = [(cid, ent) for kind, cid, ent in iter_spec_chains(spec) if kind == "protein"]
     carried = [
@@ -175,25 +180,34 @@ def build_overlay(
             f"entity(ies) is {needed} chains, more than the {len(chain_ids)} available"
         )
 
+    binder_set = set(spec_binder_chains) if spec_binder_chains is not None else None
+
+    def _role_allowed(run_idx: int, spec_id: str) -> bool:
+        if n_target_chains is None or binder_set is None:
+            return True
+        if run_idx < n_target_chains:
+            return spec_id not in binder_set
+        return spec_id in binder_set
+
     overlay = Overlay()
     matched: Dict[str, dict] = {}
     residue_offsets: Dict[str, int] = {}
-    still_unmatched_runs: List[Tuple[str, str]] = []
-    for run_id, sequence in zip(chain_ids, run_sequences):
+    still_unmatched_runs: List[Tuple[int, str, str]] = []
+    for run_idx, (run_id, sequence) in enumerate(zip(chain_ids, run_sequences)):
         for spec_id, entity in proteins:
-            if spec_id in matched:
+            if spec_id in matched or not _role_allowed(run_idx, spec_id):
                 continue
             if sequences_match(str(entity.get("sequence", "")), sequence):
                 overlay.chain_map[spec_id] = run_id
                 matched[spec_id] = entity
                 break
         else:
-            still_unmatched_runs.append((run_id, sequence))
+            still_unmatched_runs.append((run_idx, run_id, sequence))
 
     # Pass 2: unique subsequence match (--refold_target_fasta extending a cropped construct).
-    for run_id, sequence in still_unmatched_runs:
+    for run_idx, run_id, sequence in still_unmatched_runs:
         for spec_id, entity in proteins:
-            if spec_id in matched:
+            if spec_id in matched or not _role_allowed(run_idx, spec_id):
                 continue
             spec_seq = str(entity.get("sequence", ""))
             offset = find_subsequence_offset(spec_seq, sequence)

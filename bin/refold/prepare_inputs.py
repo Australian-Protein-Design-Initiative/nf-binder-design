@@ -117,6 +117,7 @@ def target_polymer_chains(
     target_chains: List[str],
     on_unsupported: str = "error",
     entities_missing_from: List[str] = None,
+    has_spec: bool = True,
 ) -> tuple:
     """(kept chains, dropped chains) among the requested target chains, in order.
 
@@ -139,7 +140,7 @@ def target_polymer_chains(
         return present, []
 
     engines = list(entities_missing_from or [])
-    if entities_missing_from is not None and not engines:
+    if has_spec and entities_missing_from is not None and not engines:
         logging.info(
             "target chain(s) %s have no amino-acid sequence, so they are not in "
             "targets.fasta. Every engine in this run folds them from the spec instead.",
@@ -147,7 +148,11 @@ def target_polymer_chains(
         )
         return present, []
 
-    where = f" with {', '.join(engines)}" if engines else ""
+    where = (
+        f" with {', '.join(engines)}"
+        if engines
+        else ("" if has_spec else " (no folding spec was generated, e.g. PDB inputs)")
+    )
     if on_unsupported == "error":
         raise SystemExit(
             f"ERROR: target chain(s) {','.join(missing)} have no amino-acid sequence. A "
@@ -506,11 +511,13 @@ def main() -> int:
     # --target-chain (e.g. RFD3 ligands like ZN/ATP that are outside the polymer contig).
     gated_target_chains = target_chains + spec_extra_chains
 
+    has_spec = spec_path is not None and spec_path.exists() and spec_path.stat().st_size > 0
     polymer_chains, dropped_chains = target_polymer_chains(
         sequences,
         gated_target_chains,
         args.on_unsupported,
         entities_missing_from,
+        has_spec=has_spec,
     )
 
     if entities_missing_from and spec_path is not None:

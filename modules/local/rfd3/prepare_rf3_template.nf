@@ -49,58 +49,117 @@ process PREPARE_RF3_TEMPLATE {
         cp "\${work}" trimmed.pdb
     fi
 
-    # Step 2: Rename polymer chains to target_chain list (single or comma-separated) to match RFD3 polymer order
-    chains=\$(python3 ${projectDir}/bin/rfd3/gemmi_list_chains.py trimmed.pdb || true)
+    # Step 2: Rename polymer chains (in contig order) to target_chain list while keeping
+    # non-polymer ligand chains separate and collision-free.
+    all_chains=\$(python3 ${projectDir}/bin/rfd3/gemmi_list_chains.py trimmed.pdb || true)
+    chains=\$(python3 ${projectDir}/bin/rfd3/gemmi_list_chains.py trimmed.pdb --polymers-only --contigs "\${contigs}" || true)
+    IFS=',' read -ra all_arr <<< "\$(echo \$all_chains | tr ' ' ',')"
     IFS=',' read -ra src_arr <<< "\$(echo \$chains | tr ' ' ',')"
     IFS=',' read -ra dst_arr <<< "${target_chain}"
-    if [[ "\${#dst_arr[@]}" -le 1 ]]; then
-        rename_args=""
-        if [[ -n "\${ligands}" ]]; then
-            # Only rename the first (polymer) chain so preserved ligand chains keep distinct IDs
-            if [[ "\${#src_arr[@]}" -ge 1 && "\${src_arr[0]}" != "${target_chain}" ]]; then
-                rename_args="--rename-chain=\${src_arr[0]}:${target_chain}"
+    extra_arr=()
+    for ch in "\${all_arr[@]:-}"; do
+        [[ -z "\${ch}" ]] && continue
+        is_poly=0
+        for pch in "\${src_arr[@]:-}"; do
+            if [[ "\${ch}" == "\${pch}" ]]; then
+                is_poly=1
+                break
             fi
-        else
-            for ch in \$chains; do
-                if [[ "\$ch" != "${target_chain}" ]]; then
-                    rename_args="\${rename_args} --rename-chain=\${ch}:${target_chain}"
+        done
+        if [[ "\${is_poly}" -eq 0 ]]; then
+            extra_arr+=("\${ch}")
+        fi
+    done
+
+    tmp_letters=(Z Y X W V U T S R Q P O N M L K J I H G F E D C B A)
+    used_extra=()
+    tmp_args=""
+    final_args=""
+    used_tmp=()
+
+    for ex in "\${extra_arr[@]:-}"; do
+        [[ -z "\${ex}" ]] && continue
+        collides=0
+        for dch in "\${dst_arr[@]:-}"; do
+            if [[ "\${ex}" == "\${dch}" ]]; then
+                collides=1
+                break
+            fi
+        done
+        if [[ "\${collides}" -eq 1 ]]; then
+            lch=""
+            for cand in "\${tmp_letters[@]}"; do
+                if [[ ! " \${all_arr[*]:-} \${dst_arr[*]:-} \${used_extra[*]:-} \${used_tmp[*]:-} " =~ " \${cand} " ]]; then
+                    lch="\${cand}"
+                    used_extra+=("\${cand}")
+                    break
+                fi
+            done
+            if [[ -z "\${lch}" ]]; then
+                echo "ERROR: no unused chain ID left to relocate non-polymer chain \${ex}" >&2
+                exit 1
+            fi
+            tmp_args="\${tmp_args} --rename-chain=\${ex}:\${lch}"
+        fi
+    done
+
+    if [[ "\${#dst_arr[@]}" -le 1 ]]; then
+        dst="\${dst_arr[0]:-}"
+        if [[ -n "\${dst}" ]]; then
+            for pch in "\${src_arr[@]:-}"; do
+                [[ -z "\${pch}" ]] && continue
+                if [[ "\${pch}" != "\${dst}" ]]; then
+                    tch=""
+                    for cand in "\${tmp_letters[@]}"; do
+                        if [[ ! " \${all_arr[*]:-} \${dst_arr[*]:-} \${used_extra[*]:-} \${used_tmp[*]:-} " =~ " \${cand} " ]]; then
+                            tch="\${cand}"
+                            used_tmp+=("\${cand}")
+                            break
+                        fi
+                    done
+                    if [[ -z "\${tch}" ]]; then
+                        echo "ERROR: no unused temporary chain ID left for \${pch}" >&2
+                        exit 1
+                    fi
+                    tmp_args="\${tmp_args} --rename-chain=\${pch}:\${tch}"
+                    final_args="\${final_args} --rename-chain=\${tch}:\${dst}"
                 fi
             done
         fi
-        if [[ -n "\${rename_args}" ]]; then
-            gemmi convert trimmed.pdb template_rf3.pdb \${rename_args}
-        else
-            cp trimmed.pdb template_rf3.pdb
-        fi
-    elif [[ "\$(IFS=,; echo "\${src_arr[*]:-}")" == "\$(IFS=,; echo "\${dst_arr[*]:-}")" ]]; then
-        cp trimmed.pdb template_rf3.pdb
     else
-        # Collision-free two-pass rename via unused temporary chain letters
-        tmp_letters=(Z Y X W V U T S R Q P O N M L K J I H G F E D C B A)
-        tmp_args=""
-        final_args=""
-        used_tmp=()
         n=\${#dst_arr[@]}
         if [[ "\${#src_arr[@]}" -lt "\$n" ]]; then
             n=\${#src_arr[@]}
         fi
         for (( i=0; i<n; i++ )); do
             if [[ "\${src_arr[\$i]}" != "\${dst_arr[\$i]}" ]]; then
-                # Pick an unused single-char temp chain ID
                 tch=""
                 for cand in "\${tmp_letters[@]}"; do
-                    if [[ ! " \${src_arr[*]:-} \${dst_arr[*]:-} \${used_tmp[*]:-} " =~ " \${cand} " ]]; then
+                    if [[ ! " \${all_arr[*]:-} \${dst_arr[*]:-} \${used_extra[*]:-} \${used_tmp[*]:-} " =~ " \${cand} " ]]; then
                         tch="\${cand}"
                         used_tmp+=("\${cand}")
                         break
                     fi
                 done
+                if [[ -z "\${tch}" ]]; then
+                    echo "ERROR: no unused temporary chain ID left for \${src_arr[\$i]}" >&2
+                    exit 1
+                fi
                 tmp_args="\${tmp_args} --rename-chain=\${src_arr[\$i]}:\${tch}"
                 final_args="\${final_args} --rename-chain=\${tch}:\${dst_arr[\$i]}"
             fi
         done
+    fi
+
+    if [[ -n "\${tmp_args}" ]]; then
         gemmi convert trimmed.pdb tmp_renamed.pdb \${tmp_args}
-        gemmi convert tmp_renamed.pdb template_rf3.pdb \${final_args}
+        if [[ -n "\${final_args}" ]]; then
+            gemmi convert tmp_renamed.pdb template_rf3.pdb \${final_args}
+        else
+            cp tmp_renamed.pdb template_rf3.pdb
+        fi
+    else
+        cp trimmed.pdb template_rf3.pdb
     fi
     """
 }

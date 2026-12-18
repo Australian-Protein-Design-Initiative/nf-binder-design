@@ -772,3 +772,49 @@ def test_a_design_missing_one_of_several_binder_chains_is_skipped(
     # for; letting one through would shift every later chain letter by one.
     assert prepare.collect_sequences(sorted(designs.glob("*.pdb")), ["B", "C"], ["A"]) == {}
     assert "no binder chain C" in caplog.text
+
+
+def test_pdb_only_missing_non_protein_target_fails_strict_and_drops_when_allowed(
+    tmp_path: Path, monkeypatch
+):
+    design_dir = tmp_path / "pdb_designs"
+    design_dir.mkdir()
+    (design_dir / "d_0.pdb").write_text(
+        "ATOM      1  CA  ALA A   1       0.000   0.000   0.000  1.00 50.00           C\n"
+        "ATOM      2  CA  GLY B   1       5.000   0.000   0.000  1.00 50.00           C\n"
+        "HETATM    3 ZN    ZN Q   1      10.000   0.000   0.000  1.00 50.00          ZN\n"
+        "END\n"
+    )
+    run_strict = tmp_path / "strict"
+    run_strict.mkdir()
+    monkeypatch.chdir(run_strict)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "x", str(design_dir),
+            "--binder-chain", "B",
+            "--target-chain", "A,Q",
+            "--entities-missing-from", "",
+            "--on-unsupported", "error",
+        ],
+    )
+    with pytest.raises(SystemExit) as excinfo:
+        prepare.main()
+    assert "no folding spec was generated" in str(excinfo.value)
+    assert "Q" in str(excinfo.value)
+
+    run_drop = tmp_path / "drop"
+    run_drop.mkdir()
+    monkeypatch.chdir(run_drop)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "x", str(design_dir),
+            "--binder-chain", "B",
+            "--target-chain", "A,Q",
+            "--entities-missing-from", "",
+            "--on-unsupported", "drop",
+        ],
+    )
+    assert prepare.main() == 0
+    assert (run_drop / "dropped_chains.txt").read_text().strip() == "Q"
