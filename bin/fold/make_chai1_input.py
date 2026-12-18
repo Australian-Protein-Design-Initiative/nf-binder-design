@@ -236,10 +236,13 @@ def make_chai1_input(
         overlay = build_overlay(json.loads(spec_path.read_text()), sequences)
 
     protein_sequences = {CHAIN_IDS[i]: seq for i, seq in enumerate(sequences)}
+    nucleic_chains = {e.chain_id for e in overlay.entities if e.kind in ("dna", "rna")}
 
     # Bonds inside one carried entity build its glycan string; bonds between
     # chains become restraints. A protein's own crosslink is neither - Chai-1 was
-    # not trained on intra-chain bonds, and upstream says so.
+    # not trained on intra-chain bonds, and upstream says so. Nucleic-acid bonds
+    # cannot be represented either because Chai-1's bond resolver maps restraint
+    # residue letters through amino-acid restype_1to3.
     intra: Dict[str, List[Tuple[int, str, int, str]]] = {}
     inter: List[SpecBond] = []
     dropped: List[str] = []
@@ -258,6 +261,18 @@ def make_chai1_input(
                 dropped.append(f"{bond.chain_id1}:{bond.res1}-{bond.res2}")
                 continue
             intra.setdefault(bond.chain_id1, []).append((bond.res1, bond.atom1, bond.res2, bond.atom2))
+        elif bond.chain_id1 in nucleic_chains or bond.chain_id2 in nucleic_chains:
+            msg = (
+                f"Chai-1 cannot represent nucleic-acid covalent bond {bond.chain_id1}:{bond.res1}:{bond.atom1}"
+                f"--{bond.chain_id2}:{bond.res2}:{bond.atom2} (Chai-1's bond parser resolves residue "
+                "letters through amino-acid restype_1to3). Pass --drop_unsupported_entities "
+                "(or --refold_drop_unsupported_entities) to drop it and fold the rest."
+            )
+            if on_unsupported == "error":
+                raise ValueError(msg)
+            log.warning("%s (dropping bond)", msg)
+            dropped.append(f"{bond.chain_id1}:{bond.res1}-{bond.chain_id2}:{bond.res2}")
+            continue
         else:
             inter.append(bond)
 

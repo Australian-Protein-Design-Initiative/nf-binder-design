@@ -264,8 +264,8 @@ Engine-specific limits:
 - **`boltz` and `rf3`**: covalent bond constraints apply to CCD ligands and
   polymer residues only; bonds involving SMILES ligands require
   `--refold_drop_unsupported_entities` to drop the bond.
-- **`chai1`**: supports inter-chain covalent bonds via a restraints CSV, but
-  not intra-chain bonds (such as disulphides). CCD ligands are converted to
+- **`chai1`**: supports inter-chain covalent bonds between proteins/glycans/ligands via a restraints CSV, but
+  not intra-chain bonds (such as disulphides) or nucleic-acid covalent bonds. CCD ligands are converted to
   SMILES for input and their CCD residue names are restored in the predicted
   mmCIF afterwards. Covalently bonded non-sugar CCD ligands are emitted as
   `>glycan|` records with a warning so leaving atoms are handled properly.

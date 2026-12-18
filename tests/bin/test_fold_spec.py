@@ -603,3 +603,36 @@ def test_short_target_extension_and_role_boundary_matching():
     )
     assert "A" not in ov_blocked.chain_map
     assert ov_blocked.modifications == {}
+
+
+def test_chai1_gates_nucleic_acid_covalent_bonds(tmp_path):
+    import importlib.util
+    import json
+
+    repo = Path(__file__).resolve().parents[2]
+    fasta = tmp_path / "dna_lig.fasta"
+    fasta.write_text(f">A\n{TARGET_1}\n")
+    spec = tmp_path / "spec.json"
+    spec.write_text(json.dumps({
+        "sequences": [
+            {"protein": {"id": "A", "sequence": TARGET_1}},
+            {"dna": {"id": "C", "sequence": "GGTTGG"}},
+            {"ligand": {"id": "H", "ccdCodes": ["NAG"]}},
+        ],
+        "bondedAtomPairs": [[["C", 1, "P"], ["H", 1, "C1"]]],
+    }))
+
+    chai_spec = importlib.util.spec_from_file_location("make_chai1_input", repo / "bin" / "fold" / "make_chai1_input.py")
+    chai_mod = importlib.util.module_from_spec(chai_spec)
+    chai_spec.loader.exec_module(chai_mod)
+
+    with pytest.raises(ValueError, match="nucleic-acid covalent bond"):
+        chai_mod.make_chai1_input(fasta, spec, on_unsupported="error")
+
+    fasta_text, restraints, dropped, ligand_names = chai_mod.make_chai1_input(
+        fasta, spec, on_unsupported="drop"
+    )
+    assert ">dna|name=B\nGGTTGG" in fasta_text
+    assert restraints is None
+    assert dropped == ["B:1-C:1"]
+    assert ligand_names == {}  # saccharide NAG stays >glycan|, without broken restraint
