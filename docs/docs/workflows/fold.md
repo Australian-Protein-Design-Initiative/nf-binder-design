@@ -245,7 +245,10 @@ report scores for a different molecule.
 
 Folding without those entities evaluates a different molecule, so dropping them
 is opt-in via `--drop_unsupported_entities`. When enabled, engines without
-support fold the remaining chains and log which entities were omitted.
+support fold the remaining chains and log which entities were omitted. Per-engine
+status, dropped chains, dropped features, and notes are written to
+`fold/entity_report.tsv` (and Chai-1 per-job omissions to
+`fold/chai1/<id>/chai_dropped_chains.txt`).
 
 ### Bond topology
 

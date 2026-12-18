@@ -244,6 +244,7 @@ def make_rf3_fold_spec(
             n_target_chains=n_target_chains,
             spec_binder_chains=spec_binder_chains,
             require_target_match=True,
+            on_unsupported=on_unsupported,
         )
 
     (out_dir / TEMPLATE_DIR_NAME).mkdir(parents=True, exist_ok=True)
@@ -335,6 +336,14 @@ def make_rf3_fold_spec(
                         "chain_type": "non-polymer",
                         "is_polymer": False,
                     })
+                else:
+                    msg = f"RF3 cannot represent ligand chain {ent.chain_id}: neither ccdCodes nor smiles specified"
+                    if on_unsupported == "error":
+                        raise ValueError(
+                            msg + ". Pass --drop_unsupported_entities (or --refold_drop_unsupported_entities) to omit it."
+                        )
+                    log.warning("%s (dropping ligand)", msg)
+                    continue
 
     bonds: List[List[str]] = []
     if overlay is not None and overlay.bonds:

@@ -149,3 +149,33 @@ def test_multichain_target_chains_resolved_and_emitted():
         cs.resolve_chains(chains, ["A"], ["A", "B"], [], "c1")
     with pytest.raises(ValueError, match="duplicate"):
         cs.resolve_chains(chains, ["A", "A"], ["B"], [], "c1")
+
+
+def test_main_rejects_complexes_with_differing_target_ligands(tmp_path: Path, monkeypatch):
+    c1 = tmp_path / "c1.pdb"
+    c2 = tmp_path / "c2.pdb"
+    base = (
+        "ATOM      1  CA  ALA A   1       0.000   0.000   0.000  1.00 50.00           C\n"
+        "ATOM      2  CA  GLY B   1       5.000   0.000   0.000  1.00 50.00           C\n"
+    )
+    c1.write_text(
+        base
+        + "HETATM    3 ZN    ZN Q   1      10.000   0.000   0.000  1.00 50.00          ZN\nEND\n"
+    )
+    c2.write_text(
+        base
+        + "HETATM    3 MG    MG Q   1      10.000   0.000   0.000  1.00 50.00          MG\nEND\n"
+    )
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "x",
+            str(c1), str(c2),
+            "--binder-chains", "B",
+            "--target-chains", "A",
+            "--binders-out", str(tmp_path / "binders.fasta"),
+            "--chains-out", str(tmp_path / "chains.tsv"),
+            "--targets-out", str(tmp_path / "targets.fasta"),
+        ],
+    )
+    assert cs.main() == 1

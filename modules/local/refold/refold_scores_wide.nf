@@ -24,6 +24,7 @@ process REFOLD_SCORES_WIDE {
     // Named target chains that held no sequence, so a refold missing a glycan or a
     // ligand carries that fact in its own column rather than only in the log.
     path dropped_chains
+    path entity_report
 
     output:
     path 'refold_scores.tsv', emit: scores
@@ -37,6 +38,7 @@ process REFOLD_SCORES_WIDE {
         .findAll { it.name != 'empty' }
         .collect { "--bindcraft '${it}'" }
         .join(' ')
+    def entity_report_arg = entity_report.name == 'empty' ? '' : "--entity-report '${entity_report}'"
     """
     set -euo pipefail
 
@@ -48,6 +50,7 @@ process REFOLD_SCORES_WIDE {
         --rank-metric '${foldParams(params, 'consensus_metric')}' \\
         --structure-stat '${params.refold_structure_stat}' \\
         --dropped-chains-file '${dropped_chains}' \\
+        ${entity_report_arg} \\
         -o refold_scores.tsv
     """
 }

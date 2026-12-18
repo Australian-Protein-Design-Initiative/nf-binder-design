@@ -275,14 +275,16 @@ def spec_protein_only_unsupported_features(spec_path: Path) -> List[str]:
 
 
 def consensus_targets(
-    sequences: Dict[str, Dict[str, object]], chains: List[str]
+    sequences: Dict[str, Dict[str, object]],
+    chains: List[str],
+    allow_disagreement: bool = False,
 ) -> Dict[str, str]:
     """The target sequence shared by the designs, per target chain.
 
     Preserved contig segments are copied from the input, so every design should carry
-    an identical target. A disagreement means the contig did not pin the target the
-    way the run assumed, which would make the pulldown fold a target that only some
-    designs were built against - so warn loudly and go with the majority.
+    an identical target. A disagreement means designs were built against different
+    targets, which would make the refold broadcast one target to all of them - so fail
+    by default unless --target-fasta was explicitly supplied.
     """
     out: Dict[str, str] = {}
     for chain in chains:
@@ -290,15 +292,71 @@ def consensus_targets(
             v["targets"][chain] for v in sequences.values() if chain in v["targets"]
         )
         if len(counts) > 1:
+            lengths = sorted({len(s) for s in counts})
+            reps = []
+            seen_seqs = set()
+            for did in sorted(sequences):
+                seq = sequences[did]["targets"].get(chain)
+                if seq is not None and seq not in seen_seqs:
+                    seen_seqs.add(seq)
+                    reps.append(did)
+            if not allow_disagreement:
+                raise SystemExit(
+                    f"ERROR: designs disagree on the sequence of target chain {chain} "
+                    f"({len(counts)} distinct sequences, lengths {lengths}; examples: "
+                    f"{', '.join(reps[:5])}). REFOLD folds every binder against a single "
+                    "target assembly and shared folding spec. Split the batch by target, "
+                    "or pass --refold_target_fasta to explicitly set the target sequence."
+                )
             logging.warning(
                 "designs disagree on the sequence of target chain %s (%d distinct, "
-                "lengths %s); using the most common one",
+                "lengths %s); using the most common one for --target-fasta check",
                 chain,
                 len(counts),
-                sorted({len(s) for s in counts}),
+                lengths,
             )
         out[chain] = counts.most_common(1)[0][0]
     return out
+
+
+def _format_chemistry_signature(sig: tuple) -> str:
+    if not sig:
+        return "none"
+    parts = []
+    for cid, items in sig:
+        res_str = ",".join(f"{name}x{cnt}" for name, cnt in items)
+        parts.append(f"{cid}:[{res_str}]")
+    return " ".join(parts)
+
+
+def check_target_chemistry_consistency(
+    structures: List[Path],
+    binder_chains: List[str],
+    selected_ids: set,
+) -> None:
+    """Reject batches whose target non-polymer/modified-residue signatures differ."""
+    if len(structures) <= 1:
+        return
+    mod = _load_pdb_to_fasta()
+    by_sig: Dict[tuple, str] = {}
+    for path in structures:
+        did = _design_id(path)
+        if did not in selected_ids:
+            continue
+        sig = mod.target_chemistry_signature(path, binder_chains)
+        by_sig.setdefault(sig, did)
+    if len(by_sig) > 1:
+        details = "; ".join(
+            f"{did} ({_format_chemistry_signature(sig)})"
+            for sig, did in sorted(by_sig.items(), key=lambda kv: kv[1])[:5]
+        )
+        raise SystemExit(
+            f"ERROR: designs differ in target non-protein/modified residue composition "
+            f"({len(by_sig)} distinct signatures: {details}). REFOLD extracts one shared "
+            "folding spec per batch and would otherwise apply one design's ligands, "
+            "glycans, nucleic acids or PTMs to every design. Run refold separately per "
+            "target/ligand condition."
+        )
 
 
 def read_target_fasta(path: Path, n_chains: int) -> List[str]:
@@ -421,6 +479,11 @@ def main() -> int:
         default="",
         help="Comma-separated spec-capable engines with narrower support (e.g. openfold3).",
     )
+    parser.add_argument(
+        "--spec-chain-map",
+        default=None,
+        help="Optional JSON mapping design author_asym_id -> spec label_asym_id.",
+    )
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
@@ -463,12 +526,23 @@ def main() -> int:
         )
         return 1
 
+    check_target_chemistry_consistency(structures, binder_chains, set(sequences))
+
     entities_missing_from = (
         None
         if args.entities_missing_from is None
         else [e for e in args.entities_missing_from.split(",") if e]
     )
     spec_path = Path(args.spec) if args.spec else None
+    spec_chain_map: Dict[str, str] = {}
+    if args.spec_chain_map:
+        cm_path = Path(args.spec_chain_map)
+        if cm_path.exists() and cm_path.stat().st_size > 0:
+            raw_cm = json.loads(cm_path.read_text())
+            if isinstance(raw_cm, dict):
+                spec_chain_map = {str(k): str(v) for k, v in raw_cm.items()}
+    mapped_target_set = {spec_chain_map.get(c, c) for c in target_chains}
+    mapped_binder_set = {spec_chain_map.get(c, c) for c in binder_chains}
     spec_non_prot = spec_non_protein_chains(spec_path) if spec_path is not None else []
     spec_non_prot_set = set(spec_non_prot)
     present_prot = {c for v in sequences.values() for c in v["targets"]}
@@ -494,7 +568,7 @@ def main() -> int:
     absent_requested = [
         c for c in target_chains
         if c not in present_prot
-        and c not in spec_non_prot_set
+        and spec_chain_map.get(c, c) not in spec_non_prot_set
         and (c not in struct_chain_ids or spec_path is not None)
     ]
     if absent_requested:
@@ -505,7 +579,7 @@ def main() -> int:
         )
 
     spec_extra_chains = [
-        c for c in spec_non_prot if c not in binder_chains and c not in target_chains
+        c for c in spec_non_prot if c not in mapped_binder_set and c not in mapped_target_set
     ]
     # Gate all non-protein entities present in the spec, even when not listed in
     # --target-chain (e.g. RFD3 ligands like ZN/ATP that are outside the polymer contig).
@@ -559,7 +633,9 @@ def main() -> int:
                 if cid not in dropped_chains:
                     dropped_chains.append(cid)
 
-    design_targets = consensus_targets(sequences, polymer_chains)
+    design_targets = consensus_targets(
+        sequences, polymer_chains, allow_disagreement=bool(args.target_fasta)
+    )
 
     if args.target_fasta:
         target_seqs = read_target_fasta(Path(args.target_fasta), len(polymer_chains))

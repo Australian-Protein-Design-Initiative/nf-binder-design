@@ -98,14 +98,60 @@ def test_target_is_shared_across_designs(designs: Path):
     assert prepare.consensus_targets(sequences, ["A"]) == {"A": "AG"}
 
 
-def test_consensus_target_takes_the_majority_and_warns(caplog):
+def test_consensus_target_disagreement_fails_strict_and_warns_with_target_fasta(caplog):
     sequences = {
         "a": {"binders": {"B": "A"}, "targets": {"A": "AG"}},
         "b": {"binders": {"B": "A"}, "targets": {"A": "AG"}},
         "c": {"binders": {"B": "A"}, "targets": {"A": "AGS"}},
     }
-    assert prepare.consensus_targets(sequences, ["A"]) == {"A": "AG"}
+    with pytest.raises(SystemExit) as excinfo:
+        prepare.consensus_targets(sequences, ["A"])
+    assert "disagree on the sequence of target chain A" in str(excinfo.value)
+    assert "--refold_target_fasta" in str(excinfo.value)
+
+    assert prepare.consensus_targets(sequences, ["A"], allow_disagreement=True) == {"A": "AG"}
     assert "disagree on the sequence of target chain A" in caplog.text
+
+
+def test_target_chemistry_consistency_rejects_differing_ligands_and_ptms(tmp_path: Path):
+    d1 = tmp_path / "d_0.pdb"
+    d2 = tmp_path / "d_1.pdb"
+    d3 = tmp_path / "d_2.pdb"
+    base = (
+        "ATOM      1  CA  ALA A   1       0.000   0.000   0.000  1.00 50.00           C\n"
+        "ATOM      2  CA  GLY B   1       5.000   0.000   0.000  1.00 50.00           C\n"
+    )
+    d1.write_text(
+        base
+        + "HETATM    3 ZN    ZN Q   1      10.000   0.000   0.000  1.00 50.00          ZN\n"
+        + "HETATM    4  O   HOH W   1      15.000   0.000   0.000  1.00 50.00           O\nEND\n"
+    )
+    d2.write_text(
+        base
+        + "HETATM    3 MG    MG Q   1      10.000   0.000   0.000  1.00 50.00          MG\nEND\n"
+    )
+    d3.write_text(
+        "ATOM      1  CA  SEP A   1       0.000   0.000   0.000  1.00 50.00           C\n"
+        "ATOM      2  CA  GLY B   1       5.000   0.000   0.000  1.00 50.00           C\nEND\n"
+    )
+    # Identical ligand (ignoring water) passes.
+    d1_dup = tmp_path / "d_dup.pdb"
+    d1_dup.write_text(
+        base
+        + "HETATM    3 ZN    ZN Q   1      10.000   0.000   0.000  1.00 50.00          ZN\nEND\n"
+    )
+    prepare.check_target_chemistry_consistency([d1, d1_dup], ["B"], {"d_0", "d_dup"})
+
+    # Different ligand fails.
+    with pytest.raises(SystemExit) as excinfo:
+        prepare.check_target_chemistry_consistency([d1, d2], ["B"], {"d_0", "d_1"})
+    assert "non-protein/modified residue composition" in str(excinfo.value)
+    assert "ZN" in str(excinfo.value) and "MG" in str(excinfo.value)
+
+    # Different PTM fails.
+    with pytest.raises(SystemExit) as excinfo:
+        prepare.check_target_chemistry_consistency([d1, d3], ["B"], {"d_0", "d_2"})
+    assert "SEP" in str(excinfo.value)
 
 
 def test_every_target_chain_is_read(multichain_designs: Path):
@@ -818,3 +864,59 @@ def test_pdb_only_missing_non_protein_target_fails_strict_and_drops_when_allowed
     )
     assert prepare.main() == 0
     assert (run_drop / "dropped_chains.txt").read_text().strip() == "Q"
+
+
+def test_summary_to_wide_entity_report_per_engine_and_fallback(tmp_path: Path, monkeypatch):
+    summary = tmp_path / "summary.tsv"
+    summary.write_text(
+        "target\tbinder\ttool\tiptm_max\n"
+        "tgt\td0\topenfold3\t0.8\n"
+        "tgt\td0\tboltz\t0.85\n"
+    )
+    dropped = tmp_path / "dropped_chains.txt"
+    dropped.write_text("E\nF\n")
+    report = tmp_path / "entity_report.tsv"
+    report.write_text(
+        "engine\tstatus\tdropped_chains\tdropped_features\tnotes\n"
+        "openfold3\tpartial\tE,F\tcovalent_ligand_bonds\tmulti-CCD ligands unsupported\n"
+        "boltz\tfull\t\t\t\n"
+    )
+    out = tmp_path / "wide.tsv"
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "x", str(summary), "--metrics", "iptm",
+            "--dropped-chains-file", str(dropped),
+            "--entity-report", str(report),
+            "-o", str(out),
+        ],
+    )
+    assert to_wide.main() == 0
+    header, row = [line.split("\t") for line in out.read_text().splitlines()]
+    rec = dict(zip(header, row))
+    assert rec["openfold3_dropped_entities"] == "E,F,covalent_ligand_bonds"
+    assert "boltz_dropped_entities" not in rec
+    assert "refold_dropped_chains" not in rec
+
+    # Fallback when all engines report protein_only (e.g. PDB-only refold with no spec).
+    report_po = tmp_path / "entity_report_po.tsv"
+    report_po.write_text(
+        "engine\tstatus\tdropped_chains\tdropped_features\tnotes\n"
+        "openfold3\tprotein_only\t\t\t\n"
+        "boltz\tprotein_only\t\t\t\n"
+    )
+    out_fb = tmp_path / "wide_fb.tsv"
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "x", str(summary), "--metrics", "iptm",
+            "--dropped-chains-file", str(dropped),
+            "--entity-report", str(report_po),
+            "-o", str(out_fb),
+        ],
+    )
+    assert to_wide.main() == 0
+    header_fb, row_fb = [line.split("\t") for line in out_fb.read_text().splitlines()]
+    rec_fb = dict(zip(header_fb, row_fb))
+    assert rec_fb["refold_dropped_chains"] == "E,F"
+    assert "openfold3_dropped_entities" not in rec_fb

@@ -106,6 +106,7 @@ def make_openfold3_input(
             n_target_chains=n_target_chains,
             spec_binder_chains=spec_binder_chains,
             require_target_match=True,
+            on_unsupported=on_unsupported,
         )
 
     multi_ccd_ids = set()
@@ -216,6 +217,12 @@ def make_openfold3_input(
                 elif ent.smiles:
                     lig["smiles"] = ent.smiles
                 else:
+                    msg = f"OpenFold3 cannot represent ligand chain {ent.chain_id}: neither ccdCodes nor smiles specified"
+                    if on_unsupported == "error":
+                        raise ValueError(
+                            msg + ". Pass --drop_unsupported_entities (or --refold_drop_unsupported_entities) to omit it."
+                        )
+                    log.warning("%s (dropping ligand)", msg)
                     continue
                 chains.append(lig)
 

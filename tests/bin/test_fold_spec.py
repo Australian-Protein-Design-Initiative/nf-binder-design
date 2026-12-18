@@ -93,7 +93,9 @@ def test_a_bond_on_a_dropped_chain_is_dropped_not_moved():
     spec = _spec()
     # A disulphide inside the spec design's own binder: no sibling design has it.
     spec["bondedAtomPairs"].append([["B", 2, "SG"], ["B", 9, "SG"]])
-    ov = mod.build_overlay(spec, [TARGET_1, TARGET_2, OTHER_BINDER])
+    with pytest.raises(ValueError, match="would be dropped"):
+        mod.build_overlay(spec, [TARGET_1, TARGET_2, OTHER_BINDER], on_unsupported="error")
+    ov = mod.build_overlay(spec, [TARGET_1, TARGET_2, OTHER_BINDER], on_unsupported="drop")
     assert ov.dropped_bonds == [[["B", 2, "SG"], ["B", 9, "SG"]]]
     assert all("B" not in (b.chain_id1, b.chain_id2) or b.res1 != 2 for b in ov.bonds)
 
@@ -195,7 +197,7 @@ def test_ambiguous_repeated_subsequence_is_not_shifted():
         ],
         "bondedAtomPairs": [[["A", 2, "ND2"], ["E", 1, "C1"]]],
     }
-    ov = mod.build_overlay(spec, [repeat_unit + repeat_unit])
+    ov = mod.build_overlay(spec, [repeat_unit + repeat_unit], on_unsupported="drop")
     assert "A" not in ov.chain_map
     assert ov.unmatched_spec_chains == ["A"]
     assert len(ov.dropped_bonds) == 1
@@ -414,7 +416,9 @@ def test_short_binder_subsequence_does_not_transfer_crosslink():
         ],
         "bondedAtomPairs": [[["A", 1, "SG"], ["B", 3, "SG"]]],
     }
-    ov = mod.build_overlay(spec, [TARGET_1, "GACCG"])
+    with pytest.raises(ValueError, match="would be dropped"):
+        mod.build_overlay(spec, [TARGET_1, "GACCG"], on_unsupported="error")
+    ov = mod.build_overlay(spec, [TARGET_1, "GACCG"], on_unsupported="drop")
     assert "B" not in ov.chain_map
     assert ov.bonds == []
 
@@ -896,3 +900,109 @@ def test_author_to_label_chain_map_handles_7zkm_1fzj_and_collision(tmp_path):
         n_target_chains=1, spec_binder_chains=[col_map["A"]],
     )
     assert af3_ok["sequences"][0]["protein"]["modifications"] == [{"ptmType": "SEP", "ptmPosition": 2}]
+
+
+def test_protenix_gates_smiles_bonds_on_unsupported(tmp_path):
+    import json
+
+    make_protenix = _load_bin_fold("make_protenix_input")
+    fasta = tmp_path / "pair.fasta"
+    fasta.write_text(f">t\n{TARGET_1}\n>b\n{OTHER_BINDER}\n")
+    spec_file = tmp_path / "spec.json"
+    spec_file.write_text(json.dumps({
+        "sequences": [
+            {"protein": {"id": "A", "sequence": TARGET_1}},
+            {"ligand": {"id": "L", "smiles": "CCO"}},
+        ],
+        "bondedAtomPairs": [[["A", 3, "ND2"], ["L", 1, "C1"]]],
+    }))
+    with pytest.raises(ValueError, match="SMILES"):
+        make_protenix.make_protenix_input(
+            fasta, "x", out_dir=tmp_path, spec_path=spec_file, on_unsupported="error"
+        )
+    out = make_protenix.make_protenix_input(
+        fasta, "x", out_dir=tmp_path, spec_path=spec_file, on_unsupported="drop"
+    )
+    assert "covalent_bonds" not in out
+    assert any("ligand" in entry for entry in out["sequences"])
+
+
+def test_malformed_ligand_gated_across_builders(tmp_path):
+    import json
+
+    fasta = tmp_path / "pair.fasta"
+    fasta.write_text(f">t\n{TARGET_1}\n>b\n{OTHER_BINDER}\n")
+    spec_file = tmp_path / "bad_lig.json"
+    spec_file.write_text(json.dumps({
+        "sequences": [
+            {"protein": {"id": "A", "sequence": TARGET_1}},
+            {"ligand": {"id": "L"}},
+        ]
+    }))
+    make_boltz = _load_bin_fold("make_boltz_complex_yaml")
+    make_of3 = _load_bin_fold("make_openfold3_input")
+    make_protenix = _load_bin_fold("make_protenix_input")
+    make_rf3 = _load_bin_fold("make_rf3_fold_spec")
+    make_af3 = _load_bin_fold("make_af3_input")
+
+    calls = [
+        ("boltz", lambda mode: make_boltz.make_boltz_complex_yaml(fasta, spec_path=spec_file, on_unsupported=mode)),
+        ("openfold3", lambda mode: make_of3.make_openfold3_input(fasta, "x", out_dir=tmp_path, spec_path=spec_file, on_unsupported=mode)),
+        ("protenix", lambda mode: make_protenix.make_protenix_input(fasta, "x", out_dir=tmp_path, spec_path=spec_file, on_unsupported=mode)),
+        ("rf3", lambda mode: make_rf3.make_rf3_fold_spec(fasta, "x", out_dir=tmp_path, spec_path=spec_file, on_unsupported=mode)),
+        ("af3", lambda mode: make_af3.make_af3_input(fasta, "x", out_dir=tmp_path, seed=1, spec_path=spec_file, on_unsupported=mode)),
+    ]
+    for name, fn in calls:
+        with pytest.raises(ValueError, match="neither ccdCodes nor smiles"):
+            fn("error")
+        res = fn("drop")
+        assert res is not None, name
+
+
+def test_prepare_inputs_uses_spec_chain_map_for_non_protein_target(tmp_path, monkeypatch):
+    import json
+
+    prepare_spec = importlib.util.spec_from_file_location(
+        "prepare_inputs_cm",
+        Path(__file__).resolve().parents[2] / "bin" / "refold" / "prepare_inputs.py",
+    )
+    prepare = importlib.util.module_from_spec(prepare_spec)
+    prepare_spec.loader.exec_module(prepare)
+
+    d_dir = tmp_path / "designs"
+    d_dir.mkdir()
+    (d_dir / "d0.pdb").write_text(
+        "ATOM      1  CA  ALA A   1       0.000   0.000   0.000  1.00 50.00           C\n"
+        "ATOM      2  CA  GLY B   1       5.000   0.000   0.000  1.00 50.00           C\n"
+        "HETATM    3 ZN    ZN Z   1      10.000   0.000   0.000  1.00 50.00          ZN\n"
+        "END\n"
+    )
+    # Spec uses label_asym_id "Q" for the ligand whose author chain ID is "Z".
+    spec_file = tmp_path / "spec.json"
+    spec_file.write_text(json.dumps({
+        "sequences": [
+            {"protein": {"id": "A", "sequence": "A"}},
+            {"protein": {"id": "B", "sequence": "G"}},
+            {"ligand": {"id": "Q", "ccdCodes": ["ZN"]}},
+        ]
+    }))
+    chain_map = tmp_path / "chain_map.json"
+    chain_map.write_text(json.dumps({"A": "A", "B": "B", "Z": "Q"}))
+
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    monkeypatch.chdir(run_dir)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "x", str(d_dir),
+            "--binder-chain", "B",
+            "--target-chain", "A,Z",
+            "--spec", str(spec_file),
+            "--spec-chain-map", str(chain_map),
+            "--entities-missing-from", "",
+            "--on-unsupported", "error",
+        ],
+    )
+    assert prepare.main() == 0
+    assert (run_dir / "dropped_chains.txt").read_text().strip() == ""

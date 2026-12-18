@@ -16,6 +16,8 @@ process GENERATE_CHAI1_INPUT {
 
     container 'ghcr.io/australian-protein-design-initiative/containers/nf-binder-design-utils:0.1.11'
 
+    publishDir path: { "${params.outdir}/${params.fold_publish_dir ?: 'fold'}/chai1/${meta.id}" }, mode: 'copy', pattern: 'chai_dropped_chains.txt'
+
     input:
     tuple val(meta), path(fasta), path(a3ms)
     path spec

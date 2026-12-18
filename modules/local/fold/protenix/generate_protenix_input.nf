@@ -31,8 +31,9 @@ process GENERATE_PROTENIX_INPUT {
     def templates_arg = foldParams(params, 'templates') \
         ? "--templates-dir ${templates}" + (template_chains ? " --template-chains ${template_chains.join(' ')}" : '') \
         : ''
+    def drop_unsupported = foldParams(params, 'drop_unsupported_entities') ? 'drop' : 'error'
     def role_args = foldSpecRoleArgs(meta)
-    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}' ${role_args}".trim()
+    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}' --on-unsupported '${drop_unsupported}' ${role_args}".trim()
     """
     python ${projectDir}/bin/fold/make_protenix_input.py \\
         --fasta ${fasta} \\

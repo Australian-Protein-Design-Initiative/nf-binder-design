@@ -14,13 +14,15 @@ import logging
 import csv
 import gzip
 from pathlib import Path
-from typing import List, Optional, Dict, Any
+from typing import Collection, List, Optional, Dict, Any, Tuple
 from Bio.PDB import MMCIFParser, PDBParser
 from Bio.PDB.MMCIF2Dict import MMCIF2Dict
 from Bio.PDB.Polypeptide import protein_letters_3to1, protein_letters_3to1_extended, is_aa
 
 _SKIP_NAMES = frozenset({"empty.cif", "empty"})
 _STRUCTURE_GLOBS = ("*.pdb", "*.cif", "*.mmcif", "*.pdb.gz", "*.cif.gz", "*.mmcif.gz")
+STANDARD_AA_3 = frozenset(protein_letters_3to1)
+_WATER_RESNAMES = frozenset({"HOH", "WAT", "DOD"})
 
 # is_aa() says no to UNK, so without this an unknown residue would vanish from the
 # sequence instead of taking a position in it, shifting every residue after it.
@@ -253,6 +255,49 @@ def get_chain_sequences(
         return reconciled
 
     return sequences
+
+
+def target_chemistry_signature(
+    path: Path, exclude_chains: Collection[str] = ()
+) -> Tuple[Tuple[str, Tuple[Tuple[str, int], ...]], ...]:
+    """Non-water, non-canonical-AA residue counts per non-excluded chain in model 0.
+
+    Captures ligands, ions, glycans, DNA/RNA nucleotides, and modified protein
+    residues (PTMs) so batch refold/pulldown can detect mixed target chemistry
+    before broadcasting a single folding spec across the batch.
+    """
+    from collections import Counter
+
+    p = Path(path)
+    lower = p.name.lower()
+    is_gzip = lower.endswith(".gz")
+    is_cif = (lower[:-3] if is_gzip else lower).endswith((".cif", ".mmcif"))
+    parser = MMCIFParser(QUIET=True) if is_cif else PDBParser(QUIET=True)
+    opener = gzip.open if is_gzip else open
+    with opener(p, "rt") as handle:
+        structure = parser.get_structure("structure", handle)
+
+    first_model = next(iter(structure), None)
+    if first_model is None:
+        return ()
+
+    excluded = {c.strip() for c in exclude_chains}
+    sig: List[Tuple[str, Tuple[Tuple[str, int], ...]]] = []
+    for chain in first_model.get_chains():
+        cid = chain.id.strip()
+        if not cid or cid in excluded:
+            continue
+        counts: Counter = Counter()
+        for res in chain:
+            resname = res.get_resname().strip().upper()
+            if res.id[0] == "W" or resname in _WATER_RESNAMES:
+                continue
+            if res.id[0] == " " and resname in STANDARD_AA_3:
+                continue
+            counts[resname] += 1
+        if counts:
+            sig.append((cid, tuple(sorted(counts.items()))))
+    return tuple(sorted(sig))
 
 
 def expand_structure_inputs(files: List[str]) -> List[str]:

@@ -179,6 +179,7 @@ workflow REFOLD {
         engines.findAll { !(it in foldSpecEngines()) },
         ch_fold_spec,
         engines.findAll { it == 'openfold3' },
+        ch_spec_chain_map,
     )
 
     // The design chains that actually made it into targets.fasta, in record order.
@@ -404,6 +405,7 @@ workflow REFOLD {
         REFOLD_SAMPLE_SCORES.out.scores,
         params.refold_metrics,
         REFOLD_PREPARE_INPUTS.out.dropped_chains,
+        FOLD_PULLDOWN_CORE.out.entity_report,
     )
 
     emit:

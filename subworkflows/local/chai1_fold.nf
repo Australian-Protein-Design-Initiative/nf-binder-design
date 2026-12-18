@@ -125,4 +125,5 @@ workflow CHAI1_FOLD {
     emit:
     predictions = CHAI1_PROCESS.out.predictions
     tsv = ch_tsv
+    dropped = GENERATE_CHAI1_INPUT.out.dropped
 }

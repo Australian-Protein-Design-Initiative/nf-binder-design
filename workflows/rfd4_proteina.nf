@@ -269,6 +269,13 @@ workflow RFD4_PROTEINA {
     rfd4TargetChains = chain_lists[0]
     rfd4BinderChains = chain_lists[1]
     rfd4BinderChain = rfd4BinderChains[0]
+    if (rfd4BinderChains.size() > 1) {
+        log.warn(
+            "rfd4_proteina: multi-chain binder (${rfd4BinderChains.join(',')}) detected; " +
+            "structural filters and design-level sequence summaries use only the first " +
+            "chain (${rfd4BinderChain}), while REFOLD folds all binder chains."
+        )
+    }
 
     UNIQUE_ID()
     // UNIQUE_ID and PARSE_RFD4_CONFIG take only value channels (or none), so their outputs

@@ -155,6 +155,7 @@ def make_af3_input(
     paired_msa_mode: str = "path",
     templates_mode: str = "inline",
     spec_path: Optional[Path] = None,
+    on_unsupported: str = "error",
     n_target_chains: Optional[int] = None,
     spec_binder_chains: Optional[Sequence[str]] = None,
 ) -> dict:
@@ -178,6 +179,7 @@ def make_af3_input(
             n_target_chains=n_target_chains,
             spec_binder_chains=spec_binder_chains,
             require_target_match=True,
+            on_unsupported=on_unsupported,
         )
 
     n = len(sequences)
@@ -233,6 +235,14 @@ def make_af3_input(
                     lig["ccdCodes"] = ent.ccd_codes
                 elif ent.smiles:
                     lig["smiles"] = ent.smiles
+                else:
+                    msg = f"AF3 cannot represent ligand chain {ent.chain_id}: neither ccdCodes nor smiles specified"
+                    if on_unsupported == "error":
+                        raise ValueError(
+                            msg + ". Pass --drop_unsupported_entities (or --refold_drop_unsupported_entities) to omit it."
+                        )
+                    log.warning("%s (dropping ligand)", msg)
+                    continue
                 entries.append({"ligand": lig})
             elif ent.kind in ("dna", "rna"):
                 nuc = {"id": ent.chain_id, "sequence": ent.sequence}
@@ -295,6 +305,13 @@ def main() -> int:
                              "search: omit the key so AF3's own data pipeline searches for templates "
                              "(needs --run_data_pipeline=true), as Germinal does.")
     parser.add_argument("--spec", default=None, help="Optional AF3 folding-spec JSON to overlay non-polymer entities and bonds")
+    parser.add_argument(
+        "--on-unsupported",
+        dest="on_unsupported",
+        choices=("error", "drop"),
+        default="error",
+        help="How to handle entities or bonds unsupported by AF3 [default: error]",
+    )
     parser.add_argument("--n-target-chains", dest="n_target_chains", type=int, default=None,
                         help="Number of leading target protein chains in --fasta when disambiguating spec chain roles")
     parser.add_argument("--spec-binder-chains", dest="spec_binder_chains", default=None,
@@ -316,6 +333,7 @@ def main() -> int:
         paired_msa_mode=args.paired_msa_mode,
         templates_mode=args.templates_mode,
         spec_path=Path(args.spec) if args.spec else None,
+        on_unsupported=args.on_unsupported,
         n_target_chains=args.n_target_chains,
         spec_binder_chains=parse_chain_list(args.spec_binder_chains),
     )

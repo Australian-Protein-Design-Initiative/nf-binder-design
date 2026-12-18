@@ -260,7 +260,7 @@ def main() -> int:
             chain_rows.append((rec_id, path.name, chain, target_chain))
 
         resolved_tlist = [c for c in target_chain.split(",") if c]
-        complex_targets.append((cid, tuple((c, chains[c]) for c in resolved_tlist)))
+        complex_targets.append((cid, tuple((c, chains[c]) for c in resolved_tlist), path, present_binders))
 
     if not binder_records:
         logging.error("no binder sequences extracted")
@@ -300,9 +300,13 @@ def main() -> int:
         # Deduplicate by sequence tuple: the usual case is many binders against one target
         # (single-chain or multi-chain assembly), which must become one target assembly.
         by_seq: Dict[Tuple[str, ...], Tuple[str, Tuple[Tuple[str, str], ...]]] = {}
-        for cid, chain_seq_pairs in complex_targets:
+        by_chem: Dict[tuple, str] = {}
+        for cid, chain_seq_pairs, cpath, c_binders in complex_targets:
             key = tuple(seq for _, seq in chain_seq_pairs)
             by_seq.setdefault(key, (cid, chain_seq_pairs))
+            if len(complex_targets) > 1:
+                sig = mod.target_chemistry_signature(cpath, c_binders)
+                by_chem.setdefault(sig, cid)
         if len(by_seq) > 1:
             logging.error(
                 "the complexes hold %d distinct target sequences (%s). A pulldown "
@@ -312,6 +316,20 @@ def main() -> int:
                 len(by_seq),
                 ", ".join(sorted(cid for cid, _ in by_seq.values())),
                 len(by_seq) * len(binder_records),
+            )
+            return 1
+        if len(by_chem) > 1:
+            details = "; ".join(
+                f"{cid} ({' '.join(f'{ch}:[' + ','.join(f'{r}x{n}' for r, n in items) + ']' for ch, items in sig) if sig else 'none'})"
+                for sig, cid in sorted(by_chem.items(), key=lambda kv: kv[1])[:5]
+            )
+            logging.error(
+                "the complexes differ in target non-protein/modified residue composition "
+                "(%d distinct signatures: %s). fold_pulldown builds a single shared "
+                "folding spec from the complexes; pass --targets or split the run per "
+                "target/ligand condition.",
+                len(by_chem),
+                details,
             )
             return 1
         _, chain_seq_pairs = next(iter(by_seq.values()))

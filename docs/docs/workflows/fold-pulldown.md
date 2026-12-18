@@ -244,12 +244,14 @@ identity emit a warning.
 
     Without `--targets`, target sequences are extracted from the complexes'
     `--target_chains` and deduplicated by sequence tuple. If the complexes
-    contain more than one distinct target assembly, the run stops; pass
-    `--targets` explicitly to specify the target(s). When `--targets` is
+    contain more than one distinct target sequence assembly or differ in target
+    non-protein/modified residue composition, the run stops; pass `--targets`
+    explicitly or split the run per target/ligand condition. When `--targets` is
     omitted and `--complex_structures` are mmCIF files, a folding specification
     (`fold_pulldown/input/fold_pulldown_spec.json`) is extracted automatically from the first complex so
     non-protein entities and covalent bonds are included by spec-capable
-    engines (controlled by `--bonds_from` and `--drop_unsupported_entities`).
+    engines (controlled by `--bonds_from` and `--drop_unsupported_entities`), and
+    per-engine handling is reported in `fold_pulldown/entity_report.tsv`.
 
 ## Interpreting scores
 

@@ -20,6 +20,7 @@ include { ESMFOLD2_FOLD } from './esmfold2_fold'
 include { ESMFOLD2_FOLD as ESMFOLD2_FAST_FOLD } from './esmfold2_fold'
 include { ENGENS_CLUSTER } from './engens'
 include { FOLD_MERGE_SCORES } from '../../modules/local/fold/common/fold_merge_scores'
+include { FOLD_ENTITY_REPORT } from '../../modules/local/fold/common/fold_entity_report'
 
 workflow FOLD_PREDICT {
     take:
@@ -54,6 +55,7 @@ workflow FOLD_PREDICT {
     ch_af3_pred = Channel.empty()
     ch_openfold3_pred = Channel.empty()
     ch_chai1_pred = Channel.empty()
+    ch_chai1_dropped = Channel.empty()
     ch_esmfold2_pred = Channel.empty()
     ch_esmfold2_fast_pred = Channel.empty()
     ch_scores = Channel.empty()
@@ -101,6 +103,7 @@ workflow FOLD_PREDICT {
         CHAI1_FOLD(ch_for_openfold3, ch_templates, ch_spec, publish_label)
         ch_chai1_pred = CHAI1_FOLD.out.predictions.map { meta, files -> [meta + [fold_tool: 'chai1'], files] }
         ch_scores = ch_scores.mix(CHAI1_FOLD.out.tsv)
+        ch_chai1_dropped = CHAI1_FOLD.out.dropped
     }
     if ('esmfold2' in methods) {
         ESMFOLD2_FOLD(ch_for_esmfold2, 'esmfold2', ch_spec, publish_label)
@@ -115,6 +118,12 @@ workflow FOLD_PREDICT {
 
     FOLD_MERGE_SCORES(ch_scores.collect(), publish_label)
 
+    def empty_chai_dropped = file("${projectDir}/assets/dummy_files/empty")
+    ch_chai_dropped_file = ('chai1' in methods)
+        ? ch_chai1_dropped.collectFile(name: 'chai_dropped_merged.txt', newLine: true).ifEmpty(empty_chai_dropped)
+        : Channel.value(empty_chai_dropped)
+    FOLD_ENTITY_REPORT(ch_spec, methods, publish_label, ch_chai_dropped_file)
+
     ch_predictions = ch_af2_pred.mix(ch_af2_mono_pred, ch_boltz_pred, ch_rf3_pred, ch_protenix_pred, ch_af3_pred, ch_openfold3_pred, ch_chai1_pred, ch_esmfold2_pred, ch_esmfold2_fast_pred)
 
     if (!params.skip_engens) {
@@ -124,4 +133,5 @@ workflow FOLD_PREDICT {
     emit:
     scores = FOLD_MERGE_SCORES.out.tsv
     predictions = ch_predictions
+    entity_report = FOLD_ENTITY_REPORT.out.report
 }

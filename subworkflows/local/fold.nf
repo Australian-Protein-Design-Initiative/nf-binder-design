@@ -59,4 +59,5 @@ workflow FOLD {
     emit:
     scores = FOLD_PREDICT.out.scores
     predictions = FOLD_PREDICT.out.predictions
+    entity_report = FOLD_PREDICT.out.entity_report
 }

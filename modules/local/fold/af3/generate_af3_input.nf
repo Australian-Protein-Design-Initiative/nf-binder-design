@@ -53,8 +53,9 @@ process GENERATE_AF3_INPUT {
             --out "\${f%.protenix_unpaired.a3m}.af3_paired.a3m"
     done""" \
         : 'true'
+    def drop_unsupported = foldParams(params, 'drop_unsupported_entities') ? 'drop' : 'error'
     def role_args = foldSpecRoleArgs(meta)
-    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}' ${role_args}".trim()
+    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}' --on-unsupported '${drop_unsupported}' ${role_args}".trim()
     def mode_args = af3InputModeArgs(params)
     def seeds = (meta.af3_seeds ?: [meta.af3_seed]).join(' ')
     """

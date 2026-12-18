@@ -87,12 +87,15 @@ When an mmCIF input is supplied (`--method fold --input assembly.cif`, `--method
 | Engine | Multi-CCD glycans | Single-CCD ligand | DNA / RNA | Modified residues | Covalent bonds | `iptm_binder` | `ipsae2` |
 |---|---|---|---|---|---|---|---|
 | `esmfold2`, `esmfold2_fast` | yes | yes | yes | yes | yes | yes | yes |
-| `af3`, `protenix` | yes | yes | yes | yes | yes | yes | yes |
+| `af3` | yes | yes | yes | yes | yes | yes | yes |
+| `protenix` | yes | yes | yes | yes | CCD ligands only | yes | yes |
 | `boltz` | yes | yes | yes | yes | CCD ligands only | yes | yes |
 | `rf3` | yes | yes | yes | yes | CCD ligands only | no | yes |
 | `chai1` | yes | yes | yes | yes | inter-chain only | yes | yes |
 | `openfold3` | no | yes | yes | yes | no | yes | yes |
 | `af2`, `af2_mono` | no | no | no | no | no | no | yes |
+
+Per-engine entity, PTM, and covalent-bond handling is summarised in `entity_report.tsv` (`<engine>_dropped_entities` in `refold_scores.tsv` for engines with `status=partial`). Batch refold and `--complex_structures` pulldown without `--targets` fail fast if designs/complexes disagree on target sequences or non-protein/modified residue composition.
 
 ## Practical settings
 

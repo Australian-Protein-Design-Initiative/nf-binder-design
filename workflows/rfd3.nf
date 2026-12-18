@@ -325,6 +325,13 @@ workflow RFD3 {
     def rfd3TargetChain = rfd3TargetChains.join(',')
     def rfd3BinderChain = rfd3BinderChains.join(',')
     def rfd3FirstBinderChain = rfd3BinderChains[0]
+    if (rfd3BinderChains.size() > 1) {
+        log.warn(
+            "rfd3: multi-chain binder (${rfd3BinderChain}) detected; structural filters " +
+            "and design-level sequence summaries use only the first chain " +
+            "(${rfd3FirstBinderChain}), while REFOLD folds all binder chains."
+        )
+    }
     def mpnnRaw = params.mpnn_designed_chains?.toString()?.trim()
     def effectiveMpnnDesignedChains = (mpnnRaw && !mpnnRaw.equalsIgnoreCase('auto')) ? mpnnRaw : rfd3BinderChain
     def mpnnBinderSeqChain = effectiveMpnnDesignedChains

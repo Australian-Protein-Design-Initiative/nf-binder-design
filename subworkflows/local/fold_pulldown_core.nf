@@ -67,4 +67,5 @@ workflow FOLD_PULLDOWN_CORE {
     summary = FOLD_PULLDOWN_MERGE_SCORES.out.summary
     pairs = ch_pairs_tsv
     predictions = FOLD_PREDICT.out.predictions
+    entity_report = FOLD_PREDICT.out.entity_report
 }

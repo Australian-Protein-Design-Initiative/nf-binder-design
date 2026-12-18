@@ -166,6 +166,7 @@ def build_overlay(
     n_target_chains: Optional[int] = None,
     spec_binder_chains: Optional[Sequence[str]] = None,
     require_target_match: bool = False,
+    on_unsupported: str = "error",
 ) -> Overlay:
     """Express `spec`'s entities and bonds in the lettering of a fold input.
 
@@ -288,6 +289,17 @@ def build_overlay(
                 int(r2) + residue_offsets.get(c2, 0),
                 str(a2),
             )
+        )
+
+    if overlay.dropped_bonds and on_unsupported == "error":
+        bond_desc = ", ".join(
+            f"{b[0][0]}:{b[0][1]}:{b[0][2]}-{b[1][0]}:{b[1][1]}:{b[1][2]}"
+            for b in overlay.dropped_bonds
+        )
+        raise ValueError(
+            f"Folding spec bond(s) reference unmatched chain(s) and would be dropped: "
+            f"{bond_desc}. Pass --drop_unsupported_entities (or --refold_drop_unsupported_entities) "
+            "to omit them and fold the rest."
         )
 
     _reject_ambiguous_chemistry(

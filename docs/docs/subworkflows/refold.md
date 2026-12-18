@@ -257,7 +257,8 @@ across the remaining eight engines is summarized below:
 | Engine | Glycans (multi-CCD) | Single-CCD ligand | DNA / RNA | Modified residues | Covalent bonds |
 |---|---|---|---|---|---|
 | `esmfold2`, `esmfold2_fast` | yes | yes | yes | yes | yes |
-| `af3`, `protenix` | yes | yes | yes | yes | yes |
+| `af3` | yes | yes | yes | yes | yes |
+| `protenix` | yes | yes | yes | yes | CCD ligands only |
 | `boltz` | yes | yes | yes | yes | CCD ligands only |
 | `rf3` | yes | yes | yes | yes | CCD ligands only |
 | `chai1` | yes | yes | yes | yes | between chains only |
@@ -268,14 +269,33 @@ Engine-specific limits:
 - **`openfold3`**: does not support multi-CCD entities or covalent bonds. Under
   `--refold_drop_unsupported_entities`, only those unsupported entities/bonds
   are dropped for OpenFold3 while remaining ligands and nucleic acids are kept.
-- **`boltz` and `rf3`**: covalent bond constraints apply to CCD ligands and
+- **`boltz`, `protenix`, and `rf3`**: covalent bond constraints apply to CCD ligands and
   polymer residues only; bonds involving SMILES ligands require
   `--refold_drop_unsupported_entities` to drop the bond.
 - **`chai1`**: supports inter-chain covalent bonds between proteins/glycans/ligands via a restraints CSV, but
   not intra-chain bonds (such as disulphides) or nucleic-acid covalent bonds. CCD ligands are converted to
   SMILES for input and their CCD residue names are restored in the predicted
   mmCIF afterwards. Covalently bonded non-sugar CCD ligands are emitted as
-  `>glycan|` records with a warning so leaving atoms are handled properly.
+  `>glycan|` records with a warning so leaving atoms are handled properly. Per-engine
+  omissions are written to `refold/chai1/<id>/chai_dropped_chains.txt`.
+
+A unified per-engine report (`refold/entity_report.tsv`) records `engine`, `status`
+(`protein_only`, `full`, or `partial`), `dropped_chains`, `dropped_features`, and
+`notes` for every selected engine. In `refold_scores.tsv`, each engine with
+`status=partial` gets its own `<engine>_dropped_entities` column (engines with
+`status=full` have no drop column); PDB-only runs without a spec fall back to
+`refold_dropped_chains`.
+
+Known limitations:
+
+- **Unmapped `--refold_bonds_from` endpoints:** PXMeter skips inheriting a bond from
+  `--refold_bonds_from` if the attachment residue was cropped out of the design
+  structure without adding it to `refold_spec_bond_check.json`. Inspect
+  `refold/input/refold_spec_bonds.json` to confirm inherited bonds.
+- **Multi-chain binders in design workflows:** `rfd3` and `rfd4_proteina` emit a
+  warning when multiple binder chains are specified because structural filters and
+  design-level sequence tables use only the first binder chain, while `REFOLD` folds
+  all binder chains.
 
 During BindCraft interface scoring, PyRosetta runs with
 `-ignore_unrecognized_res`, so components without Rosetta parameter files (such
@@ -285,9 +305,12 @@ reported in the task log and in `<tool>_interface_ignored_residues`.
 ## Target sequence configuration
 
 By default, the refold target sequence matches the target from design generation:
-the target chain sequence is parsed from selected design structures, and the consensus
-sequence across designs is used for refolding. When designs report divergent target
-sequences, the pipeline logs a warning and uses the most frequent sequence.
+every selected design must agree on the target protein sequence and on target
+non-protein/modified residue composition (ligands, ions, glycans, DNA/RNA, and PTMs),
+because `REFOLD` builds one shared target assembly and folding spec per batch.
+Disagreement fails fast with instructions to split the batch by target/ligand condition
+(or pass `--refold_target_fasta`, which relaxes sequence disagreement to a warning for
+the subsequence check).
 
 `--refold_target_fasta` supplies an alternate target sequence:
 

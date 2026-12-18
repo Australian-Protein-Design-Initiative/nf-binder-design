@@ -422,6 +422,13 @@ def main() -> int:
              "chains. Chains are matched by sequence; see bin/fold/fold_spec.py.",
     )
     p.add_argument(
+        "--on-unsupported",
+        dest="on_unsupported",
+        choices=("error", "drop"),
+        default="error",
+        help="How to handle entities or bonds unsupported by ESMFold2 [default: error]",
+    )
+    p.add_argument(
         "--n-target-chains",
         dest="n_target_chains",
         type=int,
@@ -470,6 +477,7 @@ def main() -> int:
             n_target_chains=args.n_target_chains,
             spec_binder_chains=parse_chain_list(args.spec_binder_chains),
             require_target_match=True,
+            on_unsupported=args.on_unsupported,
         )
         if args.spec is not None and args.spec.exists() and args.spec.stat().st_size > 0
         else Overlay()

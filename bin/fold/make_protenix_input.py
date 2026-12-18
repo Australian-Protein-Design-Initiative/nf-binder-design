@@ -133,6 +133,7 @@ def make_protenix_input(
     templates_dir: Optional[Path] = None,
     template_chains: Optional[List[str]] = None,
     spec_path: Optional[Path] = None,
+    on_unsupported: str = "error",
     n_target_chains: Optional[int] = None,
     spec_binder_chains: Optional[Sequence[str]] = None,
 ) -> dict:
@@ -150,6 +151,7 @@ def make_protenix_input(
             n_target_chains=n_target_chains,
             spec_binder_chains=spec_binder_chains,
             require_target_match=True,
+            on_unsupported=on_unsupported,
         )
 
     n = len(sequences)
@@ -185,11 +187,22 @@ def make_protenix_input(
             ]
         entries.append({"proteinChain": protein_chain})
 
+    smiles_chains = set()
     if overlay is not None:
         for ent in overlay.entities:
             if ent.kind == "ligand":
-                lig_val = "CCD_" + "_".join(ent.ccd_codes) if ent.ccd_codes else ent.smiles
-                if not lig_val:
+                if ent.ccd_codes:
+                    lig_val = "CCD_" + "_".join(ent.ccd_codes)
+                elif ent.smiles:
+                    lig_val = ent.smiles
+                    smiles_chains.add(ent.chain_id)
+                else:
+                    msg = f"Protenix cannot represent ligand chain {ent.chain_id}: neither ccdCodes nor smiles specified"
+                    if on_unsupported == "error":
+                        raise ValueError(
+                            msg + ". Pass --drop_unsupported_entities (or --refold_drop_unsupported_entities) to omit it."
+                        )
+                    log.warning("%s (dropping ligand)", msg)
                     continue
                 chain_to_entity_id[ent.chain_id] = len(entries) + 1
                 entries.append({"ligand": {"ligand": lig_val, "count": 1}})
@@ -206,8 +219,28 @@ def make_protenix_input(
 
     result = {"name": name, "sequences": entries}
     if overlay is not None and overlay.bonds:
-        result["covalent_bonds"] = [
-            {
+        covalent_bonds = []
+        for b in overlay.bonds:
+            if b.chain_id1 in smiles_chains or b.chain_id2 in smiles_chains:
+                msg = (
+                    f"Protenix cannot represent covalent bond {b.chain_id1}-{b.chain_id2}: "
+                    "covalent bonds require CCD atom names, not SMILES ligands"
+                )
+                if on_unsupported == "error":
+                    raise ValueError(
+                        msg + ". Pass --drop_unsupported_entities (or --refold_drop_unsupported_entities) to omit the bond."
+                    )
+                log.warning("%s (dropping bond)", msg)
+                continue
+            if b.chain_id1 not in chain_to_entity_id or b.chain_id2 not in chain_to_entity_id:
+                msg = f"Protenix cannot represent covalent bond {b.chain_id1}-{b.chain_id2}: endpoint entity was dropped"
+                if on_unsupported == "error":
+                    raise ValueError(
+                        msg + ". Pass --drop_unsupported_entities (or --refold_drop_unsupported_entities) to omit the bond."
+                    )
+                log.warning("%s (dropping bond)", msg)
+                continue
+            covalent_bonds.append({
                 "entity1": str(chain_to_entity_id[b.chain_id1]),
                 "copy1": 1,
                 "position1": str(b.res1),
@@ -216,9 +249,9 @@ def make_protenix_input(
                 "copy2": 1,
                 "position2": str(b.res2),
                 "atom2": b.atom2,
-            }
-            for b in overlay.bonds
-        ]
+            })
+        if covalent_bonds:
+            result["covalent_bonds"] = covalent_bonds
     return result
 
 
@@ -242,6 +275,13 @@ def main() -> int:
     parser.add_argument("--templates-dir", dest="templates_dir", default=None, help="Matched-templates directory (bin/fold/match_templates.py)")
     parser.add_argument("--template-chains", dest="template_chains", nargs="+", default=None, help="Chain ID(s) that may be templated (default: all)")
     parser.add_argument("--spec", default=None, help="Optional AF3 folding-spec JSON to overlay non-polymer entities and bonds")
+    parser.add_argument(
+        "--on-unsupported",
+        dest="on_unsupported",
+        choices=("error", "drop"),
+        default="error",
+        help="How to handle entities or bonds unsupported by Protenix [default: error]",
+    )
     parser.add_argument("--n-target-chains", dest="n_target_chains", type=int, default=None,
                         help="Number of leading target protein chains in --fasta when disambiguating spec chain roles")
     parser.add_argument("--spec-binder-chains", dest="spec_binder_chains", default=None,
@@ -260,6 +300,7 @@ def main() -> int:
         templates_dir=Path(args.templates_dir) if args.templates_dir else None,
         template_chains=args.template_chains,
         spec_path=Path(args.spec) if args.spec else None,
+        on_unsupported=args.on_unsupported,
         n_target_chains=args.n_target_chains,
         spec_binder_chains=parse_chain_list(args.spec_binder_chains),
     )

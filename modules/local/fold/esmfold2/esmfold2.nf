@@ -77,8 +77,9 @@ process ESMFOLD2 {
         foldParams(params, 'esmfold2_msa_max_depth') ? "--msa-max-depth ${foldParams(params, 'esmfold2_msa_max_depth')}" : '',
     ].findAll { it }.join(' ')
     def subsample_target = a3m_names ? a3m_names[0] : ''
+    def drop_unsupported = foldParams(params, 'drop_unsupported_entities') ? 'drop' : 'error'
     def role_args = foldSpecRoleArgs(meta)
-    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}' ${role_args}".trim()
+    def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}' --on-unsupported '${drop_unsupported}' ${role_args}".trim()
     """
     set -euo pipefail
 

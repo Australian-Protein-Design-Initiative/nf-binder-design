@@ -169,9 +169,13 @@ class Verify1LatE2E(unittest.TestCase):
                 self.assertGreaterEqual(val, 0.0, f"{tool}.{col}={val}")
 
             parse_finite_float(row.get("interface_dG", ""), f"{tool}.interface_dG")
-            self.assertTrue(row["interface_residues"], f"Empty interface_residues in {row}")
-            for tok in row["interface_residues"].split(","):
-                self.assertIn(tok[0], {"C", "D"}, f"Unexpected binder chain token {tok} in {row}")
+            n_iface = int(float(row.get("interface_nres", "0") or 0))
+            if n_iface > 0:
+                self.assertTrue(row["interface_residues"], f"Empty interface_residues in {row}")
+                for tok in row["interface_residues"].split(","):
+                    self.assertIn(tok[0], {"C", "D"}, f"Unexpected binder chain token {tok} in {row}")
+            else:
+                self.assertEqual(row.get("interface_residues", ""), "", f"Unexpected interface_residues with nres=0 in {row}")
 
         combined_rows = load_tsv(self._method_dir() / "combined_scores.tsv")
         self.assertTrue(combined_rows)

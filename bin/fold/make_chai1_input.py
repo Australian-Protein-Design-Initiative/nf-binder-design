@@ -241,6 +241,7 @@ def make_chai1_input(
             n_target_chains=n_target_chains,
             spec_binder_chains=spec_binder_chains,
             require_target_match=True,
+            on_unsupported=on_unsupported,
         )
 
     protein_sequences = {CHAIN_IDS[i]: seq for i, seq in enumerate(sequences)}

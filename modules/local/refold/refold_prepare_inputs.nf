@@ -53,6 +53,7 @@ process REFOLD_PREPARE_INPUTS {
     val entities_missing_from
     path spec
     val spec_limited_engines
+    path spec_chain_map
 
     output:
     path 'targets.fasta', emit: targets
@@ -86,6 +87,7 @@ process REFOLD_PREPARE_INPUTS {
     def missing_list = (entities_missing_from instanceof List) ? entities_missing_from : [entities_missing_from.toString()]
     def limited_list = (spec_limited_engines instanceof List) ? spec_limited_engines : [spec_limited_engines.toString()]
     def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}'"
+    def chain_map_arg = spec_chain_map.name == 'no_fold_spec.json' ? '' : "--spec-chain-map '${spec_chain_map}'"
     def drop_unsupported = foldParams(params, 'drop_unsupported_entities') ? 'drop' : 'error'
     """
     set -euo pipefail
@@ -99,6 +101,7 @@ process REFOLD_PREPARE_INPUTS {
         --target-id '${target_id}' \\
         ${target_fasta_arg} \\
         ${spec_arg} \\
+        ${chain_map_arg} \\
         --spec-limited-engines '${limited_list.findAll { it }.join(',')}' \\
         --targets-out targets.fasta \\
         --binders-out binders.fasta \\

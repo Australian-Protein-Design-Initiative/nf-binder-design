@@ -299,9 +299,14 @@ def main() -> int:
     parser.add_argument(
         "--dropped-chains-file",
         metavar="PATH",
-        help="dropped_chains.txt from the refold's input preparation. Its contents go "
-             "into a refold_dropped_chains column on every row, so a refold that left "
-             "a glycan or ligand out is never mistaken for a complete one.",
+        help="dropped_chains.txt from the refold's input preparation. Fallback when "
+             "--entity-report is omitted or reports protein_only for all engines.",
+    )
+    parser.add_argument(
+        "--entity-report",
+        metavar="PATH",
+        help="Per-engine entity_report.tsv from FOLD_ENTITY_REPORT. Emits "
+             "<engine>_dropped_entities for each engine with status=partial.",
     )
     args = parser.parse_args()
 
@@ -340,14 +345,38 @@ def main() -> int:
                 if column not in columns:
                     columns.append(column)
 
-    dropped = ""
-    if args.dropped_chains_file:
-        with open(args.dropped_chains_file) as fh:
-            dropped = ",".join(line.strip() for line in fh if line.strip())
-    if dropped:
-        columns.append("refold_dropped_chains")
-        for row in by_design.values():
-            row["refold_dropped_chains"] = dropped
+    used_entity_report = False
+    if args.entity_report:
+        with open(args.entity_report, newline="") as fh:
+            report_rows = list(csv.DictReader(fh, delimiter="\t"))
+        if any(r.get("status") != "protein_only" for r in report_rows):
+            used_entity_report = True
+            for r in report_rows:
+                if r.get("status") != "partial":
+                    continue
+                parts = [
+                    r.get(k, "").strip()
+                    for k in ("dropped_chains", "dropped_features")
+                    if r.get(k, "").strip()
+                ]
+                if not parts:
+                    continue
+                col = f"{r['engine']}_dropped_entities"
+                val = ",".join(parts)
+                if col not in columns:
+                    columns.append(col)
+                for row in by_design.values():
+                    row[col] = val
+
+    if not used_entity_report:
+        dropped = ""
+        if args.dropped_chains_file:
+            with open(args.dropped_chains_file) as fh:
+                dropped = ",".join(line.strip() for line in fh if line.strip())
+        if dropped:
+            columns.append("refold_dropped_chains")
+            for row in by_design.values():
+                row["refold_dropped_chains"] = dropped
 
     ordered = ["id"] + sorted(c for c in columns if c not in PAIR_COLUMNS)
     ordered += [c for c in PAIR_COLUMNS if c in columns]

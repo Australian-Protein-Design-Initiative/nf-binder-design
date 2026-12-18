@@ -176,6 +176,12 @@ def spec_entries(overlay, on_unsupported: str = "error") -> tuple:
                 body["smiles"] = ent.smiles
                 smiles_chains.add(ent.chain_id)
             else:
+                msg = f"Boltz cannot represent ligand chain {ent.chain_id}: neither ccdCodes nor smiles specified"
+                if on_unsupported == "error":
+                    raise ValueError(
+                        msg + ". Pass --drop_unsupported_entities (or --refold_drop_unsupported_entities) to omit it."
+                    )
+                log.warning("%s (dropping ligand)", msg)
                 continue
             entries.append({"ligand": body})
 
@@ -256,6 +262,7 @@ def make_boltz_complex_yaml(
             n_target_chains=n_target_chains,
             spec_binder_chains=spec_binder_chains,
             require_target_match=True,
+            on_unsupported=on_unsupported,
         )
         for entry in entries:
             cid = entry["protein"]["id"][0]
