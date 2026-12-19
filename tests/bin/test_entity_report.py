@@ -31,6 +31,24 @@ def test_protein_only_when_no_spec():
     ]
 
 
+def test_openfold3_reports_only_the_omitted_bonds(tmp_path: Path):
+    spec_path = tmp_path / "spec.json"
+    spec_path.write_text(json.dumps({
+        "sequences": [
+            {"dna": {"id": "Q", "sequence": "AT"}},
+            {"rna": {"id": "R", "sequence": "AU"}},
+        ],
+        "bondedAtomPairs": [
+            [["Q", 1, "O3'"], ["Q", 2, "P"]],
+            [["R", 1, "O3'"], ["Q", 1, "P"]],
+        ],
+    }))
+    row, = _load().build_entity_report(["openfold3"], spec_path)
+    assert row["status"] == "partial"
+    assert row["dropped_chains"] == ""
+    assert row["dropped_features"] == "nucleic_acid_bonds"
+
+
 def test_per_engine_drops_and_notes(tmp_path: Path):
     mod = _load()
     spec = {

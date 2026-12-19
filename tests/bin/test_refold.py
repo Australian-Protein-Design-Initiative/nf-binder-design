@@ -13,6 +13,7 @@ bin/refold/summary_to_wide.py and bin/refold/sample_scores.py.
 
 import csv
 import importlib.util
+import json
 import logging
 from pathlib import Path
 
@@ -864,6 +865,17 @@ def test_pdb_only_missing_non_protein_target_fails_strict_and_drops_when_allowed
     )
     assert prepare.main() == 0
     assert (run_drop / "dropped_chains.txt").read_text().strip() == "Q"
+
+
+def test_openfold3_preflight_does_not_report_retained_chain_as_dropped(tmp_path: Path):
+    spec = tmp_path / "spec.json"
+    spec.write_text(json.dumps({
+        "sequences": [{"dna": {"id": "Q", "sequence": "AT"}}],
+        "bondedAtomPairs": [[["Q", 1, "O3'"], ["Q", 2, "P"]]],
+    }))
+    reasons, chains = prepare.openfold3_spec_unsupported_details(spec)
+    assert reasons == ["nucleic-acid covalent bond Q--Q"]
+    assert chains == []
 
 
 def test_summary_to_wide_entity_report_per_engine_and_fallback(tmp_path: Path, monkeypatch):

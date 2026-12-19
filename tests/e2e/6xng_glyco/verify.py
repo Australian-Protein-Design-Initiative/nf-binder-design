@@ -242,21 +242,20 @@ class Verify6XngGlycoE2E(unittest.TestCase):
                 self.assertEqual(int(float(row["n_tools"])), len(self.engines), row)
             if "openfold3" in self.engines:
                 dropped_col = {c.strip() for c in row.get("openfold3_dropped_entities", "").split(",") if c.strip()}
-                for gly_chain in ("E", "F", "G"):
-                    self.assertIn(gly_chain, dropped_col, row)
+                self.assertEqual(dropped_col, {"E", "F", "G", "covalent_ligand_bonds"}, row)
             if "boltz" in self.engines:
                 self.assertNotIn("boltz_dropped_entities", row)
 
         report_path = self._method_dir() / "refold" / "entity_report.tsv"
         self.assertTrue(report_path.exists(), f"Missing {report_path}")
-        report_rows = {r["engine"]: r for r in load_tsv(report_path)}
-        for engine in self.engines:
-            self.assertIn(engine, report_rows, report_rows)
+        rows = load_tsv(report_path)
+        self.assertCountEqual([r["engine"] for r in rows], self.engines)
+        report_rows = {r["engine"]: r for r in rows}
         if "openfold3" in self.engines:
             self.assertEqual(report_rows["openfold3"]["status"], "partial", report_rows["openfold3"])
             of3_chains = {c.strip() for c in report_rows["openfold3"]["dropped_chains"].split(",") if c.strip()}
-            for gly_chain in ("E", "F", "G"):
-                self.assertIn(gly_chain, of3_chains, report_rows["openfold3"])
+            self.assertEqual(of3_chains, {"E", "F", "G"}, report_rows["openfold3"])
+            self.assertEqual(report_rows["openfold3"]["dropped_features"], "covalent_ligand_bonds")
         if "boltz" in self.engines:
             self.assertEqual(report_rows["boltz"]["status"], "full", report_rows["boltz"])
 

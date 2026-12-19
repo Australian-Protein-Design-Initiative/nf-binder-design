@@ -638,7 +638,7 @@ def test_chai1_gates_nucleic_acid_covalent_bonds(tmp_path):
     )
     assert ">dna|name=B\nGGTTGG" in fasta_text
     assert restraints is None
-    assert dropped == ["B:1-C:1"]
+    assert dropped == ["C:1-H:1"]
     assert ligand_names == {}  # saccharide NAG stays >glycan|, without broken restraint
 
 

@@ -248,9 +248,6 @@ def openfold3_spec_unsupported_details(spec_path: Path) -> tuple:
                     dropped.append(cid)
         elif c1 in nuc_ids or c2 in nuc_ids:
             reasons.append(f"nucleic-acid covalent bond {c1}--{c2}")
-            for cid in (c1, c2):
-                if cid in nuc_ids and cid not in dropped:
-                    dropped.append(cid)
         else:
             reasons.append(f"polymer covalent bond {c1}--{c2}")
     return reasons, dropped

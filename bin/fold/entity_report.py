@@ -9,7 +9,8 @@ Writes a TSV with one row per selected engine:
     engine    status    dropped_chains    dropped_features    notes
 
 `status` is `protein_only` when no spec (or an empty spec) is provided, `full` when
-every spec entity/PTM/bond is carried by that engine, and `partial` otherwise.
+there are no known omissions from the supplied spec, and `partial` otherwise.
+The report cannot detect losses before spec generation.
 """
 
 from __future__ import annotations
@@ -158,9 +159,6 @@ def _evaluate_engine(
                         dropped_chains.append(cid)
             elif c1 in inv["nuc_ids"] or c2 in inv["nuc_ids"]:
                 has_nuc_bond = True
-                for cid in (c1, c2):
-                    if cid in inv["nuc_ids"]:
-                        dropped_chains.append(cid)
             else:
                 has_poly_bond = True
         if inv["multi_ccd_ligand_ids"]:

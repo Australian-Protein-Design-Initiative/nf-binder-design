@@ -20,6 +20,26 @@ def _load_mod(path: Path, name: str):
     return mod
 
 
+def test_entity_report_verifier_rejects_wrong_chain_ids(tmp_path: Path) -> None:
+    pytest.importorskip("gemmi")
+    path = Path(__file__).resolve().parents[1] / "e2e" / "pdb_traps" / "verify.py"
+    mod = _load_mod(path, "verify_entity_report")
+    check = mod.VerifyPdbTrapsE2E("test_entity_report")
+    check.outdir = tmp_path
+    check.case = "7zkm"
+    check.engines = ["openfold3"]
+    report = tmp_path / "fold" / "entity_report.tsv"
+    report.parent.mkdir()
+    header = "engine\tstatus\tdropped_chains\tdropped_features\tnotes\n"
+    row = "openfold3\tpartial\tE,F,H,I,K,L\tcovalent_ligand_bonds,polymer_bonds\t\n"
+    report.write_text(header + row)
+    check.test_entity_report()
+    for bad in (row.replace("H,I", "B,I"), row.replace("E,F", "C,D,E,F"), row + row):
+        report.write_text(header + bad)
+        with pytest.raises(AssertionError):
+            check.test_entity_report()
+
+
 def test_pdb_traps_verifier_fails_when_bond_endpoint_substituted(tmp_path: Path) -> None:
     pytest.importorskip("gemmi")
     repo = Path(__file__).resolve().parents[2]

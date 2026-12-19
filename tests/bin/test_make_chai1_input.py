@@ -264,7 +264,7 @@ def test_unexpressible_entity_is_dropped_on_request(tmp_path):
         "bondedAtomPairs": [[["L", 1, "SG"], ["L", 2, "SG"]]],
     }
     fasta, _restraints, dropped, _names = _inputs(tmp_path, spec, on_unsupported="drop")
-    assert dropped == ["B"]
+    assert dropped == ["L"]
     assert [k for k, _, _ in _records(fasta)] == ["protein"]
 
 
@@ -277,7 +277,7 @@ def test_a_dropped_chain_takes_its_bonds_with_it(tmp_path):
         "bondedAtomPairs": [],
     }
     _fasta, restraints, dropped, _names = _inputs(tmp_path, spec, on_unsupported="drop")
-    assert dropped == ["B"]
+    assert dropped == ["L"]
     assert restraints is None
 
 
@@ -306,7 +306,7 @@ def test_dropped_entity_remaps_later_chain_ids_in_restraints_and_ligand_names(tm
         ],
     }
     fasta, restraints, dropped, names = _inputs(tmp_path, spec, on_unsupported="drop")
-    assert dropped == ["B"]
+    assert dropped == ["BAD"]
     assert [(k, cid) for k, cid, _ in _records(fasta)] == [
         ("protein", "A"),
         ("glycan", "B"),
@@ -354,7 +354,7 @@ def test_nucleic_acid_internal_and_cross_chain_bonds_gated(tmp_path):
         fasta, restraints, dropped, _names = _inputs(tmp_path, cross_spec, on_unsupported="drop")
         assert (kind, "B", seq) in _records(fasta)
         assert restraints is None
-        assert dropped == ["A:2-B:3"]
+        assert dropped == ["A:2-D:3"]
 
         internal_spec = {
             "sequences": [
@@ -369,4 +369,4 @@ def test_nucleic_acid_internal_and_cross_chain_bonds_gated(tmp_path):
         fasta2, restraints2, dropped2, _names2 = _inputs(tmp_path, internal_spec, on_unsupported="drop")
         assert (kind, "B", seq) in _records(fasta2)
         assert restraints2 is None
-        assert dropped2 == ["B:1-2"]
+        assert dropped2 == ["D:1-2"]

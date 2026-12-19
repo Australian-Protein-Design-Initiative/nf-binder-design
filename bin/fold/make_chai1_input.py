@@ -221,7 +221,7 @@ def make_chai1_input(
     n_target_chains: Optional[int] = None,
     spec_binder_chains: Optional[Sequence[str]] = None,
 ) -> Tuple[str, Optional[str], List[str], Dict[str, str]]:
-    """(FASTA text, restraints CSV text or None, dropped chain ids, chain -> CCD).
+    """(FASTA text, restraints CSV text or None, omissions by spec ID, chain -> CCD).
 
     The last is the chains written as `>ligand|` SMILES because their CCD code had
     nowhere else to go. Chai-1 names such a residue LIG, so run_chai1.py puts the
@@ -255,6 +255,15 @@ def make_chai1_input(
     intra: Dict[str, List[Tuple[int, str, int, str]]] = {}
     inter: List[SpecBond] = []
     dropped: List[str] = []
+    dropped_run_ids = set()
+    spec_ids = {run: source for source, run in overlay.chain_map.items()}
+
+    def bond_label(bond: SpecBond) -> str:
+        first = spec_ids[bond.chain_id1]
+        second = spec_ids[bond.chain_id2]
+        end = str(bond.res2) if first == second else f"{second}:{bond.res2}"
+        return f"{first}:{bond.res1}-{end}"
+
     for bond in overlay.bonds:
         if bond.chain_id1 in nucleic_chains or bond.chain_id2 in nucleic_chains:
             same_chain = bond.chain_id1 == bond.chain_id2
@@ -268,11 +277,7 @@ def make_chai1_input(
             if on_unsupported == "error":
                 raise ValueError(msg)
             log.warning("%s (dropping bond)", msg)
-            dropped.append(
-                f"{bond.chain_id1}:{bond.res1}-{bond.res2}"
-                if same_chain
-                else f"{bond.chain_id1}:{bond.res1}-{bond.chain_id2}:{bond.res2}"
-            )
+            dropped.append(bond_label(bond))
             continue
         if bond.chain_id1 == bond.chain_id2:
             if bond.chain_id1 in protein_sequences:
@@ -285,7 +290,7 @@ def make_chai1_input(
                 if on_unsupported == "error":
                     raise ValueError(msg)
                 log.warning("%s (dropping bond)", msg)
-                dropped.append(f"{bond.chain_id1}:{bond.res1}-{bond.res2}")
+                dropped.append(bond_label(bond))
                 continue
             intra.setdefault(bond.chain_id1, []).append((bond.res1, bond.atom1, bond.res2, bond.atom2))
         else:
@@ -324,7 +329,8 @@ def make_chai1_input(
                     + "to drop it and fold the rest."
                 ) from exc
             log.warning("%s (dropping the chain)", msg)
-            dropped.append(entity.chain_id)
+            dropped_run_ids.add(entity.chain_id)
+            dropped.append(entity.spec_chain_id)
             continue
         if len(records) >= len(CHAIN_IDS):
             raise ValueError(f"More than {len(CHAIN_IDS)} chains exceeds Chai-1 chain ID limit")
@@ -344,7 +350,7 @@ def make_chai1_input(
 
     rows = []
     for n, bond in enumerate(inter, start=1):
-        if bond.chain_id1 in dropped or bond.chain_id2 in dropped:
+        if bond.chain_id1 in dropped_run_ids or bond.chain_id2 in dropped_run_ids:
             log.info("dropping bond %s-%s, whose chain was dropped", bond.chain_id1, bond.chain_id2)
             continue
         out_c1 = emitted_chain.get(bond.chain_id1, bond.chain_id1)
@@ -358,6 +364,7 @@ def make_chai1_input(
             if on_unsupported == "error":
                 raise ValueError(f"Chai-1 cannot express a bond: {exc}") from exc
             log.warning("dropping a bond Chai-1 cannot express: %s", exc)
+            dropped.append(bond_label(bond))
             continue
         rows.append(
             f"{out_c1},{token1}@{bond.atom1},{out_c2},{token2}@{bond.atom2},"
@@ -384,7 +391,7 @@ def main() -> int:
     )
     p.add_argument("-o", "--output", type=Path, default=Path("chai_input.fasta"))
     p.add_argument("--restraints-output", type=Path, default=Path("chai_bonds.restraints"))
-    p.add_argument("--dropped-output", type=Path, help="Write the dropped chain ids here, one per line.")
+    p.add_argument("--dropped-output", type=Path, help="Write omitted chains and bonds by spec chain ID, one per line.")
     p.add_argument(
         "--ligand-names-output",
         type=Path,

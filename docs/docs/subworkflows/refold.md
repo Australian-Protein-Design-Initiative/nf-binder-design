@@ -184,17 +184,9 @@ and fold the remaining chains, pass:
 --refold_drop_unsupported_entities
 ```
 
-Dropped target chains and feature tags from `prepare_inputs` are recorded in
-`refold/input/dropped_chains.txt` and stamped into a `refold_dropped_chains`
-column on every row of `refold_scores.tsv`. Structural comparison superimposes on
-the chains that were folded.
-
-When every selected engine supports all entities in the specification, nothing
-is dropped and `refold_dropped_chains` is omitted. In a mixed run (for example
-`--refold_with esmfold2,af2`), `refold_dropped_chains` records a single run-wide
-union (rather than per-engine columns); per-engine drop adjustments during
-input generation (such as Chai-1 dropped bonds or stripped binder-only chemistry)
-are logged in their respective task logs rather than `refold_dropped_chains`.
+Input preparation records omissions in `refold/input/dropped_chains.txt`.
+The [entity report](#entity-report) shows which omissions apply to each engine.
+Structural comparison superimposes on the chains that were folded.
 
 ### Binder interface scoring
 
@@ -279,14 +271,25 @@ Engine-specific limits:
   `>glycan|` records with a warning so leaving atoms are handled properly. Per-engine
   omissions are written to `refold/chai1/<id>/chai_dropped_chains.txt`.
 
-A unified per-engine report (`refold/entity_report.tsv`) records `engine`, `status`
-(`protein_only`, `full`, or `partial`), `dropped_chains`, `dropped_features`, and
-`notes` for every selected engine. In `refold_scores.tsv`, each engine with
-`status=partial` gets its own `<engine>_dropped_entities` column (engines with
-`status=full` have no drop column); PDB-only runs without a spec fall back to
-`refold_dropped_chains`.
+#### Entity report
 
-Known limitations:
+`refold/entity_report.tsv` lists each engine's status, dropped chains, dropped
+features and notes. Chain IDs refer to the shared folding specification.
+An omitted bond can appear under `dropped_features` while both chains are retained.
+
+- `full` means the report lists no omissions for this engine. It cannot confirm
+  that everything in the original target reached the specification.
+- `partial` means the engine omitted chains or features. Its
+  `<engine>_dropped_entities` column in `refold_scores.tsv` lists both on every
+  design row.
+- `protein_only` means no folding specification was available. When all engines
+  have this status or the report is unavailable, `refold_scores.tsv` includes
+  `refold_dropped_chains` only if `input/dropped_chains.txt` has entries.
+
+Binder chemistry removed before the engine checks is recorded separately in
+`refold/input/refold_spec_bond_check.json`.
+
+#### Known limitations
 
 - **Unmapped `--refold_bonds_from` endpoints:** PXMeter skips inheriting a bond from
   `--refold_bonds_from` if the attachment residue was cropped out of the design
@@ -384,7 +387,8 @@ with the engine name:
 | `<tool>_interface_dG`, `<tool>_interface_dSASA`, ... | BindCraft interface metrics evaluated on the refolded complex |
 | `<tool>_interface_ignored_residues` | Unrecognized residues (e.g. `BMAx1`) skipped by PyRosetta during interface scoring |
 | `<tool>_selected_batch`, `<tool>_selected_model` | Sample identifier corresponding to the reported RMSD and interface metrics |
-| `refold_dropped_chains` | Run-wide union of dropped non-protein target chains and preflight feature tags recorded by `prepare_inputs` under `--refold_drop_unsupported_entities` (present only when entities or features were dropped; per-engine input drops and stripped binder-only chemistry are logged in task logs instead) |
+| `<engine>_dropped_entities` | Chains and features omitted by an engine with `partial` status in the [entity report](#entity-report) |
+| `refold_dropped_chains` | Fallback for omissions recorded during input preparation when the report is missing or all engines have `protein_only` status |
 | `consensus_z`, `n_tools` | Cross-engine consensus z-score and count of contributing tools |
 
 `refold_sample_scores.tsv`, published in the same directory, records individual sample

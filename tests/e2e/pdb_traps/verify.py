@@ -106,6 +106,23 @@ class VerifyPdbTrapsE2E(unittest.TestCase):
     def _root_dir(self) -> Path:
         return self.outdir / "fold"
 
+    def test_entity_report(self) -> None:
+        rows = load_tsv(self._root_dir() / "entity_report.tsv")
+        self.assertCountEqual([row["engine"] for row in rows], self.engines)
+        for row in rows:
+            dropped = set(filter(None, row["dropped_chains"].split(",")))
+            features = set(filter(None, row["dropped_features"].split(",")))
+            self.assertEqual(row["status"], "partial" if dropped or features else "full", row)
+            if row["engine"] == "openfold3":
+                # These are spec labels. In 7ZKM author H is a protein, label H a ligand.
+                expected = {"6gsg": "BEFG", "7zkm": "EFHIKL", "1fzj": "DE"}
+                self.assertEqual(dropped, set(expected[self.case]), row)
+            elif row["engine"] == "chai1" and self.case == "7zkm":
+                self.assertFalse(dropped.intersection({"C", "D"}), row)
+                self.assertTrue({"C:1-H:1", "C:15-I:1", "D:1-K:1", "D:15-L:1"} <= features, row)
+            elif row["engine"] not in ("af2", "af2_mono", "chai1"):
+                self.assertEqual(row["status"], "full", row)
+
     def test_spec_and_bond_check(self) -> None:
         cfg = CASE_SPECS[self.case]
         in_dir = self._root_dir() / "input"

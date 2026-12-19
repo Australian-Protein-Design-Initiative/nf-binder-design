@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bin/find_available_gpu.py` and `--gpu_allocation_detect_process_regex` / `--germinal_gpu_allocation_detect_process_regex` (use `--gpu_devices`).
 
 ### Fixed
+- OpenFold3 omission reports distinguish unsupported bonds from retained DNA and RNA chains. Chai-1 reports omitted chains and bonds using folding spec chain IDs.
 - Single-protein-chain mmCIF assemblies with non-protein entities now receive the folding spec on monomer paths (AF3, Protenix, OpenFold3, Chai-1, Boltz, ESMFold2, RF3) instead of silently dropping entities.
 - Multi-chain ipSAE, pDockQ, LIS, `iptm_binder`, and `ipsae2` filter strictly to target-binder pairs (excluding target-target and binder-internal pairs) across all engines including Boltz.
 - `bin/bindcraft/bindcraft_scoring.py`: exclude target-internal covalent glycan/disulfide/metal-coordination contacts from clash counts while keeping all binder-target clashes; format multi-chain PyRosetta interfaces as `<binder>_<targets>`; detect 0-1 vs 0-100 B-factor scaling for `i_plddt`; handle modified amino acids in interface residue lists; leave `interface_delta_unsat_hbonds` blank above three chains where Rosetta aborts.
