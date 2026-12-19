@@ -411,7 +411,16 @@ workflow RFD4_PROTEINA {
     // --refold_with, compare the result with the design, and score the interface.
     ch_refold_scores = Channel.empty()
     def ch_default_bonds_from = ch_input_structures
-        .map { files -> files instanceof List ? files[0] : files }
+        .map { files ->
+            if (refold_engines && !params.refold_bonds_from && !params.refold_target_structure && (files instanceof List) && files.size() > 1) {
+                error(
+                    "rfd4_proteina: --rfd4_config references ${files.size()} distinct input structures " +
+                    "(${files.collect { it.name }.join(', ')}); ambiguous default target/bond source for REFOLD. " +
+                    "Pass --refold_bonds_from or --refold_target_structure explicitly, or run refold per condition."
+                )
+            }
+            files instanceof List ? files[0] : files
+        }
         .ifEmpty(file("${projectDir}/assets/dummy_files/no_refold_bonds.cif"))
         .first()
     if (refold_engines) {

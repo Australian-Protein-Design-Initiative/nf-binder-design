@@ -257,17 +257,56 @@ def get_chain_sequences(
     return sequences
 
 
+def _extract_cif_covalent_bonds(
+    path: Path, is_gzip: bool, excluded: set
+) -> Tuple[Tuple[Tuple[str, str, str, str], Tuple[str, str, str, str]], ...]:
+    """Canonicalised covalent `_struct_conn` pairs among non-excluded chains."""
+    opener = gzip.open if is_gzip else open
+    with opener(path, "rt") as handle:
+        data = MMCIF2Dict(handle)
+
+    conn_types = _as_cif_list(data.get("_struct_conn.conn_type_id"))
+    if not conn_types:
+        return ()
+
+    def _col(tag: str) -> List[str]:
+        return _as_cif_list(data.get(tag))
+
+    a1 = _col("_struct_conn.ptnr1_auth_asym_id") or _col("_struct_conn.ptnr1_label_asym_id")
+    a2 = _col("_struct_conn.ptnr2_auth_asym_id") or _col("_struct_conn.ptnr2_label_asym_id")
+    s1 = _col("_struct_conn.ptnr1_auth_seq_id") or _col("_struct_conn.ptnr1_label_seq_id")
+    s2 = _col("_struct_conn.ptnr2_auth_seq_id") or _col("_struct_conn.ptnr2_label_seq_id")
+    c1 = _col("_struct_conn.ptnr1_auth_comp_id") or _col("_struct_conn.ptnr1_label_comp_id")
+    c2 = _col("_struct_conn.ptnr2_auth_comp_id") or _col("_struct_conn.ptnr2_label_comp_id")
+    at1 = _col("_struct_conn.ptnr1_label_atom_id")
+    at2 = _col("_struct_conn.ptnr2_label_atom_id")
+
+    n = min(len(conn_types), len(a1), len(a2), len(s1), len(s2), len(c1), len(c2), len(at1), len(at2))
+    bonds = set()
+    for i in range(n):
+        if conn_types[i].strip().lower() != "covale":
+            continue
+        ch1, ch2 = a1[i].strip(), a2[i].strip()
+        if ch1 in excluded or ch2 in excluded:
+            continue
+        e1 = (ch1, s1[i].strip(), c1[i].strip().upper(), at1[i].strip().upper())
+        e2 = (ch2, s2[i].strip(), c2[i].strip().upper(), at2[i].strip().upper())
+        bonds.add((e1, e2) if e1 <= e2 else (e2, e1))
+    return tuple(sorted(bonds))
+
+
 def target_chemistry_signature(
     path: Path, exclude_chains: Collection[str] = ()
-) -> Tuple[Tuple[str, Tuple[Tuple[str, int], ...]], ...]:
-    """Non-water, non-canonical-AA residue counts per non-excluded chain in model 0.
+) -> Tuple[
+    Tuple[Tuple[str, Tuple[Tuple[int, str, str], ...]], ...],
+    Tuple[Tuple[Tuple[str, str, str, str], Tuple[str, str, str, str]], ...],
+]:
+    """Ordered non-water/non-canonical-AA residues and covalent bonds per non-excluded chain.
 
-    Captures ligands, ions, glycans, DNA/RNA nucleotides, and modified protein
-    residues (PTMs) so batch refold/pulldown can detect mixed target chemistry
-    before broadcasting a single folding spec across the batch.
+    Captures nucleic-acid sequence order (AT vs TA), exact modification positions,
+    component copies, and mmCIF `_struct_conn` covalent bond endpoints so batch
+    refold/pulldown can detect mixed target chemistry before sharing a folding spec.
     """
-    from collections import Counter
-
     p = Path(path)
     lower = p.name.lower()
     is_gzip = lower.endswith(".gz")
@@ -279,25 +318,27 @@ def target_chemistry_signature(
 
     first_model = next(iter(structure), None)
     if first_model is None:
-        return ()
+        return ((), ())
 
     excluded = {c.strip() for c in exclude_chains}
-    sig: List[Tuple[str, Tuple[Tuple[str, int], ...]]] = []
+    chain_sigs: List[Tuple[str, Tuple[Tuple[int, str, str], ...]]] = []
     for chain in first_model.get_chains():
         cid = chain.id.strip()
         if not cid or cid in excluded:
             continue
-        counts: Counter = Counter()
+        ordered: List[Tuple[int, str, str]] = []
         for res in chain:
             resname = res.get_resname().strip().upper()
             if res.id[0] == "W" or resname in _WATER_RESNAMES:
                 continue
             if res.id[0] == " " and resname in STANDARD_AA_3:
                 continue
-            counts[resname] += 1
-        if counts:
-            sig.append((cid, tuple(sorted(counts.items()))))
-    return tuple(sorted(sig))
+            ordered.append((int(res.id[1]), str(res.id[2]).strip(), resname))
+        if ordered:
+            chain_sigs.append((cid, tuple(ordered)))
+
+    bonds = _extract_cif_covalent_bonds(p, is_gzip, excluded) if is_cif else ()
+    return (tuple(sorted(chain_sigs)), bonds)
 
 
 def expand_structure_inputs(files: List[str]) -> List[str]:

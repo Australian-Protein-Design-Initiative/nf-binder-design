@@ -801,12 +801,13 @@ def test_author_to_label_chain_map_handles_7zkm_1fzj_and_collision(tmp_path):
 
     cmap_7zkm = norm_mod.extract_auth_to_label_chain_map(repo / "tests" / "e2e" / "pdb_traps" / "7ZKM.cif.gz")
     assert cmap_7zkm["L"] == "A"
-    assert cmap_7zkm["H"] == "B"
+    assert cmap_7zkm["H"] == ["B", "F", "G"]
 
     cmap_1fzj = norm_mod.extract_auth_to_label_chain_map(repo / "tests" / "e2e" / "pdb_traps" / "1FZJ.cif.gz")
-    assert cmap_1fzj["A"] == "A"
-    assert cmap_1fzj["B"] == "B"
+    assert cmap_1fzj["A"] == ["A", "E", "F", "G", "H"]
+    assert cmap_1fzj["B"] == ["B", "I", "J"]
     assert cmap_1fzj["P"] == "C"
+    assert cmap_1fzj["C"] == "D"
 
     # Author/label collision: author A -> label B (binder), author B -> label A (target with PTM).
     cif_path = tmp_path / "collision.cif"

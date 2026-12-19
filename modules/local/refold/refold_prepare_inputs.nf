@@ -54,6 +54,7 @@ process REFOLD_PREPARE_INPUTS {
     path spec
     val spec_limited_engines
     path spec_chain_map, stageAs: 'spec_chain_map/*'
+    val target_structure_override
 
     output:
     path 'targets.fasta', emit: targets
@@ -88,6 +89,7 @@ process REFOLD_PREPARE_INPUTS {
     def limited_list = (spec_limited_engines instanceof List) ? spec_limited_engines : [spec_limited_engines.toString()]
     def spec_arg = spec.name == 'no_fold_spec.json' ? '' : "--spec '${spec}'"
     def chain_map_arg = spec_chain_map.name == 'no_fold_spec.json' ? '' : "--spec-chain-map '${spec_chain_map}'"
+    def override_arg = target_structure_override ? '--target-structure-override' : ''
     def drop_unsupported = foldParams(params, 'drop_unsupported_entities') ? 'drop' : 'error'
     """
     set -euo pipefail
@@ -102,6 +104,7 @@ process REFOLD_PREPARE_INPUTS {
         ${target_fasta_arg} \\
         ${spec_arg} \\
         ${chain_map_arg} \\
+        ${override_arg} \\
         --spec-limited-engines '${limited_list.findAll { it }.join(',')}' \\
         --targets-out targets.fasta \\
         --binders-out binders.fasta \\

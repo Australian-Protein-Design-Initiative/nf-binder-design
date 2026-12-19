@@ -171,23 +171,50 @@ def normalize_spec_cif(in_path: Path, out_path: Path) -> bool:
     return True
 
 
-def extract_auth_to_label_chain_map(cif_path: Path) -> dict[str, str]:
-    """Map polymer `auth_asym_id` -> `label_asym_id` (subchain ID) in model 0."""
+def extract_auth_to_label_chain_map(cif_path: Path) -> dict[str, str | list[str]]:
+    """Map `auth_asym_id` -> `label_asym_id` (str, or list when multi-subchain) in model 0.
+
+    Includes polymer (peptides first, then nucleic acids) and non-water branched /
+    non-polymer subchains so callers can translate both protein and ligand/glycan IDs.
+    """
     st = gemmi.read_structure(str(cif_path))
     if len(st) == 0:
         return {}
+    water_names = {"HOH", "WAT", "DOD"}
     peptide_types = {gemmi.PolymerType.PeptideL, gemmi.PolymerType.PeptideD}
-    mapping: dict[str, str] = {}
+    mapping: dict[str, str | list[str]] = {}
     for chain in st[0]:
-        poly_subs = [
-            sc for sc in chain.subchains()
-            if sc.check_polymer_type() != gemmi.PolymerType.Unknown
-        ]
-        if not poly_subs:
-            continue
-        peptide_subs = [sc for sc in poly_subs if sc.check_polymer_type() in peptide_types]
-        chosen = peptide_subs[0] if peptide_subs else poly_subs[0]
-        mapping[chain.name] = chosen.subchain_id()
+        peptides: list[str] = []
+        other_poly: list[str] = []
+        non_poly: list[str] = []
+        for sc in chain.subchains():
+            sid = sc.subchain_id()
+            if not sid:
+                continue
+            residues = list(sc)
+            if not residues or all(
+                r.entity_type == gemmi.EntityType.Water or r.name.strip().upper() in water_names
+                for r in residues
+            ):
+                continue
+            ptype = sc.check_polymer_type()
+            if ptype in peptide_types:
+                if sid not in peptides:
+                    peptides.append(sid)
+            elif ptype != gemmi.PolymerType.Unknown:
+                if sid not in other_poly:
+                    other_poly.append(sid)
+            else:
+                if sid not in non_poly:
+                    non_poly.append(sid)
+        ordered: list[str] = []
+        for sid in peptides + other_poly + non_poly:
+            if sid not in ordered:
+                ordered.append(sid)
+        if len(ordered) == 1:
+            mapping[chain.name] = ordered[0]
+        elif len(ordered) > 1:
+            mapping[chain.name] = ordered
     return mapping
 
 

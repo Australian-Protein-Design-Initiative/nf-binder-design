@@ -223,7 +223,15 @@ Covalent bond topology is inherited from the reference structure specified by
 `--refold_bonds_from` when design tools omit attachment bonds (for example,
 RFD4-Proteina writes intra-glycan bonds but omits Asn-NAG linkage records). In
 `rfd4_proteina` and `rfd3`, `--refold_bonds_from` defaults automatically to the
-target input mmCIF when present, and falls back to `--input_pdb`.
+target input mmCIF when present, and falls back to `--input_pdb`. When an mmCIF
+original target is available, `REFOLD_SPEC` extracts a target-only spec directly
+from that original structure restricted to the design's target assembly (preserving
+crops, PTMs, explicitly requested non-protein chains, and covalently linked or
+nearby ligands/glycans/ions, and excluding waters and unrelated chains). This
+recovers target entities that an intermediate prediction lost and works for PDB
+designs too. The provenance of the spec (`original_target`, `replacement`, or
+`design`) and any recovered entities are written to
+`refold/input/refold_spec_source.json`.
 
 Before folding starts, every bond endpoint is validated against the Chemical
 Component Dictionary (CCD) to catch residue numbering mismatches between the
@@ -314,6 +322,22 @@ because `REFOLD` builds one shared target assembly and folding spec per batch.
 Disagreement fails fast with instructions to split the batch by target/ligand condition
 (or pass `--refold_target_fasta`, which relaxes sequence disagreement to a warning for
 the subsequence check).
+
+`--refold_target_structure` replaces the entire target assembly (sequences, PTMs,
+ligands, nucleic acids, and covalent bonds) with the complete target-only mmCIF
+(optionally gzipped, never cropped to the design slice) and is automatically
+included in `--refold_templates` for template-capable engines (`esmfold2` and
+`esmfold2_fast` do not use templates). It is mutually exclusive with
+`--refold_target_fasta` and `--refold_bonds_from`, does not strip chains by design
+binder IDs, and works with PDB designs too. At workflow startup (before design
+generation begins), `refoldEngines()` inspects `--refold_target_structure` (or
+`--input_pdb` when `--refold_target_structure` is unset) and fails fast if any
+selected engine in `--refold_with` cannot represent its entities or bonds unless
+`--refold_drop_unsupported_entities` is set:
+
+```bash
+--refold_target_structure replacement_target.cif
+```
 
 `--refold_target_fasta` supplies an alternate target sequence:
 

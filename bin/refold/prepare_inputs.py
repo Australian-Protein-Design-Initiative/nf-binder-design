@@ -316,14 +316,35 @@ def consensus_targets(
     return out
 
 
+def _expand_chain_map(chain_map: Dict[str, object], chains: List[str]) -> set:
+    out = set()
+    for c in chains:
+        val = chain_map.get(c, c)
+        if isinstance(val, list):
+            out.update(str(v) for v in val)
+        else:
+            out.add(str(val))
+    return out
+
+
 def _format_chemistry_signature(sig: tuple) -> str:
-    if not sig:
+    if not sig or sig == ((), ()):
         return "none"
+    chain_sigs, bonds = sig
     parts = []
-    for cid, items in sig:
-        res_str = ",".join(f"{name}x{cnt}" for name, cnt in items)
+    for cid, items in chain_sigs:
+        res_str = ",".join(f"{name}@{pos}{ic}" for pos, ic, name in items)
         parts.append(f"{cid}:[{res_str}]")
-    return " ".join(parts)
+    if bonds:
+        parts.append(
+            "bonds:["
+            + ",".join(
+                f"{e1[0]}:{e1[1]}{e1[2]}:{e1[3]}-{e2[0]}:{e2[1]}{e2[2]}:{e2[3]}"
+                for e1, e2 in bonds
+            )
+            + "]"
+        )
+    return " ".join(parts) if parts else "none"
 
 
 def check_target_chemistry_consistency(
@@ -479,7 +500,13 @@ def main() -> int:
     parser.add_argument(
         "--spec-chain-map",
         default=None,
-        help="Optional JSON mapping design author_asym_id -> spec label_asym_id.",
+        help="Optional JSON mapping design author_asym_id -> spec label_asym_id (str or list).",
+    )
+    parser.add_argument(
+        "--target-structure-override",
+        action="store_true",
+        help="Treat --target-fasta as a full replacement assembly from --refold_target_structure "
+        "(skip design target chemistry consistency and allow differing chain counts).",
     )
     args = parser.parse_args()
 
@@ -523,7 +550,8 @@ def main() -> int:
         )
         return 1
 
-    check_target_chemistry_consistency(structures, binder_chains, set(sequences))
+    if not args.target_structure_override:
+        check_target_chemistry_consistency(structures, binder_chains, set(sequences))
 
     entities_missing_from = (
         None
@@ -531,15 +559,15 @@ def main() -> int:
         else [e for e in args.entities_missing_from.split(",") if e]
     )
     spec_path = Path(args.spec) if args.spec else None
-    spec_chain_map: Dict[str, str] = {}
+    spec_chain_map: Dict[str, object] = {}
     if args.spec_chain_map:
         cm_path = Path(args.spec_chain_map)
         if cm_path.exists() and cm_path.stat().st_size > 0:
             raw_cm = json.loads(cm_path.read_text())
             if isinstance(raw_cm, dict):
-                spec_chain_map = {str(k): str(v) for k, v in raw_cm.items()}
-    mapped_target_set = {spec_chain_map.get(c, c) for c in target_chains}
-    mapped_binder_set = {spec_chain_map.get(c, c) for c in binder_chains}
+                spec_chain_map = {str(k): v for k, v in raw_cm.items()}
+    mapped_target_set = _expand_chain_map(spec_chain_map, target_chains)
+    mapped_binder_set = _expand_chain_map(spec_chain_map, binder_chains)
     spec_non_prot = spec_non_protein_chains(spec_path) if spec_path is not None else []
     spec_non_prot_set = set(spec_non_prot)
     present_prot = {c for v in sequences.values() for c in v["targets"]}
@@ -565,8 +593,9 @@ def main() -> int:
     absent_requested = [
         c for c in target_chains
         if c not in present_prot
-        and spec_chain_map.get(c, c) not in spec_non_prot_set
+        and not (_expand_chain_map(spec_chain_map, [c]) & spec_non_prot_set)
         and (c not in struct_chain_ids or spec_path is not None)
+        and not args.target_structure_override
     ]
     if absent_requested:
         raise SystemExit(
@@ -578,18 +607,34 @@ def main() -> int:
     spec_extra_chains = [
         c for c in spec_non_prot if c not in mapped_binder_set and c not in mapped_target_set
     ]
-    # Gate all non-protein entities present in the spec, even when not listed in
-    # --target-chain (e.g. RFD3 ligands like ZN/ATP that are outside the polymer contig).
-    gated_target_chains = target_chains + spec_extra_chains
 
     has_spec = spec_path is not None and spec_path.exists() and spec_path.stat().st_size > 0
     polymer_chains, dropped_chains = target_polymer_chains(
         sequences,
-        gated_target_chains,
+        target_chains,
         args.on_unsupported,
         entities_missing_from,
         has_spec=has_spec,
     )
+
+    # Gate non-protein spec label IDs separately from design author target_chains
+    # so label IDs can never collide with or duplicate author chain IDs in targets.fasta.
+    if spec_extra_chains and entities_missing_from:
+        where = f" with {', '.join(entities_missing_from)}"
+        if args.on_unsupported == "error":
+            raise SystemExit(
+                f"ERROR: refold spec contains non-protein chain(s) {','.join(spec_extra_chains)} "
+                f"that cannot be represented{where}. Pass --refold_drop_unsupported_entities "
+                "to fold without them anyway."
+            )
+        logging.warning(
+            "refold spec non-protein chain(s) %s dropped%s",
+            ",".join(spec_extra_chains),
+            where,
+        )
+        for cid in spec_extra_chains:
+            if cid not in dropped_chains:
+                dropped_chains.append(cid)
 
     if entities_missing_from and spec_path is not None:
         prot_only_reasons = spec_protein_only_unsupported_features(spec_path)
@@ -630,43 +675,78 @@ def main() -> int:
                 if cid not in dropped_chains:
                     dropped_chains.append(cid)
 
-    design_targets = consensus_targets(
-        sequences, polymer_chains, allow_disagreement=bool(args.target_fasta)
-    )
-
-    if args.target_fasta:
-        target_seqs = read_target_fasta(Path(args.target_fasta), len(polymer_chains))
-        for chain, supplied in zip(polymer_chains, target_seqs):
-            designed = design_targets[chain]
-            if not _subsequence_matches(designed, supplied):
-                logging.warning(
-                    "--target-fasta record for chain %s (%d residues) does not contain "
-                    "the target the designs were built against (%d residues) as a "
-                    "subsequence. Refolding will still run, but the binder was not "
-                    "designed against this target; check --refold_target_chain and that "
-                    "the FASTA is the same protein, in the same chain order.",
-                    chain,
-                    len(supplied),
-                    len(designed),
-                )
-            else:
-                logging.info(
-                    "chain %s: refolding against the supplied target (%d residues), which "
-                    "contains the designs' own target (%d residues)",
-                    chain,
-                    len(supplied),
-                    len(designed),
-                )
+    if args.target_structure_override:
+        if not args.target_fasta:
+            raise SystemExit("ERROR: --target-structure-override requires --target-fasta")
+        records = []
+        rid = None
+        chunks: List[str] = []
+        with open(Path(args.target_fasta)) as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                if line.startswith(">"):
+                    if rid is not None and chunks:
+                        records.append((rid, "".join(chunks).upper()))
+                    rid = line[1:].split()[0] if len(line) > 1 else ""
+                    chunks = []
+                else:
+                    chunks.append(line)
+            if rid is not None and chunks:
+                records.append((rid, "".join(chunks).upper()))
+        if not records:
+            raise SystemExit(f"--target-fasta {args.target_fasta}: no sequence records")
+        target_seqs = [seq for _, seq in records]
+        names = (
+            [args.target_id]
+            if len(records) == 1
+            else [f"{args.target_id}_{rec_id}" for rec_id, _ in records]
+        )
+        tc_names = (
+            [args.target_id]
+            if len(polymer_chains) == 1
+            else [f"{args.target_id}_{c}" for c in polymer_chains]
+        )
     else:
-        target_seqs = [design_targets[c] for c in polymer_chains]
+        design_targets = consensus_targets(
+            sequences, polymer_chains, allow_disagreement=bool(args.target_fasta)
+        )
 
-    # A single-chain target keeps the bare --target-id as its record name, so the
-    # two-chain refold that every existing run does produces the same FASTA as before.
-    names = (
-        [args.target_id]
-        if len(polymer_chains) == 1
-        else [f"{args.target_id}_{c}" for c in polymer_chains]
-    )
+        if args.target_fasta:
+            target_seqs = read_target_fasta(Path(args.target_fasta), len(polymer_chains))
+            for chain, supplied in zip(polymer_chains, target_seqs):
+                designed = design_targets[chain]
+                if not _subsequence_matches(designed, supplied):
+                    logging.warning(
+                        "--target-fasta record for chain %s (%d residues) does not contain "
+                        "the target the designs were built against (%d residues) as a "
+                        "subsequence. Refolding will still run, but the binder was not "
+                        "designed against this target; check --refold_target_chain and that "
+                        "the FASTA is the same protein, in the same chain order.",
+                        chain,
+                        len(supplied),
+                        len(designed),
+                    )
+                else:
+                    logging.info(
+                        "chain %s: refolding against the supplied target (%d residues), which "
+                        "contains the designs' own target (%d residues)",
+                        chain,
+                        len(supplied),
+                        len(designed),
+                    )
+        else:
+            target_seqs = [design_targets[c] for c in polymer_chains]
+
+        # A single-chain target keeps the bare --target-id as its record name, so the
+        # two-chain refold that every existing run does produces the same FASTA as before.
+        names = (
+            [args.target_id]
+            if len(polymer_chains) == 1
+            else [f"{args.target_id}_{c}" for c in polymer_chains]
+        )
+        tc_names = names
     write_fasta(Path(args.targets_out), list(zip(names, target_seqs)))
     # One record per binder chain per design, designs in id order and chains in
     # --binder-chain order: the pair FASTA is written target chains first then these,
@@ -708,7 +788,7 @@ def main() -> int:
             handle.write(f"{chain}\n")
     with open(args.target_chains_out, "w") as handle:
         handle.write("record_id\tdesign_chain\n")
-        for name, chain in zip(names, polymer_chains):
+        for name, chain in zip(tc_names, polymer_chains):
             handle.write(f"{name}\t{chain}\n")
     logging.info(
         "wrote %d designs x %d binder chain(s) (%s) against 1 target of %d chain(s): %s",

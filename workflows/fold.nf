@@ -352,7 +352,7 @@ workflow FOLD {
     if (structure) {
         FOLD_STRUCTURE_TO_FASTA(Channel.value(structure))
 
-        FOLD_SPEC(Channel.value(structure), Channel.value(bonds_from_file), 'fold', 'fold', '', 'error')
+        FOLD_SPEC(Channel.value(structure), Channel.value(bonds_from_file), 'fold', 'fold', '', 'error', '', 'design')
 
         // n_chains comes off the converted FASTA rather than the structure: only the
         // protein chains reach the FASTA, and those are the chains FOLD_MSA routes on.

@@ -540,6 +540,84 @@ nextflow_pipeline {
         }
     }
 
+    test("rfd4_proteina method compiles with --refold_target_structure") {
+        options "-preview"
+        when {
+            params {
+                method = "rfd4_proteina"
+                input_pdb = "${projectDir}/tests/data/rfd/glp1_peptide.pdb"
+                contigs = "A1-30, /0, 10-20"
+                hotspot_res = "A10"
+                rfd4_n_designs = 2
+                refold_with = "boltz"
+                refold_target_structure = "${projectDir}/tests/e2e/6xng_glyco/6xng_design_target_glyco.cif"
+                outdir = "${outputDir}"
+            }
+        }
+        then {
+            assert workflow.success
+        }
+    }
+
+    test("rfd4_proteina fails fast on unsupported --refold_target_structure entities") {
+        options "-preview"
+        when {
+            params {
+                method = "rfd4_proteina"
+                input_pdb = "${projectDir}/tests/data/rfd/glp1_peptide.pdb"
+                contigs = "A1-30, /0, 10-20"
+                hotspot_res = "A10"
+                rfd4_n_designs = 2
+                refold_with = "openfold3"
+                refold_target_structure = "${projectDir}/tests/e2e/6xng_glyco/6xng_design_target_glyco.cif"
+                outdir = "${outputDir}"
+            }
+        }
+        then {
+            assert workflow.failed
+            assert workflow.stdout.toString().contains("--refold_drop_unsupported_entities") || workflow.stderr.toString().contains("--refold_drop_unsupported_entities")
+        }
+    }
+
+    test("rfd4_proteina allows unsupported --refold_target_structure entities with --refold_drop_unsupported_entities") {
+        options "-preview"
+        when {
+            params {
+                method = "rfd4_proteina"
+                input_pdb = "${projectDir}/tests/data/rfd/glp1_peptide.pdb"
+                contigs = "A1-30, /0, 10-20"
+                hotspot_res = "A10"
+                rfd4_n_designs = 2
+                refold_with = "openfold3"
+                refold_target_structure = "${projectDir}/tests/e2e/6xng_glyco/6xng_design_target_glyco.cif"
+                refold_drop_unsupported_entities = true
+                outdir = "${outputDir}"
+            }
+        }
+        then {
+            assert workflow.success
+        }
+    }
+
+    test("rfd4_proteina fails fast on unsupported --input_pdb entities when refolding without drop") {
+        options "-preview"
+        when {
+            params {
+                method = "rfd4_proteina"
+                input_pdb = "${projectDir}/tests/e2e/6xng_glyco/6xng_design_target_glyco.cif"
+                contigs = "A1-30, /0, 10-20"
+                hotspot_res = "A10"
+                rfd4_n_designs = 2
+                refold_with = "openfold3"
+                outdir = "${outputDir}"
+            }
+        }
+        then {
+            assert workflow.failed
+            assert workflow.stdout.toString().contains("--refold_drop_unsupported_entities") || workflow.stderr.toString().contains("--refold_drop_unsupported_entities")
+        }
+    }
+
     // Two designed runs in the contig, so RFD4-Proteina designs chains B and C and the
     // refold folds a four-chain complex: target A, then both binder chains. The binder
     // axis of FOLD_PULLDOWN_MSA is plural all the way through for this.

@@ -26,5 +26,8 @@ def foldParamsNameFor(Map params, String param) {
 // A fold-stack flag's value, or null when neither name is declared.
 def foldParams(Map params, String param) {
     def key = foldParamsNameFor(params, param)
+    if (param == 'templates' && key == 'refold_templates' && !params[key] && params.containsKey('refold_target_structure') && params['refold_target_structure']) {
+        return params['refold_target_structure']
+    }
     return params.containsKey(key) ? params[key] : null
 }

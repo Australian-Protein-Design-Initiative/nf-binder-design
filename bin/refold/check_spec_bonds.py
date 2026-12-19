@@ -374,7 +374,14 @@ def main() -> int:
     if raw_binders and args.chain_map is not None and args.chain_map.exists():
         cmap = json.loads(args.chain_map.read_text())
         if isinstance(cmap, dict):
-            raw_binders = [str(cmap.get(c, c)) for c in raw_binders]
+            expanded: list[str] = []
+            for c in raw_binders:
+                val = cmap.get(c, c)
+                if isinstance(val, list):
+                    expanded.extend(str(v) for v in val)
+                else:
+                    expanded.append(str(val))
+            raw_binders = expanded
     binder_set = set(raw_binders)
     if binder_set:
         binder_reasons = _process_binder_chemistry(spec, binder_set, apply=False)

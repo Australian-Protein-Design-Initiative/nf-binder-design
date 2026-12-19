@@ -409,6 +409,12 @@ def refoldHelpText(Map params) {
                                    full-length protein; pair it with --refold_templates
                                    and --refold_target_msa for that target's structure and
                                    MSA [default: ${params.refold_target_fasta}]
+            --refold_target_structure
+                                   Replace the entire target assembly (sequences, PTMs,
+                                   ligands, nucleic acids and bonds) with this target-only
+                                   mmCIF; also included automatically in --refold_templates
+                                   (mutually exclusive with --refold_target_fasta and
+                                   --refold_bonds_from) [default: ${params.refold_target_structure}]
             --refold_target_id     Name given to the target assembly [default: ${params.refold_target_id}]
             --refold_bonds_from    Structure whose _struct_conn bond topology is inherited
                                    into the refold folding spec (defaults to the workflow's
@@ -541,6 +547,401 @@ def checkRefoldParamRenames(Map params, String workflow_name) {
     }
 }
 
+def refoldTokeniseCifLine(String line) {
+    def tokens = []
+    def n = line.length()
+    def idx = [0]
+    line.eachWithIndex { ch, i ->
+        if (i < idx[0]) {
+            return
+        }
+        if (ch == ' ' || ch == '\t') {
+            return
+        }
+        if (ch == '#') {
+            idx[0] = n
+            return
+        }
+        if (ch == '\'' || ch == '"') {
+            def end = line.indexOf(ch, i + 1)
+            if (end > i) {
+                tokens << line.substring(i + 1, end)
+                idx[0] = end + 1
+            }
+            else {
+                tokens << line.substring(i + 1)
+                idx[0] = n
+            }
+            return
+        }
+        def sp = line.indexOf(' ', i)
+        def tb = line.indexOf('\t', i)
+        def end = n
+        if (sp >= 0 && sp < end) {
+            end = sp
+        }
+        if (tb >= 0 && tb < end) {
+            end = tb
+        }
+        tokens << line.substring(i, end)
+        idx[0] = end
+    }
+    return tokens
+}
+
+def refoldInspectStructureFeatures(def target_file) {
+    def features = [
+        has_non_polymer: false,
+        has_branched: false,
+        has_nucleic_acid: false,
+        has_ptm: false,
+        has_covale_bond: false,
+        has_intra_protein_bond: false,
+        has_nucleic_bond: false,
+    ]
+    def name_lc = target_file.name.toLowerCase()
+    def is_gz = name_lc.endsWith('.gz')
+    def base_lc = is_gz ? name_lc.substring(0, name_lc.length() - 3) : name_lc
+    def is_cif = base_lc.endsWith('.cif') || base_lc.endsWith('.mmcif')
+    def is_pdb = base_lc.endsWith('.pdb') || base_lc.endsWith('.ent')
+    if (!is_cif && !is_pdb) {
+        return features
+    }
+
+    def water_names = ['HOH', 'WAT', 'DOD'] as Set
+    def std_aa = [
+        'ALA', 'ARG', 'ASN', 'ASP', 'CYS', 'GLN', 'GLU', 'GLY', 'HIS', 'ILE',
+        'LEU', 'LYS', 'MET', 'PHE', 'PRO', 'SER', 'THR', 'TRP', 'TYR', 'VAL', 'UNK',
+    ] as Set
+    def nuc_res = ['DA', 'DT', 'DG', 'DC', 'DU', 'DI', 'A', 'U', 'G', 'C', 'I'] as Set
+
+    def raw_stream = new java.io.FileInputStream(target_file)
+    def in_stream = is_gz ? new java.util.zip.GZIPInputStream(raw_stream) : raw_stream
+    def reader = new java.io.BufferedReader(new java.io.InputStreamReader(in_stream, 'UTF-8'))
+
+    if (is_pdb) {
+        reader.withCloseable { br ->
+            br.eachLine { line ->
+                if (line.startsWith('HETATM') && line.length() >= 20) {
+                    def rn = line.substring(17, 20).trim().toUpperCase()
+                    if (!(rn in water_names)) {
+                        features.has_non_polymer = true
+                    }
+                }
+                else if (line.startsWith('ATOM') && line.length() >= 20) {
+                    def rn = line.substring(17, 20).trim().toUpperCase()
+                    if (rn in nuc_res) {
+                        features.has_nucleic_acid = true
+                    }
+                }
+                else if (line.startsWith('MODRES')) {
+                    features.has_ptm = true
+                }
+                else if (line.startsWith('SSBOND')) {
+                    features.has_covale_bond = true
+                    if (line.length() >= 30) {
+                        def c1 = line.substring(15, 16).trim()
+                        def c2 = line.substring(29, 30).trim()
+                        if (c1 == c2) {
+                            features.has_intra_protein_bond = true
+                        }
+                    }
+                }
+                else if (line.startsWith('LINK')) {
+                    features.has_covale_bond = true
+                }
+            }
+        }
+        return features
+    }
+
+    // Stream mmCIF tables (handles both single-row key-value tags and loop_ blocks).
+    def state = [
+        in_loop: false,
+        reading_tags: false,
+        tags: [],
+        row_buf: [],
+        poly_ent_ids: [] as Set,
+        prot_chains: [] as Set,
+        nuc_chains: [] as Set,
+        conn_rows: [],
+        kv: [:],
+        seq_rows: [],
+    ]
+    def flush_row = { List vals ->
+        def tags = state.tags as List
+        if (!tags || vals.size() < tags.size()) {
+            return
+        }
+        def map = [:]
+        tags.eachWithIndex { tag, i -> map[tag] = vals[i] }
+        def first = tags[0].toString()
+        if (first.startsWith('_entity.')) {
+            def et = (map['_entity.type'] ?: '').toString().toLowerCase()
+            if (et == 'non-polymer') {
+                features.has_non_polymer = true
+            }
+            else if (et == 'branched') {
+                features.has_branched = true
+            }
+        }
+        else if (first.startsWith('_entity_poly.')) {
+            def pt = (map['_entity_poly.type'] ?: '').toString().toLowerCase()
+            def eid = (map['_entity_poly.entity_id'] ?: '').toString()
+            def strands = (map['_entity_poly.pdbx_strand_id'] ?: '').toString()
+                .split(',')
+                .collect { it.trim() }
+                .findAll { it && it != '?' && it != '.' }
+            if (pt.startsWith('polypeptide')) {
+                if (eid) {
+                    state.poly_ent_ids.add(eid)
+                }
+                state.prot_chains.addAll(strands)
+            }
+            else if (pt.contains('ribonucleotide')) {
+                features.has_nucleic_acid = true
+                state.nuc_chains.addAll(strands)
+            }
+        }
+        else if (first.startsWith('_entity_poly_seq.')) {
+            def eid = (map['_entity_poly_seq.entity_id'] ?: '').toString()
+            def mon = (map['_entity_poly_seq.mon_id'] ?: '').toString().toUpperCase()
+            if (eid && mon) {
+                state.seq_rows << [eid, mon]
+            }
+        }
+        else if (first.startsWith('_pdbx_struct_mod_residue.')) {
+            features.has_ptm = true
+        }
+        else if (first.startsWith('_struct_conn.')) {
+            def ct = (map['_struct_conn.conn_type_id'] ?: '').toString().toLowerCase()
+            if (ct == 'covale') {
+                features.has_covale_bond = true
+                def a1 = (map['_struct_conn.ptnr1_auth_asym_id'] ?: map['_struct_conn.ptnr1_label_asym_id'] ?: '').toString()
+                def a2 = (map['_struct_conn.ptnr2_auth_asym_id'] ?: map['_struct_conn.ptnr2_label_asym_id'] ?: '').toString()
+                state.conn_rows << [a1, a2]
+            }
+        }
+    }
+
+    reader.withCloseable { br ->
+        br.eachLine { raw ->
+            def line = raw.trim()
+            if (!line || line.startsWith('#')) {
+                if (state.in_loop && !state.reading_tags) {
+                    state.in_loop = false
+                    state.tags = []
+                    state.row_buf = []
+                }
+                return
+            }
+            if (line == 'loop_') {
+                state.in_loop = true
+                state.reading_tags = true
+                state.tags = []
+                state.row_buf = []
+                return
+            }
+            if (line.startsWith('data_') || line.startsWith('save_')) {
+                state.in_loop = false
+                state.reading_tags = false
+                state.tags = []
+                state.row_buf = []
+                return
+            }
+            if (line.startsWith('_')) {
+                def toks = refoldTokeniseCifLine(line)
+                if (state.in_loop && state.reading_tags) {
+                    state.tags << toks[0]
+                    return
+                }
+                state.in_loop = false
+                state.reading_tags = false
+                state.tags = []
+                state.row_buf = []
+                if (toks.size() >= 2) {
+                    def k = toks[0]
+                    def v = toks[1]
+                    state.kv[k] = v
+                    if (k == '_entity.type') {
+                        def vl = v.toLowerCase()
+                        if (vl == 'non-polymer') {
+                            features.has_non_polymer = true
+                        }
+                        else if (vl == 'branched') {
+                            features.has_branched = true
+                        }
+                    }
+                    else if (k == '_pdbx_struct_mod_residue.id') {
+                        features.has_ptm = true
+                    }
+                    else if (k == '_struct_conn.conn_type_id' && v.toLowerCase() == 'covale') {
+                        features.has_covale_bond = true
+                    }
+                }
+                return
+            }
+            if (state.in_loop) {
+                state.reading_tags = false
+                def toks = refoldTokeniseCifLine(line)
+                if (toks) {
+                    state.row_buf.addAll(toks)
+                    def n_tags = (state.tags as List).size()
+                    if (n_tags > 0 && state.row_buf.size() >= n_tags) {
+                        flush_row.call(state.row_buf.take(n_tags))
+                        state.row_buf = state.row_buf.drop(n_tags)
+                    }
+                }
+            }
+        }
+    }
+
+    // Reconcile single-row _entity_poly / _struct_conn values if non-looped.
+    if (state.kv.containsKey('_entity_poly.type')) {
+        def pt = state.kv['_entity_poly.type'].toString().toLowerCase()
+        def eid = (state.kv['_entity_poly.entity_id'] ?: '').toString()
+        def strands = (state.kv['_entity_poly.pdbx_strand_id'] ?: '').toString()
+            .split(',')
+            .collect { it.trim() }
+            .findAll { it && it != '?' && it != '.' }
+        if (pt.startsWith('polypeptide')) {
+            if (eid) {
+                state.poly_ent_ids.add(eid)
+            }
+            state.prot_chains.addAll(strands)
+        }
+        else if (pt.contains('ribonucleotide')) {
+            features.has_nucleic_acid = true
+            state.nuc_chains.addAll(strands)
+        }
+    }
+    if ((state.kv['_struct_conn.conn_type_id'] ?: '').toString().toLowerCase() == 'covale') {
+        def a1 = (state.kv['_struct_conn.ptnr1_auth_asym_id'] ?: state.kv['_struct_conn.ptnr1_label_asym_id'] ?: '').toString()
+        def a2 = (state.kv['_struct_conn.ptnr2_auth_asym_id'] ?: state.kv['_struct_conn.ptnr2_label_asym_id'] ?: '').toString()
+        state.conn_rows << [a1, a2]
+    }
+
+    state.seq_rows.each { pair ->
+        if ((pair[0] in state.poly_ent_ids) && !(pair[1] in std_aa)) {
+            features.has_ptm = true
+        }
+    }
+    state.conn_rows.each { pair ->
+        def a1 = pair[0]
+        def a2 = pair[1]
+        if (a1 && a1 == a2 && (a1 in state.prot_chains)) {
+            features.has_intra_protein_bond = true
+        }
+        if ((a1 in state.nuc_chains) || (a2 in state.nuc_chains)) {
+            features.has_nucleic_bond = true
+        }
+    }
+    return features
+}
+
+def refoldPreflightCheck(Map params, List engines, String workflow_name) {
+    if (!engines) {
+        return
+    }
+    def target_struct_raw = params.containsKey('refold_target_structure') ? params.refold_target_structure : false
+    if (target_struct_raw) {
+        def ts_str = target_struct_raw.toString()
+        def ts_lc = ts_str.toLowerCase()
+        if (ts_str.contains('*') || ts_str.contains('?')) {
+            throw new IllegalArgumentException(
+                "${workflow_name}: --refold_target_structure must point to a single mmCIF file, got: ${ts_str}"
+            )
+        }
+        def ts_file = new java.io.File(ts_str)
+        if (ts_file.isDirectory()) {
+            throw new IllegalArgumentException(
+                "${workflow_name}: --refold_target_structure must point to a single mmCIF file, got directory: ${ts_str}"
+            )
+        }
+        if (!(ts_lc ==~ /.*\.(cif|mmcif)(\.gz)?$/)) {
+            throw new IllegalArgumentException(
+                "${workflow_name}: --refold_target_structure requires an mmCIF file (PDB and BinaryCIF are not supported), got: ${ts_str}"
+            )
+        }
+        if (params.containsKey('refold_target_fasta') && params.refold_target_fasta) {
+            throw new IllegalArgumentException(
+                "${workflow_name}: --refold_target_structure and --refold_target_fasta are mutually exclusive"
+            )
+        }
+        if (params.containsKey('refold_bonds_from') && params.refold_bonds_from) {
+            throw new IllegalArgumentException(
+                "${workflow_name}: --refold_target_structure and --refold_bonds_from are mutually exclusive"
+            )
+        }
+    }
+
+    if (foldParams(params, 'drop_unsupported_entities')) {
+        return
+    }
+
+    def raw_target = target_struct_raw ?: (params.containsKey('input_pdb') ? params.input_pdb : false)
+    if (!raw_target) {
+        return
+    }
+    def raw_str = raw_target.toString()
+    if (raw_str.contains('*') || raw_str.contains('?')) {
+        return
+    }
+    def target_file = new java.io.File(raw_str)
+    if (!target_file.exists() || target_file.isDirectory()) {
+        return
+    }
+
+    def feat = refoldInspectStructureFeatures(target_file)
+    def conflicts = []
+    engines.each { eng ->
+        def reasons = []
+        if (eng in ['af2', 'af2_mono']) {
+            if (feat.has_non_polymer) {
+                reasons << 'non-polymer ligands/ions'
+            }
+            if (feat.has_branched) {
+                reasons << 'glycans'
+            }
+            if (feat.has_nucleic_acid) {
+                reasons << 'DNA/RNA'
+            }
+            if (feat.has_ptm) {
+                reasons << 'PTMs'
+            }
+            if (feat.has_covale_bond) {
+                reasons << 'covalent bonds'
+            }
+        }
+        else if (eng == 'openfold3') {
+            if (feat.has_branched) {
+                reasons << 'multi-CCD glycans'
+            }
+            if (feat.has_covale_bond) {
+                reasons << 'covalent bonds'
+            }
+        }
+        else if (eng == 'chai1') {
+            if (feat.has_intra_protein_bond) {
+                reasons << 'intra-protein covalent bonds'
+            }
+            if (feat.has_nucleic_bond) {
+                reasons << 'nucleic-acid covalent bonds'
+            }
+        }
+        if (reasons) {
+            conflicts << "${eng} (${reasons.join(', ')})"
+        }
+    }
+    if (conflicts) {
+        throw new IllegalArgumentException(
+            "${workflow_name}: refold target '${target_file.name}' contains entities/bonds unsupported by " +
+            "${conflicts.join('; ')}. Remove the incompatible engine(s) from --refold_with or pass " +
+            "--refold_drop_unsupported_entities to allow a best-effort refold without them."
+        )
+    }
+}
+
 /*
 The engines to refold with, from --refold_with.
 
@@ -557,6 +958,7 @@ def refoldEngines(Map params, String workflow_name, log_handle) {
         )
         engines = (engines + foldValidationParseMethods(params.refold_oracles)).unique()
     }
+    refoldPreflightCheck(params, engines, workflow_name)
     return engines
 }
 

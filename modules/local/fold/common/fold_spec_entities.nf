@@ -60,11 +60,15 @@ def foldSpecMapChains(chain_map_file, List author_chains) {
     if (!(raw instanceof Map)) {
         return author_chains.collect { c -> c.toString() }
     }
-    return author_chains.collect { c ->
+    return author_chains.collectMany { c ->
         def key = c.toString()
-        if (raw && !raw.containsKey(key)) {
-            log.warn("foldSpecMapChains: chain '${key}' not found in spec chain map ${raw.keySet().sort().join(',')}; passing through unchanged")
+        if (!raw.containsKey(key)) {
+            if (raw) {
+                log.warn("foldSpecMapChains: chain '${key}' not found in spec chain map ${raw.keySet().sort().join(',')}; passing through unchanged")
+            }
+            return [key]
         }
-        raw.containsKey(key) ? raw[key].toString() : key
-    }
+        def mapped = raw[key]
+        return (mapped instanceof List) ? mapped.collect { m -> m.toString() } : [mapped.toString()]
+    }.unique()
 }

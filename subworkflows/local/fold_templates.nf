@@ -28,8 +28,16 @@ workflow FOLD_TEMPLATES {
     // name in the body shadows it ("Missing workflow output parameter: templates").
     def templates_spec = foldParams(params, 'templates')
     def templates_flag = foldParamsNameFor(params, 'templates')
+    def extra_target_struct = (templates_flag == 'refold_templates' && params.containsKey('refold_target_structure') && params.refold_target_structure) \
+        ? params.refold_target_structure : null
     if (templates_spec) {
         def files = templateFiles(templates_spec)
+        if (extra_target_struct) {
+            def target_file = file(extra_target_struct.toString())
+            if (target_file.exists()) {
+                files = (files + [target_file]).unique { f -> f.toAbsolutePath().normalize() }
+            }
+        }
         if (!files) {
             error("--${templates_flag} ${templates_spec}: no .pdb / .cif files found")
         }

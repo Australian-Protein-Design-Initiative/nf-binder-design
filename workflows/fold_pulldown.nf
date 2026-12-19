@@ -326,6 +326,8 @@ workflow FOLD_PULLDOWN {
         'fold_pulldown',
         '',
         'error',
+        '',
+        'design',
     )
     def spec_label = target_is_cif ? target_file_obj.name : 'complex structure'
     ch_spec = FOLD_SPEC.out.spec

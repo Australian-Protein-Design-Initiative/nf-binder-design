@@ -319,15 +319,25 @@ def main() -> int:
             )
             return 1
         if len(by_chem) > 1:
+            def _fmt(sig: tuple) -> str:
+                chain_sigs, bonds = sig if (isinstance(sig, tuple) and len(sig) == 2) else ((), ())
+                parts = [
+                    f"{ch}:[" + ",".join(f"{r}@{pos}{ic}" for pos, ic, r in items) + "]"
+                    for ch, items in chain_sigs
+                ]
+                if bonds:
+                    parts.append(f"bonds={len(bonds)}")
+                return " ".join(parts) if parts else "none"
+
             details = "; ".join(
-                f"{cid} ({' '.join(f'{ch}:[' + ','.join(f'{r}x{n}' for r, n in items) + ']' for ch, items in sig) if sig else 'none'})"
+                f"{cid} ({_fmt(sig)})"
                 for sig, cid in sorted(by_chem.items(), key=lambda kv: kv[1])[:5]
             )
             logging.error(
                 "the complexes differ in target non-protein/modified residue composition "
-                "(%d distinct signatures: %s). fold_pulldown builds a single shared "
-                "folding spec from the complexes; pass --targets or split the run per "
-                "target/ligand condition.",
+                "or covalent bonds (%d distinct signatures: %s). fold_pulldown builds a "
+                "single shared folding spec from the complexes; pass --targets or split "
+                "the run per target/ligand condition.",
                 len(by_chem),
                 details,
             )

@@ -46,6 +46,7 @@ include { FOLD as FOLD_BINDER_MONOMER } from './fold'
 include { SELECT_FOR_REFOLD } from './refold_select'
 include { REFOLD_PREPARE_INPUTS } from '../../modules/local/refold/refold_prepare_inputs'
 include { REFOLD_SPEC } from '../../modules/local/refold/refold_spec'
+include { FOLD_STRUCTURE_TO_FASTA } from '../../modules/local/fold/common/fold_structure_to_fasta'
 include { COMPARE_TO_REFERENCE } from './compare_to_reference'
 include { REFOLD_COMPARE_MONOMER } from '../../modules/local/refold/refold_compare_monomer'
 include { REFOLD_STRUCTURE_TO_PDB } from '../../modules/local/refold/refold_structure_to_pdb'
@@ -107,20 +108,23 @@ workflow REFOLD {
             )
         }
 
-    // The target to fold against. Unset means the one the designs were built against,
-    // read back out of their target chain. --refold_target_fasta replaces it, which is
-    // how a design made against a truncated construct is refolded against the
-    // full-length protein; see REFOLD_PREPARE_INPUTS for the subsequence check.
-    def ch_target_fasta = params.refold_target_fasta
-        ? Channel.value(file(params.refold_target_fasta, checkIfExists: true))
-        : Channel.value(file("${projectDir}/assets/dummy_files/no_refold_target.fasta"))
+    def target_struct_file = params.refold_target_structure ? file(params.refold_target_structure, checkIfExists: true) : null
+    if (target_struct_file != null) {
+        if ((target_struct_file instanceof List) || target_struct_file.isDirectory()) {
+            error("refold: --refold_target_structure must point to a single mmCIF file, got: ${params.refold_target_structure}")
+        }
+        if (!(target_struct_file.name.toLowerCase() ==~ /.*\.(cif|mmcif)(\.gz)?$/)) {
+            error("refold: --refold_target_structure requires an mmCIF file (PDB and BinaryCIF are not supported), got: ${params.refold_target_structure}")
+        }
+        if (params.refold_target_fasta) {
+            error("refold: --refold_target_structure and --refold_target_fasta are mutually exclusive")
+        }
+        if (params.refold_bonds_from) {
+            error("refold: --refold_target_structure and --refold_bonds_from are mutually exclusive")
+        }
+    }
 
-    // The whole designed assembly, with its non-polymer entities and bonds - everything
-    // the FASTA below cannot say. mmCIF only: a PDB has no CCD codes and no _struct_conn,
-    // so there is nothing to read a glycan out of. See plans/folding-spec-tool.md.
-    // --refold_bonds_from names the structure the designs were built from; --input_pdb
-    // is it for every workflow that takes one. Nothing to inherit from is allowed - the
-    // design's own _struct_conn is then taken as it stands.
+    def no_bonds_file = file("${projectDir}/assets/dummy_files/no_refold_bonds.cif")
     def explicit_bf = params.refold_bonds_from ? file(params.refold_bonds_from, checkIfExists: true) : null
     if (explicit_bf != null) {
         if ((explicit_bf instanceof List) || explicit_bf.isDirectory()) {
@@ -142,31 +146,54 @@ workflow REFOLD {
             (f.name == 'no_refold_bonds.cif' && fallback_bf != null) ? fallback_bf : f
         }
 
-    // flatMap returns a queue channel that closes cleanly when all designs are PDB;
-    // filtering a value channel (from .collect()) leaves port 0 unbound and deadlocks.
-    ch_spec_design = ch_refold_inputs
-        .flatMap { structures, _ids ->
-            def d = structures.find { it.name.toLowerCase() ==~ /.*\.(cif|mmcif)(\.gz)?$/ }
-            d != null ? [d] : []
-        }
+    ch_target_fasta = Channel.value(file("${projectDir}/assets/dummy_files/no_refold_target.fasta"))
+    ch_spec_plan = Channel.empty()
+    if (target_struct_file != null) {
+        FOLD_STRUCTURE_TO_FASTA(Channel.value(target_struct_file))
+        ch_target_fasta = FOLD_STRUCTURE_TO_FASTA.out.fasta
+        ch_spec_plan = Channel.value([target_struct_file, no_bonds_file, 'replacement'])
+    }
+    else {
+        ch_target_fasta = params.refold_target_fasta
+            ? Channel.value(file(params.refold_target_fasta, checkIfExists: true))
+            : Channel.value(file("${projectDir}/assets/dummy_files/no_refold_target.fasta"))
+        // flatMap returns a queue channel that closes cleanly when all designs are PDB
+        // and no mmCIF original target exists.
+        ch_spec_plan = ch_refold_inputs
+            .combine(ch_bonds_from)
+            .flatMap { structures, _ids, bf ->
+                def bf_is_cif = bf.name != 'no_refold_bonds.cif' && (bf.name.toLowerCase() ==~ /.*\.(cif|mmcif)(\.gz)?$/)
+                if (bf_is_cif) {
+                    return [[structures[0], bf, 'original_target']]
+                }
+                def d = structures.find { it.name.toLowerCase() ==~ /.*\.(cif|mmcif)(\.gz)?$/ }
+                d != null ? [[d, bf, 'design']] : []
+            }
+    }
 
     REFOLD_SPEC(
-        ch_spec_design,
-        ch_bonds_from,
+        ch_spec_plan.map { entry -> entry[0] },
+        ch_spec_plan.map { entry -> entry[1] },
         params.refold_publish_dir ?: 'refold',
         'refold',
-        binder_chains.join(','),
+        target_struct_file != null ? '' : binder_chains.join(','),
         params.refold_drop_unsupported_entities ? 'drop' : 'error',
+        target_struct_file != null ? '' : target_chains.join(','),
+        ch_spec_plan.map { entry -> entry[2] },
     )
 
     // A value channel, two ways: .first() so the one spec broadcasts to every fold task
     // rather than being consumed by the first, and .ifEmpty so a run whose designs are
-    // PDBs - where REFOLD_SPEC never executes - still folds, with nothing to overlay.
+    // PDBs with no mmCIF target still folds, with nothing to overlay.
+    def no_spec_placeholder = file("${projectDir}/assets/dummy_files/no_fold_spec.json")
     ch_fold_spec = REFOLD_SPEC.out.spec
-        .ifEmpty(file("${projectDir}/assets/dummy_files/no_fold_spec.json"))
+        .ifEmpty(no_spec_placeholder)
         .first()
     ch_spec_chain_map = REFOLD_SPEC.out.chain_map
-        .ifEmpty(file("${projectDir}/assets/dummy_files/no_fold_spec.json"))
+        .ifEmpty(no_spec_placeholder)
+        .first()
+    ch_spec_source_report = REFOLD_SPEC.out.source_report
+        .ifEmpty(no_spec_placeholder)
         .first()
 
     REFOLD_PREPARE_INPUTS(
@@ -180,6 +207,7 @@ workflow REFOLD {
         ch_fold_spec,
         engines.findAll { it == 'openfold3' },
         ch_spec_chain_map,
+        target_struct_file != null,
     )
 
     // The design chains that actually made it into targets.fasta, in record order.
@@ -204,13 +232,20 @@ workflow REFOLD {
         .map { records -> [records] }
         .combine(REFOLD_PREPARE_INPUTS.out.targets)
         .combine(ch_spec_chain_map)
-        .map { records, fasta, chain_map_file ->
+        .combine(ch_spec_source_report)
+        .map { records, fasta, chain_map_file, source_report_file ->
+            def src_type = (source_report_file.name == 'no_fold_spec.json')
+                ? 'design'
+                : (new groovy.json.JsonSlurper().parseText(source_report_file.text)?.target_source ?: 'design')
+            def spec_binders = (src_type in ['original_target', 'replacement'])
+                ? []
+                : foldSpecMapChains(chain_map_file, binder_chains)
             [
                 [
                     id: params.refold_target_id,
                     seqs: records.collect { r -> r[1] },
                     chain_names: records.collect { r -> r[0] },
-                    spec_binder_chains: foldSpecMapChains(chain_map_file, binder_chains),
+                    spec_binder_chains: spec_binders,
                     // The co-folded complexes go in their own predictions/ subdir,
                     // keeping them apart from the binder folded on its own below.
                     fold_predictions_subdir: 'complex',

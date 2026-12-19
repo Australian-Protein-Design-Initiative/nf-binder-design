@@ -251,6 +251,15 @@ def build_overlay(
                 f"Target chain(s) {', '.join(missing_targets)} in the folding spec "
                 "did not match any protein chain in the fold input"
             )
+        if n_target_chains is not None:
+            extra_run_targets = [
+                cid for cid in chain_ids[:n_target_chains] if cid in overlay.unmatched_run_chains
+            ]
+            if extra_run_targets:
+                raise ValueError(
+                    f"Fold target chain(s) {', '.join(extra_run_targets)} did not match any "
+                    "target protein chain in the folding spec"
+                )
 
     for offset, (kind, spec_id, entity) in enumerate(carried):
         chain_id = chain_ids[len(run_sequences) + offset]
