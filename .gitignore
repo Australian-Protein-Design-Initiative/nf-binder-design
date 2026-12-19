@@ -37,6 +37,7 @@ repos/
 
 # Local planning notes (not part of the pipeline)
 /plans/
+.cursor/plans/
 
 # mkdocs build output
 docs/site/
